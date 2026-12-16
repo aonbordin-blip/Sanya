@@ -28,6 +28,7 @@ import type {
   UserPublicProfile,
   UserRole,
 } from '../types/loan';
+import { MarqueeText } from './MarqueeText';
 
 interface ProfileAndPdpaViewProps {
   uid: string;
@@ -238,10 +239,12 @@ export const ProfileAndPdpaView: React.FC<ProfileAndPdpaViewProps> = ({
               <ArrowLeft className="w-5 h-5" />
             </button>
           )}
-          <div className="min-w-0">
-            <h2 className="text-lg sm:text-xl font-bold truncate">ข้อมูลส่วนตัวและ PDPA</h2>
-            <p className="text-xs text-sky-100 truncate">
-              แก้ไขข้อมูลประจำตัว อาชีพ รายได้ และใช้สิทธิตาม พ.ร.บ.คุ้มครองข้อมูลส่วนบุคคล
+          <div className="min-w-0 flex-1">
+            <h2 className="text-lg sm:text-xl font-bold">
+              <MarqueeText text="ข้อมูลส่วนตัวและ PDPA" />
+            </h2>
+            <p className="text-xs text-sky-100">
+              <MarqueeText text="แก้ไขข้อมูลประจำตัว อาชีพ รายได้ และใช้สิทธิตาม พ.ร.บ.คุ้มครองข้อมูลส่วนบุคคล" />
             </p>
           </div>
         </div>
@@ -301,12 +304,12 @@ export const ProfileAndPdpaView: React.FC<ProfileAndPdpaViewProps> = ({
             <label className="block text-xs font-medium text-slate-700 mb-1.5">
               ประเภทบัญชี
             </label>
-            <div className="glass-input flex items-center justify-between bg-slate-50/80 text-[#062B59] font-semibold">
-              <span className="whitespace-nowrap">
+            <div className="glass-input flex items-center justify-between gap-2 bg-slate-50/80 text-[#062B59] font-semibold">
+              <span className="whitespace-nowrap shrink-0">
                 บัญชีคู่สัญญาส่วนบุคคล ({accountRole === 'lender' ? 'สร้างและรับสัญญาได้' : 'ผู้กู้'})
               </span>
-              <span className="text-[11px] font-mono text-slate-500 truncate ml-2">
-                {userEmail}
+              <span className="text-[11px] font-mono text-slate-500 min-w-0 flex-1 text-right">
+                <MarqueeText text={userEmail} />
               </span>
             </div>
           </div>
@@ -422,7 +425,7 @@ export const ProfileAndPdpaView: React.FC<ProfileAndPdpaViewProps> = ({
             <input
               type="number"
               min={0}
-              step="500"
+              step="any"
               value={monthlyIncomeInput}
               onChange={(e) => setMonthlyIncomeInput(e.target.value)}
               placeholder="เช่น 25000"

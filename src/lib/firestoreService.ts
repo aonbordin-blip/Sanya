@@ -151,6 +151,7 @@ function normalizeTimeHHMM(rawTime?: string): string {
 
 function buildPersonDirectoryPayload(params: {
   uid: string;
+  counterpartyUid?: string;
   roleTag: 'borrower' | 'lender';
   snapshot: {
     fullName: string;
@@ -162,6 +163,8 @@ function buildPersonDirectoryPayload(params: {
     phone: string;
     email?: string;
   };
+  occupation?: string;
+  monthlyIncome?: number;
   contractId: string;
   contractNumber: string;
   contractDate: string;
@@ -185,7 +188,7 @@ function buildPersonDirectoryPayload(params: {
     key,
     entry: stripUndefined({
       id: key,
-      uid: params.uid,
+      uid: params.counterpartyUid ?? (params.roleTag === 'borrower' ? '' : params.uid),
       roleTag: params.roleTag,
       fullName: name || 'ไม่ระบุชื่อ',
       nationalId: formattedId,
@@ -195,6 +198,10 @@ function buildPersonDirectoryPayload(params: {
       currentAddress: params.snapshot.currentAddress || params.snapshot.registeredAddress || '',
       phone: params.snapshot.phone || '',
       email: params.snapshot.email || '',
+      ...(params.occupation ? { occupation: params.occupation.trim().slice(0, 120) } : {}),
+      ...(params.monthlyIncome !== undefined && Number.isFinite(params.monthlyIncome)
+        ? { monthlyIncome: Math.max(0, round2(params.monthlyIncome)) }
+        : {}),
       lastContractId: params.contractId,
       lastContractNumber: params.contractNumber,
       lastContractDate: params.contractDate,
@@ -444,8 +451,14 @@ export async function ensureUserAccountInRtdb(params: {
   const nowIso = new Date().toISOString();
   const fallbackName =
     params.displayName.trim() || params.email.split('@')[0] || 'ผู้ใช้งาน';
+  const cfg = params.authoritativeRole ? null : await fetchLenderSystemConfig();
   const assignedRole: UserRole =
-    params.authoritativeRole || resolveRoleForEmail(params.email);
+    params.authoritativeRole ||
+    (cfg?.uid
+      ? cfg.uid === params.uid
+        ? 'lender'
+        : 'borrower'
+      : resolveRoleForEmail(params.email, cfg));
 
   try {
     // Lock single-lender system config on initial bootstrap lender login (or backfill RTDB if only Firestore existed)
@@ -660,8 +673,14 @@ export async function saveUserPrivatePII(
         : input.existingNationalIdHash || '';
 
   const nowIso = new Date().toISOString();
+  const cfg = input.authoritativeRole ? null : await fetchLenderSystemConfig();
   const resolvedRole: UserRole =
-    input.authoritativeRole || resolveRoleForEmail(input.email || auth.currentUser?.email);
+    input.authoritativeRole ||
+    (cfg?.uid
+      ? cfg.uid === uid
+        ? 'lender'
+        : 'borrower'
+      : resolveRoleForEmail(input.email || auth.currentUser?.email, cfg));
   const payloadBase = stripUndefined({
     uid,
     fullName: input.fullName.trim().slice(0, 150),
@@ -694,9 +713,10 @@ export async function saveUserPrivatePII(
     try {
       const existingSnap = await rtdbGet(ref(rtdb, rtdbPath));
       const existingPii = existingSnap.exists() ? (existingSnap.val() as Partial<UserPrivatePII>) : {};
+      const mergedPii = stripUndefined({ ...existingPii, ...payloadBase, updatedAt: nowIso });
       const updates: Record<string, unknown> = {
-        [rtdbPath]: stripUndefined({ ...existingPii, ...payloadBase, updatedAt: nowIso }),
-        [`ข้อมูลบุคคล/${uid}/directory/self_owner`]: {
+        [rtdbPath]: mergedPii,
+        [`ข้อมูลบุคคล/${uid}/directory/self_owner`]: stripUndefined({
           id: 'self_owner',
           uid,
           roleTag: resolvedRole,
@@ -708,31 +728,43 @@ export async function saveUserPrivatePII(
           currentAddress: payloadBase.currentAddress || payloadBase.registeredAddress,
           phone: payloadBase.phone,
           email: payloadBase.email,
+          ...(mergedPii.occupation ? { occupation: mergedPii.occupation } : {}),
+          ...(mergedPii.monthlyIncome !== undefined ? { monthlyIncome: mergedPii.monthlyIncome } : {}),
           updatedAt: nowIso,
-        },
+        }),
       };
 
       if (resolvedRole === 'borrower') {
         const brwSnap = await rtdbGet(ref(rtdb, `borrowers/${uid}`));
         const existingBrw = brwSnap.exists() ? (brwSnap.val() as Partial<BorrowerRegistryRecord>) : {};
+        const mergedHash = payloadBase.nationalIdHash || existingBrw.nationalIdHash || '';
+        const mergedMasked =
+          nationalId || payloadBase.nationalIdMasked || existingBrw.nationalIdMasked || '';
+        const mergedOccupation = payloadBase.occupation ?? existingBrw.occupation;
+        const mergedMonthlyIncome = payloadBase.monthlyIncome ?? existingBrw.monthlyIncome;
         const nextStatus: BorrowerAccountStatus =
           existingBrw.accountStatus === 'suspended'
             ? 'suspended'
-            : payloadBase.fullName && payloadBase.phone && payloadBase.nationalIdHash
+            : payloadBase.fullName && payloadBase.phone && /^[a-f0-9]{64}$/.test(mergedHash)
               ? 'active'
               : existingBrw.accountStatus || 'pending_kyc';
         borrowerMirrorRecord = stripUndefined({
           uid,
           borrowerCode: existingBrw.borrowerCode || generateBorrowerCode(uid),
-          fullName: payloadBase.fullName,
-          phone: payloadBase.phone,
-          email: payloadBase.email,
-          nationalIdMasked,
-          nationalIdHash,
-          registeredAddress: payloadBase.registeredAddress,
-          currentAddress: payloadBase.currentAddress || payloadBase.registeredAddress,
-          ...(payloadBase.occupation ? { occupation: payloadBase.occupation } : {}),
-          ...(payloadBase.monthlyIncome !== undefined ? { monthlyIncome: payloadBase.monthlyIncome } : {}),
+          fullName: payloadBase.fullName || existingBrw.fullName || '',
+          phone: payloadBase.phone || existingBrw.phone || '',
+          email: payloadBase.email || existingBrw.email || '',
+          nationalIdMasked: mergedMasked,
+          nationalIdHash: mergedHash,
+          registeredAddress: payloadBase.registeredAddress || existingBrw.registeredAddress || '',
+          currentAddress:
+            payloadBase.currentAddress ||
+            payloadBase.registeredAddress ||
+            existingBrw.currentAddress ||
+            existingBrw.registeredAddress ||
+            '',
+          ...(mergedOccupation ? { occupation: mergedOccupation } : {}),
+          ...(mergedMonthlyIncome !== undefined ? { monthlyIncome: mergedMonthlyIncome } : {}),
           accountStatus: nextStatus,
           ...(existingBrw.lenderNote ? { lenderNote: existingBrw.lenderNote } : {}),
           createdAt: existingBrw.createdAt || nowIso,
@@ -1551,6 +1583,7 @@ export async function saveOrUpdateContractDraft(
       }
       const borrowerPerson = buildPersonDirectoryPayload({
         uid: params.lenderUid,
+        counterpartyUid: '',
         roleTag: 'borrower',
         snapshot: borrowerSnapshot,
         contractId,
@@ -1965,6 +1998,7 @@ export async function createContractWithSchedule(params: CreateContractParams): 
       }
       const borrowerPerson = buildPersonDirectoryPayload({
         uid: params.lenderUid,
+        counterpartyUid: '',
         roleTag: 'borrower',
         snapshot: borrowerSnapshot,
         contractId,
@@ -3486,7 +3520,14 @@ export async function submitLoanRequest(params: {
     updatedAt: nowIso,
   });
 
-  // Persist borrower's PII into ข้อมูลบุคคล/{uid}/privatePii as well
+  const cfg = await fetchLenderSystemConfig();
+  const resolvedBorrowerRole: UserRole = cfg?.uid
+    ? cfg.uid === params.borrowerUid
+      ? 'lender'
+      : 'borrower'
+    : resolveRoleForEmail(params.borrowerInfo.email || auth.currentUser?.email, cfg);
+
+  // Persist borrower's PII into ข้อมูลบุคคล/{uid}/privatePii and borrowers/{uid}
   await saveUserPrivatePII(
     params.borrowerUid,
     {
@@ -3504,23 +3545,17 @@ export async function submitLoanRequest(params: {
       bankName: params.receivingBankName,
       bankAccountNo: params.receivingAccountNo,
       bankAccountName: params.receivingAccountName,
+      authoritativeRole: resolvedBorrowerRole,
     },
     false
   );
 
   const path = `คำขอกู้/${requestId}`;
   try {
-    const resolvedBorrowerRole = resolveRoleForEmail(
-      params.borrowerInfo.email || auth.currentUser?.email
-    );
     const updates: Record<string, unknown> = {
       [path]: loanRequest,
       [`ข้อมูลบุคคล/${params.borrowerUid}/profile/displayName`]: borrowerSnapshot.fullName,
-      [`ข้อมูลบุคคล/${params.borrowerUid}/profile/rolePreference`]: isRegisteredLenderEmail(
-        auth.currentUser?.email
-      )
-        ? 'lender'
-        : resolvedBorrowerRole,
+      [`ข้อมูลบุคคล/${params.borrowerUid}/profile/rolePreference`]: resolvedBorrowerRole,
       [`ข้อมูลบุคคล/${params.borrowerUid}/profile/updatedAt`]: nowIso,
     };
 
@@ -3748,6 +3783,7 @@ export async function approveLoanRequestAndCreateContract(params: {
       registeredAddress: lenderSnapshot.registeredAddress,
       phone: lenderSnapshot.phone,
       email: lenderSnapshot.email,
+      authoritativeRole: 'lender',
     },
     false
   );
@@ -3908,8 +3944,11 @@ export async function approveLoanRequestAndCreateContract(params: {
 
     const borrowerPerson = buildPersonDirectoryPayload({
       uid: params.lenderUid,
+      counterpartyUid: borrowerUid,
       roleTag: 'borrower',
       snapshot: borrowerSnapshot,
+      occupation: params.request.occupation,
+      monthlyIncome: params.request.monthlyIncome,
       contractId,
       contractNumber,
       contractDate: safeContractDate,
@@ -3922,9 +3961,58 @@ export async function approveLoanRequestAndCreateContract(params: {
 
     await rtdbUpdate(ref(activeRtdb), step1Updates);
 
-    // Step 2: Now that สัญญา/{contractId} exists in RTDB, bind borrower index, approve request, and notify borrower
+    // Ensure borrowers/{borrowerUid} has complete KYC + occupation/income synced from the approved request
+    let syncedBorrowerRecord: BorrowerRegistryRecord | null = null;
+    try {
+      const brwSnap = await rtdbGet(ref(activeRtdb, `borrowers/${borrowerUid}`));
+      const existingBrw = brwSnap.exists()
+        ? (brwSnap.val() as Partial<BorrowerRegistryRecord>)
+        : {};
+      const mergedHash = borrowerSnapshot.nationalIdHash || existingBrw.nationalIdHash || '';
+      const mergedMasked =
+        borrowerSnapshot.nationalIdMasked ||
+        borrowerSnapshot.nationalId ||
+        existingBrw.nationalIdMasked ||
+        '';
+      const mergedOccupation = params.request.occupation || existingBrw.occupation;
+      const mergedMonthlyIncome = params.request.monthlyIncome ?? existingBrw.monthlyIncome;
+      const nextStatus: BorrowerAccountStatus =
+        existingBrw.accountStatus === 'suspended'
+          ? 'suspended'
+          : /^[a-f0-9]{64}$/.test(mergedHash)
+            ? 'active'
+            : existingBrw.accountStatus || 'pending_kyc';
+      syncedBorrowerRecord = stripUndefined({
+        uid: borrowerUid,
+        borrowerCode: existingBrw.borrowerCode || generateBorrowerCode(borrowerUid),
+        fullName: borrowerSnapshot.fullName || existingBrw.fullName || '',
+        phone: borrowerSnapshot.phone || existingBrw.phone || '',
+        email: borrowerSnapshot.email || existingBrw.email || '',
+        nationalIdMasked: mergedMasked,
+        nationalIdHash: mergedHash,
+        registeredAddress:
+          borrowerSnapshot.registeredAddress || existingBrw.registeredAddress || '',
+        currentAddress:
+          borrowerSnapshot.currentAddress ||
+          borrowerSnapshot.registeredAddress ||
+          existingBrw.currentAddress ||
+          existingBrw.registeredAddress ||
+          '',
+        ...(mergedOccupation ? { occupation: mergedOccupation } : {}),
+        ...(mergedMonthlyIncome !== undefined ? { monthlyIncome: mergedMonthlyIncome } : {}),
+        accountStatus: nextStatus,
+        ...(existingBrw.lenderNote ? { lenderNote: existingBrw.lenderNote } : {}),
+        createdAt: existingBrw.createdAt || nowIso,
+        updatedAt: nowIso,
+      });
+    } catch {
+      // Non-fatal fallback
+    }
+
+    // Step 2: Now that สัญญา/{contractId} exists in RTDB, bind borrower index, sync borrower registry, approve request, and notify borrower
     const notifId = generateRandomToken(18);
     const step2Updates: Record<string, unknown> = {
+      ...(syncedBorrowerRecord ? { [`borrowers/${borrowerUid}`]: syncedBorrowerRecord } : {}),
       [`สัญญาตามผู้ใช้/${borrowerUid}/${contractId}`]: {
         contractId,
         contractNumber,
@@ -3959,6 +4047,11 @@ export async function approveLoanRequestAndCreateContract(params: {
     };
 
     await rtdbUpdate(ref(activeRtdb), step2Updates);
+    if (syncedBorrowerRecord) {
+      await runFirestoreMirror(async () => {
+        await setDoc(doc(db, 'borrowers', borrowerUid), syncedBorrowerRecord!, { merge: true });
+      });
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `สัญญา/${contractId}`);
   }
@@ -4663,17 +4756,26 @@ export async function updateBorrowerByLender(
       for (const [entryId, entry] of Object.entries(rawDir)) {
         if (!entry || entry.roleTag !== 'borrower') continue;
         const matched =
-          (params.borrowerUid && entry.uid === params.borrowerUid) ||
-          (params.nationalIdHash && entry.nationalIdHash === params.nationalIdHash);
+          (params.borrowerUid && entry.uid === params.borrowerUid && entry.uid !== lenderUid) ||
+          (params.nationalIdHash && entry.nationalIdHash === params.nationalIdHash) ||
+          (cleanEmail &&
+            (entry.email || '').trim().toLowerCase() === cleanEmail.toLowerCase()) ||
+          (entry.fullName.trim().toLowerCase() === cleanName.toLowerCase() &&
+            entry.phone.replace(/\D/g, '') === cleanPhone.replace(/\D/g, ''));
         if (matched) {
           matchedDirectory = true;
           updates[`ข้อมูลบุคคล/${lenderUid}/directory/${entryId}`] = stripUndefined({
             ...entry,
+            ...(params.borrowerUid ? { uid: params.borrowerUid } : {}),
             fullName: cleanName,
             phone: cleanPhone,
             email: cleanEmail,
             registeredAddress: cleanRegAddr,
             currentAddress: cleanCurAddr,
+            ...(cleanOccupation ? { occupation: cleanOccupation } : {}),
+            ...(params.monthlyIncome !== undefined && Number.isFinite(params.monthlyIncome)
+              ? { monthlyIncome: Math.max(0, round2(params.monthlyIncome)) }
+              : {}),
             updatedAt: nowIso,
           });
         }
@@ -4695,6 +4797,10 @@ export async function updateBorrowerByLender(
         currentAddress: cleanCurAddr,
         phone: cleanPhone,
         email: cleanEmail,
+        ...(cleanOccupation ? { occupation: cleanOccupation } : {}),
+        ...(params.monthlyIncome !== undefined && Number.isFinite(params.monthlyIncome)
+          ? { monthlyIncome: Math.max(0, round2(params.monthlyIncome)) }
+          : {}),
         updatedAt: nowIso,
       });
     }

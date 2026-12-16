@@ -650,43 +650,44 @@ export async function buildContractPdfBuffer(input: ContractPdfInput): Promise<B
     lineGap: 2,
   });
 
-  // --- Appendix A4 Pages: Borrower KYC & Supporting Attachments ---
-  const rawDocs = contract.borrowerDocuments && typeof contract.borrowerDocuments === 'object'
-    ? (contract.borrowerDocuments as Record<string, any>)
-    : null;
+  // --- Appendix A4 Pages: Borrower KYC Documents & Lender Disbursement Transfer Slip ---
+  const rawDocs =
+    contract.borrowerDocuments && typeof contract.borrowerDocuments === 'object'
+      ? (contract.borrowerDocuments as Record<string, any>)
+      : null;
+
+  const docSpecs = [
+    {
+      key: 'idSelfie',
+      title: 'รูปถ่ายคู่บัตรประชาชนของผู้กู้',
+      subtitle: 'ภาพถ่ายยืนยันตัวตนผู้กู้คู่กับบัตรประจำตัวประชาชนฉบับจริง',
+    },
+    {
+      key: 'signedIdCopy',
+      title: 'สำเนาบัตรประชาชน (เซ็นสำเนาถูกต้อง)',
+      subtitle: 'สำเนาบัตรประจำตัวประชาชนพร้อมลงลายมือชื่อและระบุวัตถุประสงค์กู้ยืมเงิน',
+    },
+    {
+      key: 'bankBook',
+      title: 'หน้าสมุดบัญชีธนาคารของผู้กู้',
+      subtitle: 'หน้าแรกสมุดบัญชีธนาคารสำหรับรับโอนเงินกู้',
+    },
+    {
+      key: 'incomeProof',
+      title: 'สลิปเงินเดือน / รายการเดินบัญชี (Statement)',
+      subtitle: 'เอกสารแสดงรายได้และความสามารถในการชำระหนี้',
+    },
+  ];
+
+  const validAttachments: Array<{
+    indexLabel: number;
+    title: string;
+    subtitle: string;
+    fileName: string;
+    imgBuf: Buffer;
+  }> = [];
 
   if (rawDocs) {
-    const docSpecs = [
-      {
-        key: 'idSelfie',
-        title: 'รูปถ่ายคู่บัตรประชาชนของผู้กู้',
-        subtitle: 'ภาพถ่ายยืนยันตัวตนผู้กู้คู่กับบัตรประจำตัวประชาชนฉบับจริง',
-      },
-      {
-        key: 'signedIdCopy',
-        title: 'สำเนาบัตรประชาชน (เซ็นสำเนาถูกต้อง)',
-        subtitle: 'สำเนาบัตรประจำตัวประชาชนพร้อมลงลายมือชื่อและระบุวัตถุประสงค์กู้ยืมเงิน',
-      },
-      {
-        key: 'bankBook',
-        title: 'หน้าสมุดบัญชีธนาคารของผู้กู้',
-        subtitle: 'หน้าแรกสมุดบัญชีธนาคารสำหรับรับโอนเงินกู้',
-      },
-      {
-        key: 'incomeProof',
-        title: 'สลิปเงินเดือน / รายการเดินบัญชี (Statement)',
-        subtitle: 'เอกสารแสดงรายได้และความสามารถในการชำระหนี้',
-      },
-    ];
-
-    const validAttachments: Array<{
-      indexLabel: number;
-      title: string;
-      subtitle: string;
-      fileName: string;
-      imgBuf: Buffer;
-    }> = [];
-
     for (const spec of docSpecs) {
       const entry = rawDocs[spec.key];
       const imgBuf = decodeDataUrlImage(entry?.dataUrl);
@@ -700,81 +701,106 @@ export async function buildContractPdfBuffer(input: ContractPdfInput): Promise<B
         });
       }
     }
+  }
 
-    if (validAttachments.length > 0) {
-      const slotGap = 14;
-      const slotH = 312;
+  const disbursementSlipBuf = decodeDataUrlImage(contract.disbursementSlipDataUrl);
+  if (disbursementSlipBuf) {
+    const methodLabel =
+      DISBURSEMENT_TH[contract.disbursementMethod] || String(contract.disbursementMethod || '-');
+    const transferDateText = contract.disbursementTransferredAt
+      ? String(contract.disbursementTransferredAt)
+      : formatThaiDateShort(contract.disbursementDate);
+    const refPart = contract.disbursementReferenceNo
+      ? ` · เลขอ้างอิง: ${contract.disbursementReferenceNo}`
+      : '';
+    validAttachments.push({
+      indexLabel: validAttachments.length + 1,
+      title: 'หลักฐานการโอนเงินกู้ให้ผู้กู้ (สลิปการโอนเงินจากผู้ให้กู้)',
+      subtitle: `ช่องทาง: ${methodLabel} · วัน-เวลาโอน: ${transferDateText}${refPart}`,
+      fileName: 'disbursement-slip',
+      imgBuf: disbursementSlipBuf,
+    });
+  }
 
-      for (let idx = 0; idx < validAttachments.length; idx += 2) {
-        doc.addPage();
-        const headerY = 36;
-        doc.rect(leftMargin, headerY + 2, 3.5, 28).fill(COLOR_NAVY);
+  if (validAttachments.length > 0) {
+    const slotGap = 14;
+    const slotH = 312;
+    const hasKyc = rawDocs && validAttachments.some((a) => a.fileName !== 'disbursement-slip');
+    const hasSlip = Boolean(disbursementSlipBuf);
+    const baseHeading =
+      hasKyc && hasSlip
+        ? 'ภาคผนวก: เอกสารยืนยันตัวตนและหลักฐานการโอนเงินกู้'
+        : hasSlip
+          ? 'ภาคผนวก: หลักฐานการโอนเงินกู้ให้ผู้กู้'
+          : 'ภาคผนวก: เอกสารยืนยันตัวตนและประกอบคำขอกู้ของผู้กู้';
+
+    for (let idx = 0; idx < validAttachments.length; idx += 2) {
+      doc.addPage();
+      const headerY = 36;
+      doc.rect(leftMargin, headerY + 2, 3.5, 28).fill(COLOR_NAVY);
+      setFontBold();
+      doc.fontSize(12.5).fillColor(COLOR_NAVY).text(
+        idx === 0 ? baseHeading : `${baseHeading} (ต่อ)`,
+        leftMargin + 10,
+        headerY,
+        { width: pageWidth - 10 }
+      );
+      setFontRegular();
+      doc.fontSize(8.5).fillColor(COLOR_MUTED).text(
+        `แนบท้ายสัญญากู้ยืมเงินเลขที่ ${contract.contractNumber}   ·   ผู้กู้: ${borrower.fullName || '-'}`,
+        leftMargin + 10,
+        headerY + 18,
+        { width: pageWidth - 10 }
+      );
+
+      const pageItems = validAttachments.slice(idx, idx + 2);
+      pageItems.forEach((item, slotIdx) => {
+        const cardY = headerY + 46 + slotIdx * (slotH + slotGap);
+        doc.roundedRect(leftMargin, cardY, pageWidth, slotH, 5).fillAndStroke('#FFFFFF', COLOR_BORDER);
+        doc.rect(leftMargin + 0.5, cardY + 0.5, pageWidth - 1, 32).fill(COLOR_HEADER_TINY);
+        doc
+          .moveTo(leftMargin, cardY + 32.5)
+          .lineTo(leftMargin + pageWidth, cardY + 32.5)
+          .strokeColor(COLOR_BORDER)
+          .lineWidth(0.5)
+          .stroke();
+
         setFontBold();
-        doc.fontSize(12.5).fillColor(COLOR_NAVY).text(
-          idx === 0
-            ? 'ภาคผนวก: เอกสารยืนยันตัวตนและประกอบคำขอกู้ของผู้กู้'
-            : 'ภาคผนวก: เอกสารยืนยันตัวตนและประกอบคำขอกู้ของผู้กู้ (ต่อ)',
-          leftMargin + 10,
-          headerY,
-          { width: pageWidth - 10 }
+        doc.fontSize(9.4).fillColor(COLOR_NAVY).text(
+          `เอกสารแนบ ${item.indexLabel}: ${item.title}`,
+          leftMargin + 12,
+          cardY + 6,
+          { width: pageWidth - 24 }
         );
         setFontRegular();
-        doc.fontSize(8.5).fillColor(COLOR_MUTED).text(
-          `แนบท้ายสัญญากู้ยืมเงินเลขที่ ${contract.contractNumber}   ·   ผู้กู้: ${borrower.fullName || '-'}`,
-          leftMargin + 10,
-          headerY + 18,
-          { width: pageWidth - 10 }
+        doc.fontSize(7.6).fillColor(COLOR_SUBTLE).text(
+          item.subtitle,
+          leftMargin + 12,
+          cardY + 19.5,
+          { width: pageWidth - 24, lineBreak: false, ellipsis: true }
         );
 
-        const pageItems = validAttachments.slice(idx, idx + 2);
-        pageItems.forEach((item, slotIdx) => {
-          const cardY = headerY + 46 + slotIdx * (slotH + slotGap);
-          doc.roundedRect(leftMargin, cardY, pageWidth, slotH, 5).fillAndStroke('#FFFFFF', COLOR_BORDER);
-          doc.rect(leftMargin + 0.5, cardY + 0.5, pageWidth - 1, 32).fill(COLOR_HEADER_TINY);
-          doc
-            .moveTo(leftMargin, cardY + 32.5)
-            .lineTo(leftMargin + pageWidth, cardY + 32.5)
-            .strokeColor(COLOR_BORDER)
-            .lineWidth(0.5)
-            .stroke();
+        const frameX = leftMargin + 12;
+        const frameY = cardY + 40;
+        const frameW = pageWidth - 24;
+        const frameH = slotH - 50;
+        doc.roundedRect(frameX, frameY, frameW, frameH, 4).fillAndStroke(COLOR_SURFACE, COLOR_ROW_BORDER);
 
-          setFontBold();
-          doc.fontSize(9.4).fillColor(COLOR_NAVY).text(
-            `เอกสารแนบ ${item.indexLabel}: ${item.title}`,
-            leftMargin + 12,
-            cardY + 6,
-            { width: pageWidth - 24 }
+        try {
+          doc.image(item.imgBuf, frameX + 6, frameY + 6, {
+            fit: [frameW - 12, frameH - 12],
+            align: 'center',
+            valign: 'center',
+          });
+        } catch {
+          doc.fontSize(9).fillColor(COLOR_SUBTLE).text(
+            '[ไม่สามารถแสดงรูปภาพเอกสารแนบนี้ในไฟล์ PDF ได้]',
+            frameX + 10,
+            frameY + frameH / 2 - 6,
+            { width: frameW - 20, align: 'center' }
           );
-          setFontRegular();
-          doc.fontSize(7.6).fillColor(COLOR_SUBTLE).text(
-            item.subtitle,
-            leftMargin + 12,
-            cardY + 19.5,
-            { width: pageWidth - 24, lineBreak: false, ellipsis: true }
-          );
-
-          const frameX = leftMargin + 12;
-          const frameY = cardY + 40;
-          const frameW = pageWidth - 24;
-          const frameH = slotH - 50;
-          doc.roundedRect(frameX, frameY, frameW, frameH, 4).fillAndStroke(COLOR_SURFACE, COLOR_ROW_BORDER);
-
-          try {
-            doc.image(item.imgBuf, frameX + 6, frameY + 6, {
-              fit: [frameW - 12, frameH - 12],
-              align: 'center',
-              valign: 'center',
-            });
-          } catch {
-            doc.fontSize(9).fillColor(COLOR_SUBTLE).text(
-              '[ไม่สามารถแสดงรูปภาพเอกสารแนบนี้ในไฟล์ PDF ได้]',
-              frameX + 10,
-              frameY + frameH / 2 - 6,
-              { width: frameW - 20, align: 'center' }
-            );
-          }
-        });
-      }
+        }
+      });
     }
   }
 

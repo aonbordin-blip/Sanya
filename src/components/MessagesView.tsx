@@ -15,6 +15,7 @@ import {
 } from '../lib/messagingIntegration';
 import { formatThaiDate } from '../lib/thaiLegal';
 import type { AppNotification, LoanContract } from '../types/loan';
+import { MarqueeText } from './MarqueeText';
 
 interface MessagesViewProps {
   uid: string;
@@ -99,17 +100,17 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
           <div className="w-11 h-11 rounded-2xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
             <MessageSquare className="w-5 h-5 text-[#E8B94F]" />
           </div>
-          <div className="min-w-0">
-            <h2 className="text-lg sm:text-xl font-bold truncate">
-              ข้อความและการแจ้งเตือนสัญญา
+          <div className="min-w-0 flex-1">
+            <h2 className="text-lg sm:text-xl font-bold">
+              <MarqueeText text="ข้อความและการแจ้งเตือนสัญญา" />
             </h2>
-            <p className="text-xs text-sky-100 truncate">
-              แยกคู่สัญญาและเหตุการณ์แจ้งเตือนระหว่างฝั่งผู้ให้กู้กับฝั่งผู้กู้ชัดเจน
+            <p className="text-xs text-sky-100">
+              <MarqueeText text="แยกคู่สัญญาและเหตุการณ์แจ้งเตือนระหว่างฝั่งผู้ให้กู้กับฝั่งผู้กู้ชัดเจน" />
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {!singleRoleMode && (
             <div className="flex items-center gap-1 bg-white/12 p-1 rounded-2xl border border-white/15">
               {(
@@ -205,8 +206,8 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
                       className="w-full text-left p-3 cursor-pointer space-y-1"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-[#062B59] truncate">
-                          {thread.counterpartyName}
+                        <span className="text-xs font-bold text-[#062B59] min-w-0 flex-1">
+                          <MarqueeText text={thread.counterpartyName} />
                         </span>
                         <span
                           className={`text-[10px] font-bold px-2 py-0.5 rounded-lg shrink-0 ${
@@ -218,8 +219,10 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
                           ฉันเป็น{thread.roleLabel}
                         </span>
                       </div>
-                      <div className="text-[11px] font-mono text-slate-500 truncate">
-                        {thread.contractNumber} · {formatThaiDate(thread.lastActivityAt)}
+                      <div className="text-[11px] font-mono text-slate-500 min-w-0">
+                        <MarqueeText
+                          text={`${thread.contractNumber} · ${formatThaiDate(thread.lastActivityAt)}`}
+                        />
                       </div>
                     </button>
                     <div className="px-3 pb-2.5 flex justify-end">
@@ -278,8 +281,8 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
                         {!alert.isRead && (
                           <span className="w-2 h-2 rounded-full bg-[#0866D8] shrink-0" />
                         )}
-                        <div className="text-xs sm:text-sm font-bold text-[#062B59] truncate">
-                          {alert.title}
+                        <div className="text-xs sm:text-sm font-bold text-[#062B59] min-w-0 flex-1">
+                          <MarqueeText text={alert.title} />
                         </div>
                         {alertRole && (
                           <span

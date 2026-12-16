@@ -41,6 +41,7 @@ import type {
   PersonDirectoryEntry,
   UserContractRecord,
 } from '../types/loan';
+import { MarqueeText } from './MarqueeText';
 import { RtdbPermissionGuide } from './RtdbPermissionGuide';
 
 const THAI_MONTHS_FULL = [
@@ -427,25 +428,33 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <ArrowLeft className="w-5 h-5" />
             </button>
           )}
-          <div className="min-w-0">
-            <h2 className="text-lg sm:text-xl font-bold truncate">
-              {roleFilter === 'lender'
-                ? 'สัญญาที่ฉันให้กู้ (ฝั่งผู้ให้กู้)'
-                : roleFilter === 'borrower'
-                  ? 'สัญญาที่ฉันกู้ยืม (ฝั่งผู้กู้)'
-                  : 'คลังสัญญากู้ยืมทั้งหมด'}
+          <div className="min-w-0 flex-1">
+            <h2 className="text-lg sm:text-xl font-bold">
+              <MarqueeText
+                text={
+                  roleFilter === 'lender'
+                    ? 'สัญญาที่ฉันให้กู้ (ฝั่งผู้ให้กู้)'
+                    : roleFilter === 'borrower'
+                      ? 'สัญญาที่ฉันกู้ยืม (ฝั่งผู้กู้)'
+                      : 'คลังสัญญากู้ยืมทั้งหมด'
+                }
+              />
             </h2>
-            <p className="text-xs text-sky-100 truncate">
-              {roleFilter === 'lender'
-                ? 'จัดการสัญญาที่ท่านเป็นผู้ให้กู้ แบบร่าง ส่งลิงก์เชิญ และสถานะรับชำระ'
-                : roleFilter === 'borrower'
-                  ? 'ตรวจสอบสัญญาที่ท่านเป็นผู้กู้ ยืนยันตัวตนลงนาม และติดตามยอดผ่อน'
-                  : 'ดูและเปรียบเทียบสัญญาทั้งหมดในบัญชีทั้งฝั่งผู้ให้กู้และผู้กู้'}
+            <p className="text-xs text-sky-100">
+              <MarqueeText
+                text={
+                  roleFilter === 'lender'
+                    ? 'จัดการสัญญาที่ท่านเป็นผู้ให้กู้ แบบร่าง ส่งลิงก์เชิญ และสถานะรับชำระ'
+                    : roleFilter === 'borrower'
+                      ? 'ตรวจสอบสัญญาที่ท่านเป็นผู้กู้ ยืนยันตัวตนลงนาม และติดตามยอดผ่อน'
+                      : 'ดูและเปรียบเทียบสัญญาทั้งหมดในบัญชีทั้งฝั่งผู้ให้กู้และผู้กู้'
+                }
+              />
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {!singleRoleMode && (
             <div className="flex items-center gap-1 bg-white/12 p-1 rounded-2xl border border-white/15">
               {(
@@ -536,8 +545,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 }}
                 className="bg-white rounded-2xl p-3 text-left border border-slate-200/80 hover:border-[#0866D8]/40 transition-all cursor-pointer flex items-start justify-between gap-2.5"
               >
-                <div className="min-w-0 space-y-0.5">
-                  <div className="text-xs font-bold text-[#062B59] truncate">{notif.title}</div>
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="text-xs font-bold text-[#062B59]">
+                    <MarqueeText text={notif.title} />
+                  </div>
                   <div className="text-[11px] text-slate-600 line-clamp-2 leading-relaxed">
                     {notif.message}
                   </div>
@@ -575,8 +586,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="text-[11px] font-medium text-slate-500">{kpi.label}</div>
             <div
               className={`${
-                kpi.highlight ? 'text-base sm:text-lg' : 'text-2xl'
-              } font-bold font-mono tabular-nums ${kpi.color} mt-1 truncate`}
+                kpi.highlight ? 'text-base sm:text-lg break-words' : 'text-2xl'
+              } font-bold font-mono tabular-nums ${kpi.color} mt-1`}
             >
               {kpi.val}
             </div>
@@ -606,10 +617,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     onClick={() => onSelectContract(c.id)}
                     className="w-full py-3 min-h-[52px] flex items-center justify-between gap-3 text-left hover:bg-[#F5F8FC] px-2.5 rounded-2xl transition-colors cursor-pointer"
                   >
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-[#062B59] font-mono truncate">
-                        {c.contractNumber} ·{' '}
-                        {isLender ? c.borrowerSnapshot.fullName : c.lenderSnapshot.fullName}
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-semibold text-[#062B59] font-mono">
+                        <MarqueeText
+                          text={`${c.contractNumber} · ${
+                            isLender ? c.borrowerSnapshot.fullName : c.lenderSnapshot.fullName
+                          }`}
+                        />
                       </div>
                       <div className="text-[11px] text-slate-500">
                         ครบกำหนด {formatThaiDate(c.maturityDate)}
@@ -660,12 +674,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     className="w-full py-3 text-left hover:bg-[#F5F8FC] px-2.5 rounded-2xl transition-colors cursor-pointer space-y-1.5"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold text-[#062B59] font-mono truncate">
-                          {c.contractNumber}
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-semibold text-[#062B59] font-mono">
+                          <MarqueeText text={c.contractNumber} />
                         </div>
-                        <div className="text-[11px] text-slate-500 truncate">
-                          {isLender ? c.borrowerSnapshot.fullName : c.lenderSnapshot.fullName}
+                        <div className="text-[11px] text-slate-500">
+                          <MarqueeText
+                            text={
+                              isLender ? c.borrowerSnapshot.fullName : c.lenderSnapshot.fullName
+                            }
+                          />
                         </div>
                       </div>
                       <div className="text-right shrink-0">
@@ -900,9 +918,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     : 'text-slate-700 hover:bg-white'
                 }`}
               >
-                <span className="inline-flex items-center gap-1.5 truncate">
+                <span className="inline-flex items-center gap-1.5 min-w-0 flex-1">
                   <Icon className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{cat.label}</span>
+                  <span className="min-w-0 flex-1">
+                    <MarqueeText text={cat.label} />
+                  </span>
                 </span>
                 <span
                   className={`font-mono text-[11px] px-2 py-0.5 rounded-lg ${
@@ -1083,9 +1103,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 >
                   <div className="space-y-1.5">
                     <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-sm font-bold text-[#062B59] truncate">
-                          {person.fullName}
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-bold text-[#062B59]">
+                          <MarqueeText text={person.fullName} />
                         </div>
                         <div className="text-[11px] font-mono text-slate-500 mt-0.5">
                           เลขบัตร: {displayPartyNationalId(person)}
@@ -1223,10 +1243,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                                     className="bg-white rounded-2xl p-4 border border-slate-200/80 hover:border-[#0866D8]/40 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between gap-3"
                                   >
                                     <div className="flex items-start justify-between gap-2">
-                                      <div className="min-w-0">
-                                        <div className="flex items-center gap-1.5 text-sm font-bold text-[#062B59] truncate">
+                                      <div className="min-w-0 flex-1">
+                                        <div className="flex items-center gap-1.5 text-sm font-bold text-[#062B59] min-w-0">
                                           <UserCheck className="w-4 h-4 text-[#0866D8] shrink-0" />
-                                          <span className="truncate">{counterpartyName}</span>
+                                          <span className="min-w-0 flex-1">
+                                            <MarqueeText text={counterpartyName} />
+                                          </span>
                                         </div>
                                         <div className="text-xs font-mono text-slate-500 mt-0.5 flex flex-wrap items-center gap-1.5">
                                           <span>{c.contractNumber}</span>
@@ -1350,10 +1372,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       className="bg-[#F5F8FC] rounded-2xl p-4 border border-slate-200/80 space-y-2.5 cursor-pointer"
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-bold text-sm text-[#062B59] truncate">
-                              {counterpartyName}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="font-bold text-sm text-[#062B59] min-w-0 flex-1">
+                              <MarqueeText text={counterpartyName} />
                             </span>
                             <span
                               className={`text-[10px] font-bold px-2 py-0.5 rounded shrink-0 ${

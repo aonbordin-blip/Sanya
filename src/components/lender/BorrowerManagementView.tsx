@@ -29,11 +29,12 @@ import {
   displayPartyNationalId,
   formatCurrencyTHB,
   formatThaiDate,
-  generateBorrowerCode,
-  isInstallmentOverdue,
   PAYMENT_STATUS_LABELS,
-  round2,
 } from '../../lib/thaiLegal';
+import {
+  unifyBorrowers,
+  type UnifiedBorrowerProfile,
+} from '../../lib/borrowerDirectory';
 import type {
   AppNotification,
   AuditLogEntry,
@@ -42,36 +43,13 @@ import type {
   LoanContract,
   LoanInstallment,
   LoanPayment,
+  LoanRequest,
   PersonDirectoryEntry,
 } from '../../types/loan';
 import { MarqueeText } from '../MarqueeText';
 import { RtdbPermissionGuide } from '../RtdbPermissionGuide';
 
-export interface UnifiedBorrowerProfile {
-  key: string;
-  uid?: string;
-  borrowerCode: string;
-  fullName: string;
-  phone: string;
-  email: string;
-  nationalIdMasked: string;
-  nationalIdHash: string;
-  registeredAddress: string;
-  currentAddress: string;
-  occupation?: string;
-  monthlyIncome?: number;
-  accountStatus: BorrowerAccountStatus;
-  lenderNote?: string;
-  createdAt?: string;
-  contracts: LoanContract[];
-  remainingPrincipal: number;
-  totalBorrowed: number;
-  totalPaid: number;
-  nextDueDate: string | null;
-  overdueCount: number;
-  pendingPaymentCount: number;
-  isRegisteredInRegistry: boolean;
-}
+export type { UnifiedBorrowerProfile };
 
 const ACCOUNT_STATUS_LABELS: Record<BorrowerAccountStatus, string> = {
   active: 'ใช้งานปกติ (ยืนยันแล้ว)',
@@ -96,6 +74,7 @@ interface BorrowerManagementViewProps {
   borrowers: BorrowerRegistryRecord[];
   people: PersonDirectoryEntry[];
   contracts: LoanContract[];
+  loanRequests?: LoanRequest[];
   installmentsMap: Record<string, LoanInstallment[]>;
   paymentsMap: Record<string, LoanPayment[]>;
   notifications: AppNotification[];
@@ -111,6 +90,7 @@ export const BorrowerManagementView: React.FC<BorrowerManagementViewProps> = ({
   borrowers,
   people,
   contracts,
+  loanRequests = [],
   installmentsMap,
   paymentsMap,
   notifications,
@@ -165,182 +145,19 @@ export const BorrowerManagementView: React.FC<BorrowerManagementViewProps> = ({
   const [deletingSubmitting, setDeletingSubmitting] = useState(false);
   const [deleteModalError, setDeleteModalError] = useState<string | null>(null);
 
-  const unifiedBorrowers = useMemo<UnifiedBorrowerProfile[]>(() => {
-    const map = new Map<string, UnifiedBorrowerProfile>();
-    const todayIso = new Date().toISOString().slice(0, 10);
-
-    const resolveKey = (
-      uid?: string,
-      idHash?: string,
-      fullName?: string,
-      phone?: string
-    ): string => {
-      if (uid && uid.trim()) return `uid:${uid.trim()}`;
-      if (idHash && idHash.trim()) return `hash:${idHash.trim()}`;
-      return `name:${(fullName || '').trim().toLowerCase()}|${(phone || '').trim()}`;
-    };
-
-    // 1. Registered borrowers from RTDB borrowers/{uid}
-    for (const b of borrowers) {
-      const key = resolveKey(b.uid, b.nationalIdHash, b.fullName, b.phone);
-      map.set(key, {
-        key,
-        uid: b.uid,
-        borrowerCode: b.borrowerCode || generateBorrowerCode(b.uid),
-        fullName: b.fullName || b.email || 'ผู้กู้ลงทะเบียน',
-        phone: b.phone || '-',
-        email: b.email || '',
-        nationalIdMasked: b.nationalIdMasked || '',
-        nationalIdHash: b.nationalIdHash || '',
-        registeredAddress: b.registeredAddress || '',
-        currentAddress: b.currentAddress || '',
-        occupation: b.occupation,
-        monthlyIncome: b.monthlyIncome,
-        accountStatus: b.accountStatus || 'pending_kyc',
-        lenderNote: b.lenderNote || '',
-        createdAt: b.createdAt || b.updatedAt,
-        contracts: [],
-        remainingPrincipal: 0,
-        totalBorrowed: 0,
-        totalPaid: 0,
-        nextDueDate: null,
-        overdueCount: 0,
-        pendingPaymentCount: 0,
-        isRegisteredInRegistry: true,
-      });
-    }
-
-    // 2. Merge directory entries tagged as borrower
-    for (const p of people) {
-      if (p.roleTag !== 'borrower') continue;
-      const existingByHash = p.nationalIdHash
-        ? Array.from(map.values()).find((x) => x.nationalIdHash === p.nationalIdHash)
-        : undefined;
-      if (existingByHash) {
-        if (!existingByHash.registeredAddress && p.registeredAddress) {
-          existingByHash.registeredAddress = p.registeredAddress;
-        }
-        if (!existingByHash.currentAddress && p.currentAddress) {
-          existingByHash.currentAddress = p.currentAddress;
-        }
-        if ((existingByHash.phone === '-' || !existingByHash.phone) && p.phone) {
-          existingByHash.phone = p.phone;
-        }
-        if (!existingByHash.email && p.email) {
-          existingByHash.email = p.email;
-        }
-        continue;
-      }
-      const key = resolveKey(undefined, p.nationalIdHash, p.fullName, p.phone);
-      if (!map.has(key)) {
-        map.set(key, {
-          key,
-          borrowerCode: generateBorrowerCode(p.nationalIdHash || p.id),
-          fullName: p.fullName || 'ไม่ระบุชื่อผู้กู้',
-          phone: p.phone || '-',
-          email: p.email || '',
-          nationalIdMasked: p.nationalIdMasked || '',
-          nationalIdHash: p.nationalIdHash || '',
-          registeredAddress: p.registeredAddress || '',
-          currentAddress: p.currentAddress || '',
-          accountStatus: 'active',
-          createdAt: typeof p.updatedAt === 'string' ? p.updatedAt : undefined,
-          contracts: [],
-          remainingPrincipal: 0,
-          totalBorrowed: 0,
-          totalPaid: 0,
-          nextDueDate: null,
-          overdueCount: 0,
-          pendingPaymentCount: 0,
-          isRegisteredInRegistry: false,
-        });
-      }
-    }
-
-    // 3. Attach real contracts, installments, and payments
-    for (const c of contracts) {
-      const snap = c.borrowerSnapshot;
-      let target: UnifiedBorrowerProfile | undefined;
-
-      if (c.borrowerId) {
-        target = map.get(`uid:${c.borrowerId}`);
-      }
-      if (!target && snap.nationalIdHash) {
-        target = Array.from(map.values()).find((x) => x.nationalIdHash === snap.nationalIdHash);
-      }
-      if (!target) {
-        const fallbackKey = resolveKey(
-          c.borrowerId || undefined,
-          snap.nationalIdHash,
-          snap.fullName,
-          snap.phone
-        );
-        target = map.get(fallbackKey);
-        if (!target) {
-          target = {
-            key: fallbackKey,
-            uid: c.borrowerId || undefined,
-            borrowerCode: generateBorrowerCode(c.borrowerId || snap.nationalIdHash || c.id),
-            fullName: snap.fullName || 'ไม่ระบุชื่อผู้กู้',
-            phone: snap.phone || '-',
-            email: snap.email || '',
-            nationalIdMasked: snap.nationalIdMasked || '',
-            nationalIdHash: snap.nationalIdHash || '',
-            registeredAddress: snap.registeredAddress || '',
-            currentAddress: snap.currentAddress || '',
-            accountStatus: 'active',
-            createdAt: typeof c.createdAt === 'string' ? c.createdAt : c.contractDate,
-            contracts: [],
-            remainingPrincipal: 0,
-            totalBorrowed: 0,
-            totalPaid: 0,
-            nextDueDate: null,
-            overdueCount: 0,
-            pendingPaymentCount: 0,
-            isRegisteredInRegistry: false,
-          };
-          map.set(fallbackKey, target);
-        }
-      }
-
-      if (!target.registeredAddress && snap.registeredAddress) {
-        target.registeredAddress = snap.registeredAddress;
-      }
-      if ((target.phone === '-' || !target.phone) && snap.phone) {
-        target.phone = snap.phone;
-      }
-      if (!target.email && snap.email) {
-        target.email = snap.email;
-      }
-      target.contracts.push(c);
-
-      if (c.status === 'active' || c.status === 'completed') {
-        target.totalBorrowed = round2(target.totalBorrowed + (Number(c.principalAmount) || 0));
-        target.totalPaid = round2(target.totalPaid + (Number(c.verifiedPaidTotal) || 0));
-      }
-      if (c.status === 'active') {
-        const rem = Math.max(0, (Number(c.principalAmount) || 0) - (Number(c.verifiedPaidPrincipal) || 0));
-        target.remainingPrincipal = round2(target.remainingPrincipal + rem);
-
-        const insts = installmentsMap[c.id] || [];
-        for (const inst of insts) {
-          if (inst.status !== 'paid') {
-            if (!target.nextDueDate || (inst.dueDate && inst.dueDate < target.nextDueDate)) {
-              target.nextDueDate = inst.dueDate;
-            }
-          }
-          if (isInstallmentOverdue(inst, todayIso)) {
-            target.overdueCount += 1;
-          }
-        }
-      }
-
-      const pays = paymentsMap[c.id] || [];
-      target.pendingPaymentCount += pays.filter((p) => p.status === 'pending_verification').length;
-    }
-
-    return Array.from(map.values());
-  }, [borrowers, people, contracts, installmentsMap, paymentsMap]);
+  const unifiedBorrowers = useMemo<UnifiedBorrowerProfile[]>(
+    () =>
+      unifyBorrowers({
+        lenderUid,
+        borrowers,
+        people,
+        contracts,
+        loanRequests,
+        installmentsMap,
+        paymentsMap,
+      }),
+    [lenderUid, borrowers, people, contracts, loanRequests, installmentsMap, paymentsMap]
+  );
 
   const selectedBorrower = useMemo(
     () => unifiedBorrowers.find((b) => b.key === selectedBorrowerKey) || null,
@@ -522,6 +339,8 @@ export const BorrowerManagementView: React.FC<BorrowerManagementViewProps> = ({
     currentAddress: b.currentAddress,
     phone: b.phone === '-' ? '' : b.phone,
     email: b.email,
+    occupation: b.occupation,
+    monthlyIncome: b.monthlyIncome,
   });
 
   // -------------------------------------------------------------------------
@@ -630,7 +449,7 @@ export const BorrowerManagementView: React.FC<BorrowerManagementViewProps> = ({
                   <input
                     type="number"
                     min={0}
-                    step={100}
+                    step="any"
                     value={editForm.monthlyIncome}
                     onChange={(e) =>
                       setEditForm((f) => ({ ...f, monthlyIncome: e.target.value }))
@@ -714,10 +533,12 @@ export const BorrowerManagementView: React.FC<BorrowerManagementViewProps> = ({
                 <div className="w-10 h-10 rounded-2xl bg-red-50 border border-red-200 flex items-center justify-center shrink-0">
                   <Trash2 className="w-5 h-5 text-red-700" />
                 </div>
-                <div className="min-w-0 space-y-0.5">
+                <div className="min-w-0 flex-1 space-y-0.5">
                   <h3 className="text-base font-extrabold text-red-900">ยืนยันการลบข้อมูลผู้กู้</h3>
-                  <div className="text-xs text-slate-600 truncate">
-                    {deletingTarget.fullName} ({deletingTarget.borrowerCode})
+                  <div className="text-xs text-slate-600">
+                    <MarqueeText
+                      text={`${deletingTarget.fullName} (${deletingTarget.borrowerCode})`}
+                    />
                   </div>
                 </div>
               </div>
@@ -874,7 +695,7 @@ export const BorrowerManagementView: React.FC<BorrowerManagementViewProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full lg:w-auto shrink-0">
             <button
               type="button"
               onClick={() => openEditModal(selectedBorrower)}
@@ -894,7 +715,7 @@ export const BorrowerManagementView: React.FC<BorrowerManagementViewProps> = ({
             <button
               type="button"
               onClick={() => onCreateContractForBorrower(toPersonDirectoryEntry(selectedBorrower))}
-              className="inline-flex items-center justify-center gap-2 px-4 min-h-[44px] rounded-2xl bg-[#E8B94F] hover:bg-[#dca93a] text-[#062B59] text-xs font-bold whitespace-nowrap cursor-pointer shadow-sm"
+              className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-2 px-4 min-h-[44px] rounded-2xl bg-[#E8B94F] hover:bg-[#dca93a] text-[#062B59] text-xs font-bold whitespace-nowrap cursor-pointer shadow-sm"
             >
               <FilePlus2 className="w-4 h-4" />
               <span>สร้างสัญญาใหม่</span>
@@ -966,36 +787,38 @@ export const BorrowerManagementView: React.FC<BorrowerManagementViewProps> = ({
                     <MarqueeText text={selectedBorrower.email || '-'} />
                   </dd>
                 </div>
-                {selectedBorrower.occupation && (
-                  <div className="flex justify-between gap-2 items-center">
-                    <dt className="text-slate-500 shrink-0">อาชีพ</dt>
-                    <dd className="font-medium text-[#062B59] min-w-0 max-w-[220px] text-right">
-                      <MarqueeText text={selectedBorrower.occupation} />
-                    </dd>
-                  </div>
-                )}
-                {selectedBorrower.monthlyIncome !== undefined && (
-                  <div className="flex justify-between gap-2">
-                    <dt className="text-slate-500 shrink-0">รายได้ต่อเดือน</dt>
-                    <dd className="font-mono font-semibold text-[#062B59] tabular-nums">
-                      {formatCurrencyTHB(selectedBorrower.monthlyIncome)} ฿
-                    </dd>
-                  </div>
-                )}
+                <div className="flex justify-between gap-2 items-center">
+                  <dt className="text-slate-500 shrink-0">อาชีพ</dt>
+                  <dd className="font-medium text-[#062B59] min-w-0 max-w-[220px] text-right">
+                    <MarqueeText text={selectedBorrower.occupation || '-'} />
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-slate-500 shrink-0">รายได้ต่อเดือน</dt>
+                  <dd className="font-mono font-semibold text-[#062B59] tabular-nums">
+                    {selectedBorrower.monthlyIncome !== undefined && selectedBorrower.monthlyIncome > 0
+                      ? `${formatCurrencyTHB(selectedBorrower.monthlyIncome)} ฿`
+                      : '-'}
+                  </dd>
+                </div>
                 <div className="pt-1 border-t border-slate-100">
                   <dt className="text-slate-500 mb-0.5">ที่อยู่ตามทะเบียนบ้าน</dt>
                   <dd className="text-slate-700 leading-relaxed">
                     <MarqueeText text={selectedBorrower.registeredAddress || '-'} />
                   </dd>
                 </div>
-                {selectedBorrower.currentAddress && (
-                  <div>
-                    <dt className="text-slate-500 mb-0.5">ที่อยู่ปัจจุบัน</dt>
-                    <dd className="text-slate-700 leading-relaxed">
-                      <MarqueeText text={selectedBorrower.currentAddress} />
-                    </dd>
-                  </div>
-                )}
+                <div>
+                  <dt className="text-slate-500 mb-0.5">ที่อยู่ปัจจุบัน</dt>
+                  <dd className="text-slate-700 leading-relaxed">
+                    <MarqueeText
+                      text={
+                        selectedBorrower.currentAddress ||
+                        selectedBorrower.registeredAddress ||
+                        '-'
+                      }
+                    />
+                  </dd>
+                </div>
               </dl>
             </div>
 
@@ -1306,9 +1129,9 @@ export const BorrowerManagementView: React.FC<BorrowerManagementViewProps> = ({
               aria-label="เรียงลำดับผู้กู้"
               className="glass-input sm:!w-auto text-xs font-semibold"
             >
-              <option value="recent">เรียง: เพิ่ม/อัปเดตล่าสุด</option>
-              <option value="principal_desc">เรียง: เงินต้นคงเหลือสูงสุด</option>
-              <option value="overdue">เรียง: งวดเกินกำหนดมากสุด</option>
+              <option value="recent">เรียง: อัปเดตล่าสุด</option>
+              <option value="principal_desc">เรียง: ยอดค้างสูงสุด</option>
+              <option value="overdue">เรียง: เกินกำหนดสูงสุด</option>
               <option value="name">เรียง: ชื่อ ก-ฮ</option>
             </select>
           </div>

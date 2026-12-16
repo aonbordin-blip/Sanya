@@ -43,6 +43,7 @@ import { ProfileAndPdpaView } from '../ProfileAndPdpaView';
 import { ProfileHubView, type ProfileSubRoute } from '../ProfileHubView';
 import { BorrowerContractsView } from './BorrowerContractsView';
 import { BorrowerDashboardView } from './BorrowerDashboardView';
+import { MarqueeText } from '../MarqueeText';
 import { BorrowerPaymentHistoryView } from './BorrowerPaymentHistoryView';
 import { BorrowerPaymentSubmitView } from './BorrowerPaymentSubmitView';
 import { BorrowerScheduleView } from './BorrowerScheduleView';
@@ -285,12 +286,12 @@ export const BorrowerLayout: React.FC<BorrowerLayoutProps> = ({
             <div className="w-8 h-8 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center shrink-0">
               <ShieldCheck className="w-4 h-4 text-[#E8B94F]" />
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <span className="font-extrabold text-sm tracking-tight block leading-none">
                 SanyaTrust
               </span>
-              <span className="text-[10px] text-teal-200 font-semibold block mt-0.5 truncate">
-                บัญชีผู้กู้ · {borrowerName}
+              <span className="text-[10px] text-teal-200 font-semibold block mt-0.5 min-w-0">
+                <MarqueeText text={`บัญชีผู้กู้ · ${borrowerName}`} />
               </span>
             </div>
           </button>

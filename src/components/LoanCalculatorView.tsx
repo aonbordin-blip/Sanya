@@ -13,6 +13,7 @@ import {
   formatCurrencyTHB,
   MONTHLY_TERM_PRESETS,
 } from '../lib/thaiLegal';
+import { MarqueeText } from './MarqueeText';
 
 interface LoanCalculatorViewProps {
   onBack?: () => void;
@@ -64,10 +65,12 @@ export const LoanCalculatorView: React.FC<LoanCalculatorViewProps> = ({
               <ArrowLeft className="w-5 h-5" />
             </button>
           )}
-          <div className="min-w-0">
-            <h2 className="text-lg sm:text-xl font-bold truncate">เครื่องคำนวณค่างวด</h2>
-            <p className="text-xs text-sky-100 truncate">
-              คำนวณค่างวดคงที่ ปิดก่อนกำหนดลดต้นลดดอก ตามกฎหมายไทย
+          <div className="min-w-0 flex-1">
+            <h2 className="text-lg sm:text-xl font-bold">
+              <MarqueeText text="เครื่องคำนวณค่างวด" />
+            </h2>
+            <p className="text-xs text-sky-100">
+              <MarqueeText text="คำนวณค่างวดคงที่ ปิดก่อนกำหนดลดต้นลดดอก ตามกฎหมายไทย" />
             </p>
           </div>
         </div>
@@ -89,9 +92,9 @@ export const LoanCalculatorView: React.FC<LoanCalculatorViewProps> = ({
               <input
                 id="calc-principal-input"
                 type="number"
-                min={1000}
+                min={1}
                 max={10000000}
-                step={500}
+                step="any"
                 value={principal}
                 onChange={(e) => {
                   const val = parseFloat(e.target.value);

@@ -20,6 +20,7 @@ import type {
   UserPublicProfile,
   UserRole,
 } from '../types/loan';
+import { MarqueeText } from './MarqueeText';
 
 export type ProfileSubRoute =
   | 'personal-info'
@@ -130,7 +131,9 @@ export const ProfileHubView: React.FC<ProfileHubViewProps> = ({
               <ArrowLeft className="w-5 h-5" />
             </button>
           )}
-          <h2 className="text-lg sm:text-xl font-bold truncate">โปรไฟล์และการตั้งค่า</h2>
+          <h2 className="text-lg sm:text-xl font-bold min-w-0 flex-1">
+            <MarqueeText text="โปรไฟล์และการตั้งค่า" />
+          </h2>
         </div>
 
         <button
@@ -160,11 +163,11 @@ export const ProfileHubView: React.FC<ProfileHubViewProps> = ({
           )}
 
           <div className="min-w-0 flex-1 space-y-1">
-            <div className="text-lg sm:text-xl font-extrabold text-[#062B59] truncate">
-              {fullName}
+            <div className="text-lg sm:text-xl font-extrabold text-[#062B59]">
+              <MarqueeText text={fullName} />
             </div>
-            <div className="text-xs sm:text-sm font-mono tabular-nums text-slate-600 truncate">
-              {phoneDisplay}
+            <div className="text-xs sm:text-sm font-mono tabular-nums text-slate-600">
+              <MarqueeText text={phoneDisplay} />
             </div>
             <div className="text-xs font-bold text-[#0866D8] pt-0.5">
               บัญชีคู่สัญญาส่วนบุคคล (สร้างและรับสัญญาได้)
@@ -221,13 +224,17 @@ export const ProfileHubView: React.FC<ProfileHubViewProps> = ({
               onClick={() => onNavigateSub(row.id)}
               className="w-full px-5 py-3.5 sm:py-4 min-h-[60px] flex items-center justify-between gap-3 text-left hover:bg-[#F5F8FC] transition-colors cursor-pointer"
             >
-              <div className="flex items-center gap-3.5 min-w-0">
+              <div className="flex items-center gap-3.5 min-w-0 flex-1">
                 <div className="w-10 h-10 rounded-xl bg-[#EAF4FF] border border-[#0866D8]/15 flex items-center justify-center shrink-0">
                   <Icon className="w-5 h-5 text-[#0866D8]" />
                 </div>
-                <div className="min-w-0">
-                  <div className="text-sm font-bold text-[#062B59] truncate">{row.label}</div>
-                  <div className="text-[11px] text-slate-500 truncate">{row.subtitle}</div>
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-bold text-[#062B59]">
+                    <MarqueeText text={row.label} />
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    <MarqueeText text={row.subtitle} />
+                  </div>
                 </div>
               </div>
               <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />

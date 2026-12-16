@@ -25,6 +25,7 @@ import {
   markAllNotificationsRead,
   markNotificationRead,
 } from '../../lib/firestoreService';
+import { unifyBorrowers } from '../../lib/borrowerDirectory';
 import type {
   AppNotification,
   BorrowerRegistryRecord,
@@ -44,11 +45,11 @@ import { ContractWizard } from '../ContractWizard';
 import { DashboardView } from '../DashboardView';
 import { FaqView } from '../FaqView';
 import { LoanCalculatorView } from '../LoanCalculatorView';
+import { MarqueeText } from '../MarqueeText';
 import { MessagesView } from '../MessagesView';
 import { NotificationSettingsView } from '../NotificationSettingsView';
 import { ProfileAndPdpaView } from '../ProfileAndPdpaView';
 import { ProfileHubView, type ProfileSubRoute } from '../ProfileHubView';
-import { MarqueeText } from '../MarqueeText';
 import { AccountClosureView } from './AccountClosureView';
 import { BorrowerManagementView } from './BorrowerManagementView';
 import { FinancialReportsView } from './FinancialReportsView';
@@ -124,6 +125,7 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
     undefined
   );
   const [wizardInitialMonths, setWizardInitialMonths] = useState<number | undefined>(undefined);
+  const [focusRequestId, setFocusRequestId] = useState<string | null>(null);
 
   const lenderName =
     pii?.fullName || profile?.displayName || user.displayName || user.email?.split('@')[0] || 'ผู้ให้กู้';
@@ -146,46 +148,19 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
     [loanRequests]
   );
 
-  const distinctBorrowersCount = useMemo(() => {
-    const seenKeys = new Set<string>();
-    const seenHashes = new Set<string>();
-
-    const makeKey = (
-      uid?: string,
-      idHash?: string,
-      fullName?: string,
-      phone?: string
-    ): string => {
-      if (uid && uid.trim()) return `uid:${uid.trim()}`;
-      if (idHash && idHash.trim()) return `hash:${idHash.trim()}`;
-      return `name:${(fullName || '').trim().toLowerCase()}|${(phone || '').trim()}`;
-    };
-
-    for (const b of borrowers) {
-      const k = makeKey(b.uid, b.nationalIdHash, b.fullName, b.phone);
-      seenKeys.add(k);
-      if (b.nationalIdHash) seenHashes.add(b.nationalIdHash);
-    }
-
-    for (const p of people) {
-      if (p.roleTag !== 'borrower') continue;
-      if (p.nationalIdHash && seenHashes.has(p.nationalIdHash)) continue;
-      const k = makeKey(undefined, p.nationalIdHash, p.fullName, p.phone);
-      seenKeys.add(k);
-      if (p.nationalIdHash) seenHashes.add(p.nationalIdHash);
-    }
-
-    for (const c of contracts) {
-      const snap = c.borrowerSnapshot;
-      if (c.borrowerId && seenKeys.has(`uid:${c.borrowerId}`)) continue;
-      if (snap.nationalIdHash && seenHashes.has(snap.nationalIdHash)) continue;
-      const k = makeKey(c.borrowerId || undefined, snap.nationalIdHash, snap.fullName, snap.phone);
-      seenKeys.add(k);
-      if (snap.nationalIdHash) seenHashes.add(snap.nationalIdHash);
-    }
-
-    return seenKeys.size;
-  }, [borrowers, people, contracts]);
+  const distinctBorrowersCount = useMemo(
+    () =>
+      unifyBorrowers({
+        lenderUid: user.uid,
+        borrowers,
+        people,
+        contracts,
+        loanRequests,
+        installmentsMap,
+        paymentsMap,
+      }).length,
+    [user.uid, borrowers, people, contracts, loanRequests, installmentsMap, paymentsMap]
+  );
 
   const activeLenderContractsCount = useMemo(
     () => contracts.filter((c) => c.lenderId === user.uid && c.status === 'active').length,
@@ -266,10 +241,12 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
           <div className="w-9 h-9 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center shrink-0">
             <ShieldCheck className="w-5 h-5 text-[#E8B94F]" />
           </div>
-          <div className="min-w-0">
-            <div className="text-sm font-extrabold tracking-tight truncate">SanyaTrust</div>
-            <div className="text-[11px] text-[#E8B94F] font-semibold truncate">
-              Lender Admin Portal
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-extrabold tracking-tight">
+              <MarqueeText text="SanyaTrust" />
+            </div>
+            <div className="text-[11px] text-[#E8B94F] font-semibold">
+              <MarqueeText text="Lender Admin Portal" />
             </div>
           </div>
         </div>
@@ -304,9 +281,11 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
                   : 'text-sky-100/90 hover:bg-white/10 hover:text-white'
               }`}
             >
-              <span className="flex items-center gap-2.5 min-w-0">
+              <span className="flex items-center gap-2.5 min-w-0 flex-1">
                 <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#E8B94F]' : 'text-sky-200'}`} />
-                <span className="truncate">{item.label}</span>
+                <span className="min-w-0 flex-1 text-left">
+                  <MarqueeText text={item.label} />
+                </span>
               </span>
               {item.badge !== undefined && item.badge > 0 && (
                 <span className="px-2 py-0.5 rounded-lg bg-[#E8B94F] text-[#062B59] text-[10px] font-extrabold font-mono tabular-nums">
@@ -390,11 +369,12 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
             >
               <Menu className="w-5 h-5" />
             </button>
-            <div className="text-sm font-bold text-[#062B59] truncate">
-              พอร์ตผู้ให้กู้ (Lender Admin) ·{' '}
-              <span className="text-slate-500 font-medium">
-                {navItems.find((i) => i.id === route)?.label || 'รายละเอียด'}
-              </span>
+            <div className="text-sm font-bold text-[#062B59] min-w-0 flex-1">
+              <MarqueeText
+                text={`พอร์ตผู้ให้กู้ (Lender Admin) · ${
+                  navItems.find((i) => i.id === route)?.label || 'รายละเอียด'
+                }`}
+              />
             </div>
           </div>
 
@@ -431,11 +411,16 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
               contracts={contracts}
               borrowersCount={distinctBorrowersCount}
               pendingRequestsCount={pendingLoanRequestsCount}
+              loanRequests={loanRequests}
               borrowers={borrowers}
               installmentsMap={installmentsMap}
               paymentsMap={paymentsMap}
               loading={loadingContracts}
               onNavigate={(target) => handleNavigate(target)}
+              onOpenLoanRequest={(reqId) => {
+                setFocusRequestId(reqId);
+                handleNavigate('requests');
+              }}
               onSelectContract={openContract}
             />
           )}
@@ -447,6 +432,8 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
               lenderName={lenderName}
               userPii={pii}
               requests={loanRequests}
+              focusRequestId={focusRequestId}
+              onClearFocusRequest={() => setFocusRequestId(null)}
               onApprovedContract={openContract}
             />
           )}
@@ -457,6 +444,7 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
               borrowers={borrowers}
               people={people}
               contracts={contracts}
+              loanRequests={loanRequests}
               installmentsMap={installmentsMap}
               paymentsMap={paymentsMap}
               notifications={notifications}

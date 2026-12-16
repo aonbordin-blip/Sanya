@@ -12,6 +12,7 @@ import { formatFirestoreErrorMessage } from '../lib/firebase';
 import { saveUserProfile } from '../lib/firestoreService';
 import { resolveRoleForEmail } from '../lib/thaiLegal';
 import type { UserPublicProfile, UserRole } from '../types/loan';
+import { MarqueeText } from './MarqueeText';
 
 interface NotificationSettingsViewProps {
   uid: string;
@@ -99,10 +100,12 @@ export const NotificationSettingsView: React.FC<NotificationSettingsViewProps> =
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
-          <div className="min-w-0">
-            <h2 className="text-lg sm:text-xl font-bold truncate">การตั้งค่าการแจ้งเตือน</h2>
-            <p className="text-xs text-sky-100 truncate">
-              ควบคุมการแจ้งเตือนสถานะคำขอ งวดชำระ และเวลาหมดอายุเซสชัน
+          <div className="min-w-0 flex-1">
+            <h2 className="text-lg sm:text-xl font-bold">
+              <MarqueeText text="การตั้งค่าการแจ้งเตือน" />
+            </h2>
+            <p className="text-xs text-sky-100">
+              <MarqueeText text="ควบคุมการแจ้งเตือนสถานะคำขอ งวดชำระ และเวลาหมดอายุเซสชัน" />
             </p>
           </div>
         </div>

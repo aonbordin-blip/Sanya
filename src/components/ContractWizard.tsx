@@ -40,6 +40,7 @@ import {
   saveOrUpdateContractDraft,
 } from '../lib/firestoreService';
 import { downloadContractPdf } from '../lib/pdfClient';
+import { MarqueeText } from './MarqueeText';
 import { RtdbPermissionGuide } from './RtdbPermissionGuide';
 import type {
   CustomInstallmentDraft,
@@ -753,20 +754,22 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
             <div className="grid grid-cols-3 gap-1 p-1 glass-inset rounded-2xl w-full sm:w-auto">
               {[
                 { id: 1 as const, short: '1. คู่สัญญา', full: '1. คู่สัญญา' },
-                { id: 2 as const, short: '2. ยอด/ดอกเบี้ย', full: '2. ยอดกู้และดอกเบี้ย' },
+                { id: 2 as const, short: '2. ยอดกู้', full: '2. ยอดกู้และดอกเบี้ย' },
                 { id: 3 as const, short: '3. ตรวจสอบ', full: '3. ตรวจสอบและสร้าง' },
               ].map((s) => (
                 <button
                   key={s.id}
                   type="button"
                   onClick={() => handleGoToStep(s.id)}
-                  className={`px-1.5 sm:px-3 min-h-[40px] min-w-0 text-[11px] sm:text-xs font-semibold rounded-xl transition-all truncate cursor-pointer text-center ${
+                  className={`px-1.5 sm:px-3 min-h-[40px] min-w-0 text-[11px] sm:text-xs font-semibold rounded-xl transition-all cursor-pointer text-center flex items-center justify-center ${
                     step === s.id
                       ? 'bg-white text-[#0F2547] shadow-sm'
                       : 'text-slate-600 hover:text-[#0F2547] hover:bg-white/50'
                   }`}
                 >
-                  <span className="sm:hidden">{s.short}</span>
+                  <span className="sm:hidden block w-full min-w-0">
+                    <MarqueeText text={s.short} />
+                  </span>
                   <span className="hidden sm:inline">{s.full}</span>
                 </button>
               ))}

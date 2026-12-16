@@ -26,6 +26,7 @@ import {
   round2,
 } from '../lib/thaiLegal';
 import type { LoanContract } from '../types/loan';
+import { MarqueeText } from './MarqueeText';
 
 interface HomeDashboardViewProps {
   uid: string;
@@ -755,7 +756,7 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                     onClick={() => onSelectContract(c.id)}
                     className="w-full py-3 px-2 rounded-2xl hover:bg-[#F5F8FC] transition-colors flex items-center justify-between gap-3 text-left cursor-pointer"
                   >
-                    <div className="min-w-0 space-y-0.5">
+                    <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-mono font-bold text-[#062B59]">
                           {c.contractNumber}
@@ -770,12 +771,14 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                           {isLenderMode ? 'ฉันเป็นผู้ให้กู้' : 'ฉันเป็นผู้กู้'}
                         </span>
                       </div>
-                      <div className="text-xs text-slate-600 truncate">
-                        {isLenderMode ? 'ผู้กู้: ' : 'ผู้ให้กู้: '}
-                        {isLenderMode
-                          ? c.borrowerSnapshot.fullName || 'ยังไม่ระบุ'
-                          : c.lenderSnapshot.fullName || 'ผู้ให้กู้'}{' '}
-                        · {formatThaiDate(c.contractDate)}
+                      <div className="text-xs text-slate-600 min-w-0">
+                        <MarqueeText
+                          text={`${isLenderMode ? 'ผู้กู้: ' : 'ผู้ให้กู้: '}${
+                            isLenderMode
+                              ? c.borrowerSnapshot.fullName || 'ยังไม่ระบุ'
+                              : c.lenderSnapshot.fullName || 'ผู้ให้กู้'
+                          } · ${formatThaiDate(c.contractDate)}`}
+                        />
                       </div>
                     </div>
 

@@ -16,7 +16,7 @@ interface MarqueeTextProps {
 export const MarqueeText: React.FC<MarqueeTextProps> = ({
   text,
   className = '',
-  gapClassName = 'pr-10',
+  gapClassName = 'pr-14',
   minDurationSec = 9,
   maxDurationSec = 24,
 }) => {
@@ -55,7 +55,7 @@ export const MarqueeText: React.FC<MarqueeTextProps> = ({
 
   const durationSec = Math.max(
     minDurationSec,
-    Math.min(maxDurationSec, Math.round(safeText.length * 0.24))
+    Math.min(maxDurationSec, Math.round(safeText.length * 0.25))
   );
 
   return (

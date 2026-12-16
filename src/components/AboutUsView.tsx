@@ -7,6 +7,7 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
+import { MarqueeText } from './MarqueeText';
 
 interface AboutUsViewProps {
   onBack: () => void;
@@ -25,10 +26,12 @@ export const AboutUsView: React.FC<AboutUsViewProps> = ({ onBack }) => {
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
-          <div className="min-w-0">
-            <h2 className="text-lg sm:text-xl font-bold truncate">เกี่ยวกับ SanyaTrust</h2>
-            <p className="text-xs text-sky-100 truncate">
-              ระบบจัดทำและบริหารสัญญากู้ยืมเงินระหว่างบุคคลโดยตรง
+          <div className="min-w-0 flex-1">
+            <h2 className="text-lg sm:text-xl font-bold">
+              <MarqueeText text="เกี่ยวกับ SanyaTrust" />
+            </h2>
+            <p className="text-xs text-sky-100">
+              <MarqueeText text="ระบบจัดทำและบริหารสัญญากู้ยืมเงินระหว่างบุคคลโดยตรง" />
             </p>
           </div>
         </div>

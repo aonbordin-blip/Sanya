@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
@@ -46,12 +46,16 @@ import type {
   UserPrivatePII,
 } from '../../types/loan';
 
+import { MarqueeText } from '../MarqueeText';
+
 interface LenderLoanRequestsPanelProps {
   lenderUid: string;
   userEmail: string;
   lenderName: string;
   userPii: UserPrivatePII | null;
   requests: LoanRequest[];
+  focusRequestId?: string | null;
+  onClearFocusRequest?: () => void;
   onApprovedContract: (contractId: string) => void;
 }
 
@@ -90,6 +94,8 @@ export const LenderLoanRequestsPanel: React.FC<LenderLoanRequestsPanelProps> = (
   lenderName,
   userPii,
   requests,
+  focusRequestId,
+  onClearFocusRequest,
   onApprovedContract,
 }) => {
   const [filterStatus, setFilterStatus] = useState<'all' | LoanRequest['status']>('pending_review');
@@ -165,6 +171,19 @@ export const LenderLoanRequestsPanel: React.FC<LenderLoanRequestsPanelProps> = (
     setAdditionalTerms('');
     setReviewerNote('');
   };
+
+  useEffect(() => {
+    if (!focusRequestId) return;
+    const target = requests.find((r) => r.id === focusRequestId);
+    if (target) {
+      setFilterStatus(target.status);
+      if (target.status === 'pending_review') {
+        openApproveModal(target);
+      }
+      onClearFocusRequest?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusRequestId, requests]);
 
   const approvalCalculation = useMemo(() => {
     const parsedMonthly = Math.min(120, Math.max(1, parseInt(monthlyCount, 10) || 1));
@@ -366,8 +385,8 @@ export const LenderLoanRequestsPanel: React.FC<LenderLoanRequestsPanelProps> = (
                         {badge.label}
                       </span>
                     </div>
-                    <h3 className="text-base font-extrabold text-[#062B59]">
-                      {req.borrowerSnapshot?.fullName || 'ไม่ระบุชื่อผู้กู้'}
+                    <h3 className="text-base font-extrabold text-[#062B59] min-w-0">
+                      <MarqueeText text={req.borrowerSnapshot?.fullName || 'ไม่ระบุชื่อผู้กู้'} />
                     </h3>
                     <div className="text-xs text-slate-500">
                       ยื่นคำขอเมื่อ {formatThaiDate(req.requestDate)} {req.requestTime || ''} น. · บัตรประชาชน{' '}
@@ -482,8 +501,8 @@ export const LenderLoanRequestsPanel: React.FC<LenderLoanRequestsPanelProps> = (
                                 <span>ดู</span>
                               </span>
                             </div>
-                            <div className="px-2.5 py-1.5 text-[11px] font-semibold text-[#062B59] truncate">
-                              {docItem.label || slot.label}
+                            <div className="px-2.5 py-1.5 text-[11px] font-semibold text-[#062B59] min-w-0">
+                              <MarqueeText text={docItem.label || slot.label} />
                             </div>
                           </button>
                         );
@@ -663,7 +682,7 @@ export const LenderLoanRequestsPanel: React.FC<LenderLoanRequestsPanelProps> = (
                       <input
                         type="number"
                         min={1}
-                        step="100"
+                        step="any"
                         required
                         value={approvedPrincipal}
                         onChange={(e) => setApprovedPrincipal(e.target.value)}
@@ -679,7 +698,7 @@ export const LenderLoanRequestsPanel: React.FC<LenderLoanRequestsPanelProps> = (
                       type="number"
                       min={0}
                       max={15}
-                      step="0.25"
+                      step="any"
                       required
                       value={annualRate}
                       onChange={(e) => setAnnualRate(e.target.value)}
@@ -932,8 +951,8 @@ export const LenderLoanRequestsPanel: React.FC<LenderLoanRequestsPanelProps> = (
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2">
-              <div className="text-sm font-bold text-[#062B59] truncate">
-                {lightboxDoc.label}
+              <div className="text-sm font-bold text-[#062B59] min-w-0 flex-1">
+                <MarqueeText text={lightboxDoc.label || 'เอกสารประกอบคำขอ'} />
               </div>
               <button
                 type="button"

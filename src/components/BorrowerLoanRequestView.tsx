@@ -48,6 +48,7 @@ import type {
   LoanRequest,
   UserPrivatePII,
 } from '../types/loan';
+import { MarqueeText } from './MarqueeText';
 import { RtdbPermissionGuide } from './RtdbPermissionGuide';
 
 interface BorrowerLoanRequestViewProps {
@@ -366,10 +367,12 @@ export const BorrowerLoanRequestView: React.FC<BorrowerLoanRequestViewProps> = (
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
-          <div className="min-w-0">
-            <h2 className="text-lg sm:text-xl font-bold truncate">สมัครสินเชื่อ</h2>
-            <p className="text-xs text-sky-100 truncate">
-              กรอกข้อมูลผู้กู้ บัญชีรับเงิน วงเงินกู้ และระยะเวลาผ่อน
+          <div className="min-w-0 flex-1">
+            <h2 className="text-lg sm:text-xl font-bold">
+              <MarqueeText text="สมัครสินเชื่อ" />
+            </h2>
+            <p className="text-xs text-sky-100">
+              <MarqueeText text="กรอกข้อมูลผู้กู้ บัญชีรับเงิน วงเงินกู้ และระยะเวลาผ่อน" />
             </p>
           </div>
         </div>
@@ -498,8 +501,8 @@ export const BorrowerLoanRequestView: React.FC<BorrowerLoanRequestViewProps> = (
                 <Banknote className="w-4 h-4 text-[#0D47B8] absolute left-3.5 top-3.5 pointer-events-none" />
                 <input
                   type="number"
-                  min={1000}
-                  step="500"
+                  min={0}
+                  step="any"
                   required
                   value={monthlyIncomeInput}
                   onChange={(e) => setMonthlyIncomeInput(e.target.value)}
@@ -677,8 +680,8 @@ export const BorrowerLoanRequestView: React.FC<BorrowerLoanRequestViewProps> = (
               </label>
               <input
                 type="number"
-                min={100}
-                step="100"
+                min={1}
+                step="any"
                 required
                 value={principalInput}
                 onChange={(e) => setPrincipalInput(e.target.value)}
@@ -1192,8 +1195,8 @@ export const BorrowerLoanRequestView: React.FC<BorrowerLoanRequestViewProps> = (
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2">
-              <div className="text-sm font-bold text-[#0F2547] truncate">
-                {previewDoc.label}
+              <div className="text-sm font-bold text-[#0F2547] min-w-0 flex-1">
+                <MarqueeText text={previewDoc.label || 'เอกสารประกอบคำขอ'} />
               </div>
               <button
                 type="button"

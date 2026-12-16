@@ -438,6 +438,8 @@ export interface PersonDirectoryEntry {
   currentAddress?: string;
   phone: string;
   email?: string;
+  occupation?: string;
+  monthlyIncome?: number;
   lastContractId?: string;
   lastContractNumber?: string;
   lastContractDate?: string;

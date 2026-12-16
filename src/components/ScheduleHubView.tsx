@@ -36,6 +36,7 @@ import type {
   LoanPayment,
   UserRole,
 } from '../types/loan';
+import { MarqueeText } from './MarqueeText';
 
 interface ScheduleHubViewProps {
   uid: string;
@@ -246,20 +247,28 @@ export const ScheduleHubView: React.FC<ScheduleHubViewProps> = ({
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
-          <div className="min-w-0">
-            <h2 className="text-lg sm:text-xl font-bold truncate">
-              {roleFilter === 'lender'
-                ? 'ตรวจสลิป & รับชำระเงิน (ฝั่งผู้ให้กู้)'
-                : roleFilter === 'borrower'
-                  ? 'ตารางผ่อน & แจ้งโอนชำระ (ฝั่งผู้กู้)'
-                  : 'ตารางการชำระเงินและตรวจสอบหลักฐาน'}
+          <div className="min-w-0 flex-1">
+            <h2 className="text-lg sm:text-xl font-bold">
+              <MarqueeText
+                text={
+                  roleFilter === 'lender'
+                    ? 'ตรวจสลิป & รับชำระเงิน (ฝั่งผู้ให้กู้)'
+                    : roleFilter === 'borrower'
+                      ? 'ตารางผ่อน & แจ้งโอนชำระ (ฝั่งผู้กู้)'
+                      : 'ตารางการชำระเงินและตรวจสอบหลักฐาน'
+                }
+              />
             </h2>
-            <p className="text-xs text-sky-100 truncate">
-              {roleFilter === 'lender'
-                ? 'ตรวจสอบสลิปที่ผู้กู้ส่งเข้ามา ยืนยันรับชำระ และออกใบรับเงิน PDF'
-                : roleFilter === 'borrower'
-                  ? 'เช็กยอดผ่อนแต่ละงวด เงินต้นคงเหลือ แนบสลิปแจ้งโอน และดาวน์โหลดใบเสร็จ PDF'
-                  : 'ตารางผ่อนรายงวด ยอดเงินต้นคงเหลือ ตรวจสอบสลิป อนุมัติ/ปฏิเสธ และดาวน์โหลดใบรับเงิน PDF'}
+            <p className="text-xs text-sky-100">
+              <MarqueeText
+                text={
+                  roleFilter === 'lender'
+                    ? 'ตรวจสอบสลิปที่ผู้กู้ส่งเข้ามา ยืนยันรับชำระ และออกใบรับเงิน PDF'
+                    : roleFilter === 'borrower'
+                      ? 'เช็กยอดผ่อนแต่ละงวด เงินต้นคงเหลือ แนบสลิปแจ้งโอน และดาวน์โหลดใบเสร็จ PDF'
+                      : 'ตารางผ่อนรายงวด ยอดเงินต้นคงเหลือ ตรวจสอบสลิป อนุมัติ/ปฏิเสธ และดาวน์โหลดใบรับเงิน PDF'
+                }
+              />
             </p>
           </div>
         </div>

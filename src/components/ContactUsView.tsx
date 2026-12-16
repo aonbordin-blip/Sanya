@@ -20,6 +20,7 @@ import type {
   UserPrivatePII,
   UserRole,
 } from '../types/loan';
+import { MarqueeText } from './MarqueeText';
 
 interface ContactUsViewProps {
   uid: string;
@@ -109,10 +110,12 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
               <ArrowLeft className="w-5 h-5" />
             </button>
           )}
-          <div className="min-w-0">
-            <h2 className="text-lg sm:text-xl font-bold truncate">ติดต่อเรา</h2>
-            <p className="text-xs text-sky-100 truncate">
-              ศูนย์ช่วยเหลือและติดต่อทีมงาน SanyaTrust
+          <div className="min-w-0 flex-1">
+            <h2 className="text-lg sm:text-xl font-bold">
+              <MarqueeText text="ติดต่อเรา" />
+            </h2>
+            <p className="text-xs text-sky-100">
+              <MarqueeText text="ศูนย์ช่วยเหลือและติดต่อทีมงาน SanyaTrust" />
             </p>
           </div>
         </div>

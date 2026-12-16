@@ -20,6 +20,7 @@ import {
   validateRejectionReason,
 } from '../../lib/thaiLegal';
 import type { LoanContract, LoanInstallment, LoanPayment } from '../../types/loan';
+import { MarqueeText } from '../MarqueeText';
 
 interface LenderPaymentsViewProps {
   lenderUid: string;
@@ -461,13 +462,15 @@ export const LenderPaymentsView: React.FC<LenderPaymentsViewProps> = ({
                           {PAYMENT_STATUS_LABELS[payment.status]}
                         </span>
                       </td>
-                      <td className="py-3 px-3 text-slate-600 max-w-xs truncate">
+                      <td className="py-3 px-3 text-slate-600 max-w-[200px]">
                         {payment.receiptNumber ? (
-                          <span className="font-mono font-semibold text-[#062B59]">
-                            {payment.receiptNumber}
+                          <span className="font-mono font-semibold text-[#062B59] block min-w-0">
+                            <MarqueeText text={payment.receiptNumber} />
                           </span>
                         ) : (
-                          payment.reviewerNote || '-'
+                          <span className="block min-w-0">
+                            <MarqueeText text={payment.reviewerNote || '-'} />
+                          </span>
                         )}
                       </td>
                       <td className="py-3 px-3 text-right whitespace-nowrap">

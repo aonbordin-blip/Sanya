@@ -5,6 +5,7 @@ import {
   HelpCircle,
   Search,
 } from 'lucide-react';
+import { MarqueeText } from './MarqueeText';
 
 interface FaqViewProps {
   onBack: () => void;
@@ -62,10 +63,12 @@ export const FaqView: React.FC<FaqViewProps> = ({ onBack, onGoContact }) => {
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
-          <div className="min-w-0">
-            <h2 className="text-lg sm:text-xl font-bold truncate">คำถามที่พบบ่อย</h2>
-            <p className="text-xs text-sky-100 truncate">
-              รวมคำตอบเกี่ยวกับการสร้างสัญญา ลิงก์เชิญผู้กู้ ดอกเบี้ย และเอกสาร PDF
+          <div className="min-w-0 flex-1">
+            <h2 className="text-lg sm:text-xl font-bold">
+              <MarqueeText text="คำถามที่พบบ่อย" />
+            </h2>
+            <p className="text-xs text-sky-100">
+              <MarqueeText text="รวมคำตอบเกี่ยวกับการสร้างสัญญา ลิงก์เชิญผู้กู้ ดอกเบี้ย และเอกสาร PDF" />
             </p>
           </div>
         </div>

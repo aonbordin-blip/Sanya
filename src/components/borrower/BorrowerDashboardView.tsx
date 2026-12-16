@@ -285,10 +285,12 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
           className="bg-white rounded-2xl border border-slate-200 hover:border-[#0866D8]/35 p-3.5 sm:p-4 text-left space-y-1 min-w-0 cursor-pointer sanya-card-interactive"
         >
           <div className="flex items-center justify-between text-[11px] sm:text-xs text-slate-500 font-semibold gap-1">
-            <span className="truncate">สัญญาที่มีผล</span>
+            <span className="min-w-0 flex-1">
+              <MarqueeText text="สัญญาที่มีผล" />
+            </span>
             <FileText className="w-4 h-4 text-[#0866D8] shrink-0" />
           </div>
-          <div className="text-lg sm:text-2xl font-extrabold text-[#062B59] font-mono tabular-nums truncate">
+          <div className="text-lg sm:text-2xl font-extrabold text-[#062B59] font-mono tabular-nums break-words">
             {activeContracts.length} <span className="text-[11px] font-sans font-semibold text-slate-500">สัญญา</span>
           </div>
           <div className="text-[10px] sm:text-[11px] text-slate-500">
@@ -304,10 +306,12 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
           className="bg-gradient-to-br from-[#EAF4FF] to-[#F5F9FF] rounded-2xl border border-[#0866D8]/25 hover:border-[#0866D8]/50 p-3.5 sm:p-4 text-left space-y-1 min-w-0 cursor-pointer sanya-card-interactive"
         >
           <div className="flex items-center justify-between text-[11px] sm:text-xs text-[#062B59] font-semibold gap-1">
-            <span className="truncate">เงินต้นคงเหลือ</span>
+            <span className="min-w-0 flex-1">
+              <MarqueeText text="เงินต้นคงเหลือ" />
+            </span>
             <Wallet className="w-4 h-4 text-[#0866D8] shrink-0" />
           </div>
-          <div className="text-lg sm:text-2xl font-extrabold text-[#0866D8] font-mono tabular-nums truncate">
+          <div className="text-lg sm:text-2xl font-extrabold text-[#0866D8] font-mono tabular-nums break-words">
             {formatCurrencyTHB(remainingPrincipal)} <span className="text-[11px] font-sans font-semibold">฿</span>
           </div>
           <div className="text-[10px] sm:text-[11px] text-[#062B59]/75">
@@ -327,7 +331,9 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
           }`}
         >
           <div className="flex items-center justify-between text-[11px] sm:text-xs text-slate-500 font-semibold gap-1">
-            <span className="truncate">งวดถัดไป</span>
+            <span className="min-w-0 flex-1">
+              <MarqueeText text="งวดถัดไป" />
+            </span>
             <Calendar
               className={`w-4 h-4 shrink-0 ${
                 nextInstallment?.overdue ? 'text-red-600' : 'text-[#0866D8]'
@@ -336,7 +342,7 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
           </div>
           {nextInstallment ? (
             <>
-              <div className="text-lg sm:text-2xl font-extrabold text-[#062B59] font-mono tabular-nums truncate">
+              <div className="text-lg sm:text-2xl font-extrabold text-[#062B59] font-mono tabular-nums break-words">
                 {formatCurrencyTHB(nextInstallment.remainingDue)}{' '}
                 <span className="text-[11px] font-sans font-semibold text-slate-500">฿</span>
               </div>
@@ -354,8 +360,8 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
             </>
           ) : (
             <>
-              <div className="text-base sm:text-lg font-extrabold text-emerald-700 truncate">
-                ไม่มีงวดค้างชำระ
+              <div className="text-base sm:text-lg font-extrabold text-emerald-700">
+                <MarqueeText text="ไม่มีงวดค้างชำระ" />
               </div>
               <div className="text-[10px] sm:text-[11px] text-slate-500">
                 <MarqueeText text="ไม่พบงวดค้างชำระในขณะนี้" />
@@ -372,10 +378,12 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
           className="bg-white rounded-2xl border border-slate-200 hover:border-amber-300 p-3.5 sm:p-4 text-left space-y-1 min-w-0 cursor-pointer sanya-card-interactive"
         >
           <div className="flex items-center justify-between text-[11px] sm:text-xs text-slate-500 font-semibold gap-1">
-            <span className="truncate">รอตรวจสอบสลิป</span>
+            <span className="min-w-0 flex-1">
+              <MarqueeText text="รอตรวจสอบสลิป" />
+            </span>
             <Clock className="w-4 h-4 text-amber-600 shrink-0" />
           </div>
-          <div className="text-lg sm:text-2xl font-extrabold text-[#062B59] font-mono tabular-nums truncate">
+          <div className="text-lg sm:text-2xl font-extrabold text-[#062B59] font-mono tabular-nums break-words">
             {pendingVerificationStats.count}{' '}
             <span className="text-[11px] font-sans font-semibold text-slate-500">รายการ</span>
           </div>
@@ -621,8 +629,10 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
                         {statusLabel}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between text-xs text-slate-600">
-                      <span className="truncate">ผู้ให้กู้: {c.lenderSnapshot?.fullName || '-'}</span>
+                    <div className="flex items-center justify-between gap-2 text-xs text-slate-600">
+                      <span className="min-w-0 flex-1">
+                        <MarqueeText text={`ผู้ให้กู้: ${c.lenderSnapshot?.fullName || '-'}`} />
+                      </span>
                       <span className="font-bold text-[#062B59] tabular-nums shrink-0">
                         คงเหลือ {formatCurrencyTHB(remPrincipal)} ฿
                       </span>
@@ -662,9 +672,11 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
                     key={payment.id}
                     className="p-3 rounded-xl border border-slate-200 flex items-center justify-between gap-3"
                   >
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="text-xs font-bold text-[#062B59] truncate">
-                        {contract.contractNumber} · งวดที่ {payment.installmentNumber}
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="text-xs font-bold text-[#062B59]">
+                        <MarqueeText
+                          text={`${contract.contractNumber} · งวดที่ ${payment.installmentNumber}`}
+                        />
                       </div>
                       <div className="text-[11px] text-slate-500">
                         วันที่โอน {formatThaiDate(payment.paymentDate)}

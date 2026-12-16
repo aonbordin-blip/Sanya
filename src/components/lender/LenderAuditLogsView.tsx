@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { History, RefreshCw, Search } from 'lucide-react';
 import { fetchGlobalAuditLogs } from '../../lib/firestoreService';
 import type { AuditLogEntry, LoanContract } from '../../types/loan';
+import { MarqueeText } from '../MarqueeText';
 
 interface LenderAuditLogsViewProps {
   contracts: LoanContract[];
@@ -123,8 +124,8 @@ export const LenderAuditLogsView: React.FC<LenderAuditLogsViewProps> = ({
                   className="w-full text-left rounded-2xl border border-slate-200 bg-[#F8FAFD] hover:border-[#0866D8]/40 p-3.5 space-y-1.5 cursor-pointer transition-colors"
                 >
                   <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <span className="font-mono font-bold text-[#0866D8] truncate">
-                      {log.contractNumber || log.contractId}
+                    <span className="font-mono font-bold text-[#0866D8] min-w-0 flex-1">
+                      <MarqueeText text={log.contractNumber || log.contractId} />
                     </span>
                     <span className="font-mono text-slate-500 shrink-0">
                       {typeof log.timestamp === 'string'

@@ -62,6 +62,7 @@ import {
   validateRejectionReason,
   validateThaiNationalId,
 } from '../lib/thaiLegal';
+import { MarqueeText } from './MarqueeText';
 import { RtdbPermissionGuide } from './RtdbPermissionGuide';
 import { SignaturePad } from './SignaturePad';
 import type {
@@ -1312,27 +1313,48 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
 
             {(() => {
               const docs = contract.borrowerDocuments;
-              const kycEntries = [
+              const appendixItems: Array<{
+                key: string;
+                label: string;
+                subtitle?: string;
+                dataUrl: string;
+              }> = [
                 { key: 'idSelfie', label: 'รูปถ่ายคู่บัตรประชาชน', doc: docs?.idSelfie },
                 { key: 'signedIdCopy', label: 'สำเนาบัตรประชาชน (เซ็นสำเนาถูกต้อง)', doc: docs?.signedIdCopy },
                 { key: 'bankBook', label: 'หน้าสมุดบัญชีธนาคาร', doc: docs?.bankBook },
                 { key: 'incomeProof', label: 'สลิปเงินเดือน / สเตจเม้นท์', doc: docs?.incomeProof },
-              ].filter((item): item is { key: string; label: string; doc: NonNullable<typeof item.doc> } =>
-                Boolean(item.doc?.dataUrl)
-              );
-              if (kycEntries.length === 0) return null;
+              ]
+                .filter((item): item is { key: string; label: string; doc: NonNullable<typeof item.doc> } =>
+                  Boolean(item.doc?.dataUrl)
+                )
+                .map((item) => ({
+                  key: item.key,
+                  label: item.label,
+                  dataUrl: item.doc.dataUrl,
+                }));
+
+              if (contract.disbursementSlipDataUrl) {
+                appendixItems.push({
+                  key: 'disbursementSlip',
+                  label: 'หลักฐานการโอนเงินกู้ให้ผู้กู้ (สลิปจากผู้ให้กู้)',
+                  subtitle: `ช่องทาง: ${DISBURSEMENT_METHOD_LABELS[contract.disbursementMethod]} · วัน-เวลาโอน: ${contract.disbursementTransferredAt || formatThaiDate(contract.disbursementDate)}${contract.disbursementReferenceNo ? ` · อ้างอิง: ${contract.disbursementReferenceNo}` : ''}`,
+                  dataUrl: contract.disbursementSlipDataUrl,
+                });
+              }
+
+              if (appendixItems.length === 0) return null;
               return (
                 <div className="hidden print:block print:break-before-page pt-2 space-y-4">
                   <div className="border-b-2 border-[#0F2547] pb-2">
                     <h2 className="text-lg font-bold text-[#0F2547]">
-                      ภาคผนวก: เอกสารยืนยันตัวตนและประกอบคำขอกู้ของผู้กู้
+                      ภาคผนวก: เอกสารยืนยันตัวตนและหลักฐานการโอนเงินกู้
                     </h2>
                     <p className="text-xs text-slate-600 font-mono">
                       เลขที่สัญญา: {contract.contractNumber} · ผู้กู้: {contract.borrowerSnapshot.fullName}
                     </p>
                   </div>
                   <div className="grid grid-cols-1 gap-4">
-                    {kycEntries.map((item, idx) => (
+                    {appendixItems.map((item, idx) => (
                       <div
                         key={item.key}
                         className="border border-slate-300 rounded-xl p-3 space-y-2 break-inside-avoid"
@@ -1340,9 +1362,12 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                         <div className="text-xs font-bold text-[#0F2547]">
                           เอกสารแนบ {idx + 1}: {item.label}
                         </div>
+                        {item.subtitle && (
+                          <div className="text-[11px] text-slate-600 font-mono">{item.subtitle}</div>
+                        )}
                         <div className="bg-slate-50 rounded-lg p-2 flex items-center justify-center">
                           <img
-                            src={item.doc.dataUrl}
+                            src={item.dataUrl}
                             alt={item.label}
                             className="max-h-[360px] w-auto object-contain mx-auto"
                           />
@@ -1387,10 +1412,12 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                         setPreviewTitle(item.label);
                         setPreviewSlip(item.doc.dataUrl);
                       }}
-                      className="text-left rounded-2xl border border-slate-200 bg-[#F8FAFC] hover:border-[#0866D8]/40 hover:bg-[#EAF4FF]/40 p-3 space-y-2 transition-colors cursor-pointer"
+                      className="text-left rounded-2xl border border-slate-200 bg-[#F8FAFC] hover:border-[#0866D8]/40 hover:bg-[#EAF4FF]/40 p-3 space-y-2 transition-colors cursor-pointer min-w-0"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-[#062B59]">{item.label}</span>
+                        <span className="text-xs font-bold text-[#062B59] min-w-0 flex-1">
+                          <MarqueeText text={item.label} />
+                        </span>
                         <span className="text-[11px] font-semibold text-[#0866D8] shrink-0">ขยายดู</span>
                       </div>
                       <div className="h-36 rounded-xl bg-white border border-slate-200/80 overflow-hidden flex items-center justify-center p-1">
@@ -1400,8 +1427,8 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                           className="max-h-full max-w-full object-contain"
                         />
                       </div>
-                      <div className="text-[11px] text-slate-500 truncate">
-                        {item.doc.fileName || 'เอกสารแนบ'}
+                      <div className="text-[11px] text-slate-500 min-w-0">
+                        <MarqueeText text={item.doc.fileName || 'เอกสารแนบ'} />
                       </div>
                     </button>
                   ))}

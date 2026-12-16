@@ -260,7 +260,7 @@
 }
 
 @keyframes sanya-marquee-rtl {
-  0%, 10% {
+  0%, 15% {
     transform: translate3d(0%, 0, 0);
   }
   100% {
