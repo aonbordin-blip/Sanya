@@ -12,7 +12,7 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'icon.svg'],
+        includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'app-icon.png'],
         manifest: {
           id: '/',
           name: 'SanyaTrust — สัญญากู้ยืมเงินออนไลน์',

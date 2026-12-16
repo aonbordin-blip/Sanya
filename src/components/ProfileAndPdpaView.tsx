@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
+  ArrowLeft,
   CheckCircle2,
   DatabaseBackup,
   Lock,
@@ -15,7 +16,9 @@ import {
   submitPdpaRequest,
 } from '../lib/firestoreService';
 import {
+  displayPartyNationalId,
   normalizeThaiIdInput,
+  resolveRoleForEmail,
   validateThaiNationalId,
 } from '../lib/thaiLegal';
 import type {
@@ -23,7 +26,6 @@ import type {
   PdpaRequest,
   UserPrivatePII,
   UserPublicProfile,
-  UserRole,
 } from '../types/loan';
 
 interface ProfileAndPdpaViewProps {
@@ -33,6 +35,7 @@ interface ProfileAndPdpaViewProps {
   pii: UserPrivatePII | null;
   contracts: LoanContract[];
   onRefreshProfile: () => Promise<void>;
+  onBack?: () => void;
 }
 
 const PDPA_REQUEST_LABELS: Record<PdpaRequest['requestType'], string> = {
@@ -49,19 +52,27 @@ export const ProfileAndPdpaView: React.FC<ProfileAndPdpaViewProps> = ({
   pii,
   contracts,
   onRefreshProfile,
+  onBack,
 }) => {
+  const accountRole = resolveRoleForEmail(userEmail || profile?.email);
   const [displayName, setDisplayName] = useState(profile?.displayName || '');
-  const [rolePref, setRolePref] = useState<UserRole>(profile?.rolePreference || 'lender');
   const [sessionTimeout, setSessionTimeout] = useState<number>(
     profile?.sessionTimeoutMinutes || 30
   );
 
   const [fullName, setFullName] = useState(pii?.fullName || '');
-  const [rawNationalId, setRawNationalId] = useState('');
+  const [rawNationalId, setRawNationalId] = useState(() => {
+    const digits = normalizeThaiIdInput(pii?.nationalId || pii?.nationalIdMasked || '');
+    return digits.length === 13 ? digits : '';
+  });
   const [registeredAddress, setRegisteredAddress] = useState(pii?.registeredAddress || '');
   const [currentAddress, setCurrentAddress] = useState(pii?.currentAddress || '');
   const [phone, setPhone] = useState(pii?.phone || '');
   const [email, setEmail] = useState(pii?.email || userEmail || '');
+  const [occupation, setOccupation] = useState(pii?.occupation || '');
+  const [monthlyIncomeInput, setMonthlyIncomeInput] = useState(
+    pii?.monthlyIncome ? String(pii.monthlyIncome) : ''
+  );
 
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -74,13 +85,18 @@ export const ProfileAndPdpaView: React.FC<ProfileAndPdpaViewProps> = ({
 
   useEffect(() => {
     setDisplayName(profile?.displayName || '');
-    setRolePref(profile?.rolePreference || 'lender');
     setSessionTimeout(profile?.sessionTimeoutMinutes || 30);
     setFullName(pii?.fullName || '');
+    const digits = normalizeThaiIdInput(pii?.nationalId || pii?.nationalIdMasked || '');
+    if (digits.length === 13) {
+      setRawNationalId((prev) => prev || digits);
+    }
     setRegisteredAddress(pii?.registeredAddress || '');
     setCurrentAddress(pii?.currentAddress || '');
     setPhone(pii?.phone || '');
     setEmail(pii?.email || userEmail || '');
+    setOccupation(pii?.occupation || '');
+    setMonthlyIncomeInput(pii?.monthlyIncome ? String(pii.monthlyIncome) : '');
   }, [profile, pii, userEmail]);
 
   useEffect(() => {
@@ -123,7 +139,7 @@ export const ProfileAndPdpaView: React.FC<ProfileAndPdpaViewProps> = ({
         uid,
         {
           displayName: displayName.trim(),
-          rolePreference: rolePref,
+          rolePreference: accountRole,
           pdpaAccepted: profile?.pdpaAccepted ?? true,
           pdpaAcceptedAt: profile?.pdpaAcceptedAt || new Date().toISOString(),
           sessionTimeoutMinutes: sessionTimeout,
@@ -131,22 +147,27 @@ export const ProfileAndPdpaView: React.FC<ProfileAndPdpaViewProps> = ({
         !profile
       );
 
+      const parsedIncome = parseFloat(monthlyIncomeInput.replace(/,/g, ''));
       await saveUserPrivatePII(
         uid,
         {
           fullName: fullName.trim(),
           rawNationalId: cleanId,
+          existingNationalId: pii?.nationalId,
           existingNationalIdMasked: pii?.nationalIdMasked,
           existingNationalIdHash: pii?.nationalIdHash,
           registeredAddress: registeredAddress.trim(),
           currentAddress: currentAddress.trim(),
           phone: phone.trim(),
           email: email.trim(),
+          ...(occupation.trim() ? { occupation: occupation.trim() } : {}),
+          ...(!Number.isNaN(parsedIncome) && parsedIncome > 0
+            ? { monthlyIncome: parsedIncome }
+            : {}),
         },
         !pii
       );
 
-      setRawNationalId('');
       await onRefreshProfile();
       setMsg({ type: 'ok', text: 'บันทึกข้อมูลส่วนตัวและการตั้งค่าความปลอดภัยสำเร็จ' });
     } catch (err: any) {
@@ -171,8 +192,11 @@ export const ProfileAndPdpaView: React.FC<ProfileAndPdpaViewProps> = ({
     const a = document.createElement('a');
     a.href = url;
     a.download = `sanyatrust-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.style.display = 'none';
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
   };
 
   const handleSubmitPdpaRequest = async (e: React.FormEvent) => {
@@ -196,7 +220,29 @@ export const ProfileAndPdpaView: React.FC<ProfileAndPdpaViewProps> = ({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="max-w-4xl mx-auto space-y-5">
+      <div className="royal-wave-header rounded-3xl px-5 py-4 text-white flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2 min-w-0">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="min-w-[42px] min-h-[42px] -ml-1 flex items-center justify-center rounded-xl hover:bg-white/15 cursor-pointer shrink-0"
+              aria-label="ย้อนกลับ"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+          )}
+          <div className="min-w-0">
+            <h2 className="text-lg sm:text-xl font-bold truncate">ข้อมูลส่วนตัวและ PDPA</h2>
+            <p className="text-xs text-sky-100 truncate">
+              แก้ไขข้อมูลประจำตัว อาชีพ รายได้ และใช้สิทธิตาม พ.ร.บ.คุ้มครองข้อมูลส่วนบุคคล
+            </p>
+          </div>
+        </div>
+        <Shield className="w-6 h-6 text-amber-300 shrink-0" />
+      </div>
+
       {msg && (
         <div
           className={`p-4 rounded-2xl border text-xs flex items-start gap-2 backdrop-blur-md overflow-hidden ${
@@ -225,10 +271,10 @@ export const ProfileAndPdpaView: React.FC<ProfileAndPdpaViewProps> = ({
           </div>
           <div>
             <h2 className="text-base sm:text-lg font-bold text-[#0F2547]">
-              ข้อมูลส่วนตัวและความปลอดภัยบัญชี (Isolated PII)
+              ข้อมูลส่วนตัวและความปลอดภัยบัญชี
             </h2>
             <p className="text-xs text-slate-600 mt-0.5">
-              ข้อมูลส่วนบุคคลถูกแยกจัดเก็บเฉพาะเจ้าของบัญชี และปกปิดเลขบัตรประชาชนโดยอัตโนมัติ
+              ข้อมูลส่วนบุคคลถูกแยกจัดเก็บเฉพาะบัญชีของท่าน เพื่อนำไปใช้อ้างอิงในสัญญากู้ยืมเงินอย่างถูกต้องครบถ้วน
             </p>
           </div>
         </div>
@@ -248,16 +294,16 @@ export const ProfileAndPdpaView: React.FC<ProfileAndPdpaViewProps> = ({
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1.5">
-              บทบาทเริ่มต้นเมื่อเข้าสู่ระบบ
+              ประเภทบัญชี (กำหนดจากอีเมลอัตโนมัติ)
             </label>
-            <select
-              value={rolePref}
-              onChange={(e) => setRolePref(e.target.value as UserRole)}
-              className="glass-input"
-            >
-              <option value="lender">ผู้ให้กู้ (Lender)</option>
-              <option value="borrower">ผู้กู้ (Borrower)</option>
-            </select>
+            <div className="glass-input flex items-center justify-between bg-slate-50/80 text-[#0F2547] font-semibold">
+              <span className="whitespace-nowrap">
+                {accountRole === 'lender' ? 'ผู้ให้กู้หลัก (Lender)' : 'ผู้กู้ (Borrower)'}
+              </span>
+              <span className="text-[11px] font-mono text-slate-500 truncate ml-2">
+                {userEmail}
+              </span>
+            </div>
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1.5">
@@ -291,7 +337,8 @@ export const ProfileAndPdpaView: React.FC<ProfileAndPdpaViewProps> = ({
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1.5">
-              เลขประจำตัวประชาชน 13 หลัก {pii ? `(ปัจจุบัน: ${pii.nationalIdMasked})` : '*'}
+              เลขประจำตัวประชาชน 13 หลัก{' '}
+              {pii ? `(บันทึกไว้: ${displayPartyNationalId(pii)})` : '*'}
             </label>
             <input
               type="text"
@@ -300,7 +347,7 @@ export const ProfileAndPdpaView: React.FC<ProfileAndPdpaViewProps> = ({
               value={rawNationalId}
               onChange={(e) => setRawNationalId(normalizeThaiIdInput(e.target.value))}
               placeholder={
-                pii ? 'กรอกเฉพาะเมื่อต้องการอัปเดตเลขบัตรใหม่' : 'กรอกเลขบัตรประชาชน 13 หลัก'
+                pii ? 'กรอก 13 หลัก (แก้ไขได้หากต้องการเปลี่ยน)' : 'กรอกเลขบัตรประชาชน 13 หลัก'
               }
               className="glass-input font-mono tabular-nums"
             />
@@ -351,6 +398,32 @@ export const ProfileAndPdpaView: React.FC<ProfileAndPdpaViewProps> = ({
               className="glass-input"
             />
           </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">
+              อาชีพ
+            </label>
+            <input
+              type="text"
+              value={occupation}
+              onChange={(e) => setOccupation(e.target.value)}
+              placeholder="เช่น พนักงานบริษัท, ค้าขาย"
+              className="glass-input"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">
+              รายได้ต่อเดือน (บาท)
+            </label>
+            <input
+              type="number"
+              min={0}
+              step="500"
+              value={monthlyIncomeInput}
+              onChange={(e) => setMonthlyIncomeInput(e.target.value)}
+              placeholder="เช่น 25000"
+              className="glass-input font-mono tabular-nums"
+            />
+          </div>
         </div>
 
         <button
@@ -372,7 +445,7 @@ export const ProfileAndPdpaView: React.FC<ProfileAndPdpaViewProps> = ({
             </h3>
           </div>
           <p>
-            <strong>1. ข้อมูลที่เก็บรวบรวม:</strong> ชื่อ-นามสกุล เลขประจำตัวประชาชน (เก็บแบบ Hash SHA-256 และแสดงผลปกปิด) ที่อยู่ เบอร์โทรศัพท์ อีเมล ลายมือชื่ออิเล็กทรอนิกส์ และภาพหลักฐานการชำระเงิน เพื่อวัตถุประสงค์ในการจัดทำและบังคับใช้สัญญากู้ยืมเงินระหว่างคู่สัญญาเท่านั้น
+            <strong>1. ข้อมูลที่เก็บรวบรวม:</strong> ชื่อ-นามสกุล เลขประจำตัวประชาชน (แสดงครบถ้วนในสัญญากฎหมายพร้อมยืนยัน Hash SHA-256) ที่อยู่ เบอร์โทรศัพท์ อีเมล ลายมือชื่ออิเล็กทรอนิกส์ และภาพหลักฐานการชำระเงิน เพื่อวัตถุประสงค์ในการจัดทำและบังคับใช้สัญญากู้ยืมเงินระหว่างคู่สัญญาเท่านั้น
           </p>
           <p>
             <strong>2. การจำกัดสิทธิ์และไม่เปิดเผยต่อสาธารณะ:</strong> ข้อมูลสัญญาและหลักฐานไม่สามารถเข้าถึงผ่าน URL สาธารณะได้ ต้องผ่านการยืนยันตัวตนด้วย Firebase Authentication และการตรวจสอบสิทธิ์ระดับเอกสารทุกครั้ง

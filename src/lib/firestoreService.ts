@@ -1,11 +1,18 @@
 import {
+  get as rtdbGet,
+  onValue,
+  ref,
+  remove as rtdbRemove,
+  set as rtdbSet,
+  update as rtdbUpdate,
+} from 'firebase/database';
+import {
   collection,
   deleteDoc,
   doc,
   getDoc,
   getDocs,
   limit,
-  onSnapshot,
   orderBy,
   query,
   serverTimestamp,
@@ -19,60 +26,217 @@ import {
   db,
   handleFirestoreError,
   OperationType,
+  rtdb,
 } from './firebase';
 import {
   computeCanonicalDocumentHash,
+  formatThaiNationalId,
   generateContractNumber,
   generateRandomToken,
+  generateRequestNumber,
   generateSixDigitPin,
-  maskThaiNationalId,
+  getCurrentTimeHHMM,
+  isRegisteredLenderEmail,
   normalizeThaiIdInput,
   numberToThaiBahtText,
+  resolveRoleForEmail,
   round2,
   sha256Hex,
 } from './thaiLegal';
 import type {
+  AppNotification,
+  AppNotificationType,
   AuditLogEntry,
   ContractAmendment,
   ContractSignature,
   ContractStatus,
+  DateCategoryEntry,
+  DisbursementMethod,
   LoanCalculationResult,
   LoanContract,
   LoanInstallment,
   LoanInvite,
   LoanPayment,
+  LoanRequest,
   PdpaRequest,
+  PersonDirectoryEntry,
+  RepaymentType,
+  SupportInquiry,
   UserContractRecord,
   UserPrivatePII,
   UserPublicProfile,
   UserRole,
 } from '../types/loan';
 
+// ---------------------------------------------------------------------------
+// Realtime Database Structured Category Helpers
+// Categories:
+//   - วันเดือนปี/{uid}/{YYYY}/{MM}/{DD}/{contractId}
+//   - แบบร่าง/{uid}/{contractId}
+//   - สัญญา/{contractId}  (+ สัญญาตามผู้ใช้/{uid}/{contractId})
+//   - ข้อมูลบุคคล/{uid}/profile | privatePii | directory/{personKey}
+// ---------------------------------------------------------------------------
+
+function stripUndefined<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefined(item)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefined(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
+function sanitizeRtdbKey(raw: string): string {
+  const cleaned = (raw || '')
+    .trim()
+    .replace(/[.#$[\]/\s]+/g, '_')
+    .replace(/[^a-zA-Z0-9_\-\u0E00-\u0E7F]/g, '')
+    .slice(0, 80);
+  return cleaned || `person_${generateRandomToken(8)}`;
+}
+
 function parseDateParts(isoDate: string): {
   contractDate: string;
   contractYear: number;
   contractMonth: number;
   contractDay: number;
+  yearStr: string;
+  monthStr: string;
+  dayStr: string;
 } {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec((isoDate || '').trim());
   const now = new Date();
-  if (!match) {
-    return {
-      contractDate: now.toISOString().slice(0, 10),
-      contractYear: now.getFullYear(),
-      contractMonth: now.getMonth() + 1,
-      contractDay: now.getDate(),
-    };
-  }
-  const year = Math.min(2200, Math.max(2000, parseInt(match[1], 10)));
-  const month = Math.min(12, Math.max(1, parseInt(match[2], 10)));
-  const day = Math.min(31, Math.max(1, parseInt(match[3], 10)));
+  const year = match ? Math.min(2200, Math.max(2000, parseInt(match[1], 10))) : now.getFullYear();
+  const month = match ? Math.min(12, Math.max(1, parseInt(match[2], 10))) : now.getMonth() + 1;
+  const day = match ? Math.min(31, Math.max(1, parseInt(match[3], 10))) : now.getDate();
+  const yearStr = String(year).padStart(4, '0');
+  const monthStr = String(month).padStart(2, '0');
+  const dayStr = String(day).padStart(2, '0');
   return {
-    contractDate: `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+    contractDate: `${yearStr}-${monthStr}-${dayStr}`,
     contractYear: year,
     contractMonth: month,
     contractDay: day,
+    yearStr,
+    monthStr,
+    dayStr,
   };
+}
+
+function normalizeTimeHHMM(rawTime?: string): string {
+  const trimmed = (rawTime || '').trim();
+  if (/^\d{2}:\d{2}$/.test(trimmed)) return trimmed;
+  return getCurrentTimeHHMM();
+}
+
+function buildPersonDirectoryPayload(params: {
+  uid: string;
+  roleTag: 'borrower' | 'lender';
+  snapshot: {
+    fullName: string;
+    nationalId?: string;
+    nationalIdMasked: string;
+    nationalIdHash: string;
+    registeredAddress: string;
+    currentAddress?: string;
+    phone: string;
+    email?: string;
+  };
+  contractId: string;
+  contractNumber: string;
+  contractDate: string;
+  contractTime: string;
+}): { key: string; entry: PersonDirectoryEntry } | null {
+  const name = params.snapshot.fullName.trim();
+  if (!name && !params.snapshot.nationalIdHash && !params.snapshot.phone) {
+    return null;
+  }
+  const key = params.snapshot.nationalIdHash
+    ? `${params.roleTag}_${params.snapshot.nationalIdHash.slice(0, 16)}`
+    : `${params.roleTag}_${sanitizeRtdbKey(name || params.snapshot.phone)}`;
+  const rawDigits = normalizeThaiIdInput(
+    params.snapshot.nationalId || params.snapshot.nationalIdMasked || ''
+  );
+  const formattedId =
+    rawDigits.length === 13
+      ? formatThaiNationalId(rawDigits)
+      : params.snapshot.nationalId || params.snapshot.nationalIdMasked || '';
+  return {
+    key,
+    entry: stripUndefined({
+      id: key,
+      uid: params.uid,
+      roleTag: params.roleTag,
+      fullName: name || 'ไม่ระบุชื่อ',
+      nationalId: formattedId,
+      nationalIdMasked: formattedId,
+      nationalIdHash: params.snapshot.nationalIdHash || '',
+      registeredAddress: params.snapshot.registeredAddress || '',
+      currentAddress: params.snapshot.currentAddress || params.snapshot.registeredAddress || '',
+      phone: params.snapshot.phone || '',
+      email: params.snapshot.email || '',
+      lastContractId: params.contractId,
+      lastContractNumber: params.contractNumber,
+      lastContractDate: params.contractDate,
+      lastContractTime: params.contractTime,
+      updatedAt: new Date().toISOString(),
+    }),
+  };
+}
+
+function buildDateEntry(params: {
+  contractId: string;
+  contractNumber: string;
+  contractDate: string;
+  contractTime: string;
+  role: UserRole;
+  status: ContractStatus;
+  lenderName: string;
+  borrowerName: string;
+  principalAmount: number;
+  annualInterestRate: number;
+  totalInterest: number;
+  totalRepayable: number;
+}): { pathSuffix: string; entry: DateCategoryEntry } {
+  const d = parseDateParts(params.contractDate);
+  const entry: DateCategoryEntry = {
+    contractId: params.contractId,
+    contractNumber: params.contractNumber,
+    contractDate: d.contractDate,
+    contractTime: normalizeTimeHHMM(params.contractTime),
+    contractYear: d.contractYear,
+    contractMonth: d.contractMonth,
+    contractDay: d.contractDay,
+    role: params.role,
+    status: params.status,
+    isDraft: params.status === 'draft',
+    lenderName: params.lenderName || 'ผู้ให้กู้',
+    borrowerName: params.borrowerName || 'ยังไม่ระบุชื่อผู้กู้',
+    principalAmount: Math.max(0, round2(params.principalAmount || 0)),
+    annualInterestRate: Math.max(0, round2(params.annualInterestRate || 0)),
+    totalInterest: Math.max(0, round2(params.totalInterest || 0)),
+    totalRepayable: Math.max(0, round2(params.totalRepayable || 0)),
+    updatedAt: new Date().toISOString(),
+  };
+  return {
+    pathSuffix: `${d.yearStr}/${d.monthStr}/${d.dayStr}/${params.contractId}`,
+    entry,
+  };
+}
+
+async function runFirestoreMirror(task: () => Promise<void>): Promise<void> {
+  try {
+    await task();
+  } catch {
+    // Non-blocking Firestore mirror when Realtime Database is primary
+  }
 }
 
 export async function syncUserContractRecord(
@@ -83,6 +247,7 @@ export async function syncUserContractRecord(
     role: UserRole;
     counterpartyName: string;
     contractDate: string;
+    contractTime?: string;
     principalAmount: number;
     status: ContractStatus;
   }
@@ -99,6 +264,7 @@ export async function syncUserContractRecord(
       role: params.role,
       counterpartyName: (params.counterpartyName || '').trim().slice(0, 150),
       contractDate,
+      contractTime: normalizeTimeHHMM(params.contractTime),
       contractYear,
       contractMonth,
       contractDay,
@@ -116,20 +282,44 @@ async function syncUserContractRecordSafe(
   uid: string,
   params: Parameters<typeof syncUserContractRecord>[1]
 ): Promise<void> {
-  try {
-    await syncUserContractRecord(uid, params);
-  } catch (err) {
-    console.warn('Non-blocking contractRecords sync skipped:', err);
-  }
+  await runFirestoreMirror(() => syncUserContractRecord(uid, params));
 }
 
+// ---------------------------------------------------------------------------
+// Category 4: ข้อมูลบุคคล (Profile, Private PII, Person Directory)
+// ---------------------------------------------------------------------------
+
 export async function loadUserProfile(uid: string): Promise<UserPublicProfile | null> {
-  const path = `users/${uid}`;
+  if (rtdb) {
+    const rtdbPath = `ข้อมูลบุคคล/${uid}/profile`;
+    try {
+      const snap = await rtdbGet(ref(rtdb, rtdbPath));
+      if (snap.exists()) {
+        return snap.val() as UserPublicProfile;
+      }
+    } catch (error) {
+      // Fallback check to Firestore below unless permission denied on both
+      console.warn('RTDB profile read warning:', error);
+    }
+  }
+
   try {
     const snap = await getDoc(doc(db, 'users', uid));
-    return snap.exists() ? (snap.data() as UserPublicProfile) : null;
+    if (snap.exists()) {
+      const data = snap.data() as UserPublicProfile;
+      if (rtdb) {
+        try {
+          await rtdbSet(ref(rtdb, `ข้อมูลบุคคล/${uid}/profile`), stripUndefined(data));
+        } catch {
+          // Ignore migration failure
+        }
+      }
+      return data;
+    }
+    return null;
   } catch (error) {
-    handleFirestoreError(error, OperationType.GET, path);
+    if (rtdb) return null;
+    handleFirestoreError(error, OperationType.GET, `users/${uid}`);
   }
 }
 
@@ -141,11 +331,48 @@ export async function saveUserProfile(
     pdpaAccepted: boolean;
     pdpaAcceptedAt?: string;
     sessionTimeoutMinutes: number;
+    notifyInApp?: boolean;
+    notifyEmail?: boolean;
+    notifyDueReminder?: boolean;
   },
   isNew: boolean
 ): Promise<void> {
-  const path = `users/${uid}`;
-  try {
+  const nowIso = new Date().toISOString();
+  const profilePayload: UserPublicProfile = stripUndefined({
+    uid,
+    displayName: data.displayName.slice(0, 120),
+    rolePreference: data.rolePreference,
+    pdpaAccepted: data.pdpaAccepted,
+    ...(data.pdpaAcceptedAt ? { pdpaAcceptedAt: data.pdpaAcceptedAt } : {}),
+    sessionTimeoutMinutes: Math.max(5, Math.min(120, data.sessionTimeoutMinutes)),
+    ...(data.notifyInApp !== undefined ? { notifyInApp: data.notifyInApp } : {}),
+    ...(data.notifyEmail !== undefined ? { notifyEmail: data.notifyEmail } : {}),
+    ...(data.notifyDueReminder !== undefined ? { notifyDueReminder: data.notifyDueReminder } : {}),
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  });
+
+  if (rtdb) {
+    const rtdbPath = `ข้อมูลบุคคล/${uid}/profile`;
+    try {
+      const existingSnap = isNew ? null : await rtdbGet(ref(rtdb, rtdbPath));
+      const existingVal = existingSnap?.exists() ? (existingSnap.val() as Partial<UserPublicProfile>) : null;
+      const existingCreated =
+        existingVal && typeof existingVal.createdAt === 'string' ? existingVal.createdAt : nowIso;
+      await rtdbSet(
+        ref(rtdb, rtdbPath),
+        stripUndefined({
+          ...(existingVal || {}),
+          ...profilePayload,
+          createdAt: existingCreated,
+        })
+      );
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, rtdbPath);
+    }
+  }
+
+  await runFirestoreMirror(async () => {
     if (isNew) {
       await setDoc(doc(db, 'users', uid), {
         uid,
@@ -167,18 +394,127 @@ export async function saveUserProfile(
         updatedAt: serverTimestamp(),
       });
     }
+  });
+}
+
+export async function ensureUserAccountInRtdb(params: {
+  uid: string;
+  email: string;
+  displayName: string;
+  authProvider?: string;
+  preferredRole?: UserRole | null;
+}): Promise<UserPublicProfile | null> {
+  const activeRtdb = rtdb;
+  if (!activeRtdb) return null;
+
+  const profilePath = `ข้อมูลบุคคล/${params.uid}/profile`;
+  const nowIso = new Date().toISOString();
+  const fallbackName =
+    params.displayName.trim() || params.email.split('@')[0] || 'ผู้ใช้งาน';
+  const assignedRole = resolveRoleForEmail(params.email);
+
+  try {
+    const existingSnap = await rtdbGet(ref(activeRtdb, profilePath));
+    if (existingSnap.exists()) {
+      const existing = existingSnap.val() as UserPublicProfile;
+      if (
+        assignedRole !== existing.rolePreference ||
+        (params.email && !existing.email)
+      ) {
+        const updatedProfile: UserPublicProfile = stripUndefined({
+          ...existing,
+          email: existing.email || params.email || undefined,
+          authProvider: existing.authProvider || params.authProvider || undefined,
+          rolePreference: assignedRole,
+          updatedAt: nowIso,
+        });
+        await rtdbUpdate(ref(activeRtdb), {
+          [profilePath]: updatedProfile,
+          [`ข้อมูลบุคคล/${params.uid}/directory/self_account/roleTag`]: assignedRole,
+        });
+        return updatedProfile;
+      }
+      return existing;
+    }
+
+    const newProfile: UserPublicProfile = stripUndefined({
+      uid: params.uid,
+      displayName: fallbackName.slice(0, 120),
+      email: params.email.slice(0, 150),
+      authProvider: (params.authProvider || 'email').slice(0, 50),
+      rolePreference: assignedRole,
+      pdpaAccepted: false,
+      sessionTimeoutMinutes: 30,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+
+    const updates: Record<string, unknown> = {
+      [profilePath]: newProfile,
+      [`ข้อมูลบุคคล/${params.uid}/directory/self_account`]: {
+        id: 'self_account',
+        uid: params.uid,
+        roleTag: assignedRole,
+        fullName: newProfile.displayName,
+        nationalId: '',
+        nationalIdMasked: '',
+        nationalIdHash: '',
+        registeredAddress: '',
+        currentAddress: '',
+        phone: '',
+        email: params.email.slice(0, 150),
+        updatedAt: nowIso,
+      },
+    };
+    await rtdbUpdate(ref(activeRtdb), updates);
+
+    await runFirestoreMirror(async () => {
+      await setDoc(doc(db, 'users', params.uid), {
+        uid: params.uid,
+        displayName: newProfile.displayName,
+        rolePreference: assignedRole,
+        pdpaAccepted: false,
+        sessionTimeoutMinutes: 30,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    });
+
+    return newProfile;
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+    handleFirestoreError(error, OperationType.WRITE, profilePath);
   }
 }
 
 export async function loadUserPrivatePII(uid: string): Promise<UserPrivatePII | null> {
-  const path = `users/${uid}/private/pii`;
+  if (rtdb) {
+    try {
+      const snap = await rtdbGet(ref(rtdb, `ข้อมูลบุคคล/${uid}/privatePii`));
+      if (snap.exists()) {
+        return snap.val() as UserPrivatePII;
+      }
+    } catch (error) {
+      console.warn('RTDB PII read warning:', error);
+    }
+  }
+
   try {
     const snap = await getDoc(doc(db, 'users', uid, 'private', 'pii'));
-    return snap.exists() ? (snap.data() as UserPrivatePII) : null;
+    if (snap.exists()) {
+      const data = snap.data() as UserPrivatePII;
+      if (rtdb) {
+        try {
+          await rtdbSet(ref(rtdb, `ข้อมูลบุคคล/${uid}/privatePii`), stripUndefined(data));
+        } catch {
+          // Ignore migration failure
+        }
+      }
+      return data;
+    }
+    return null;
   } catch (error) {
-    handleFirestoreError(error, OperationType.GET, path);
+    if (rtdb) return null;
+    handleFirestoreError(error, OperationType.GET, `users/${uid}/private/pii`);
   }
 }
 
@@ -186,76 +522,216 @@ export async function saveUserPrivatePII(
   uid: string,
   input: {
     fullName: string;
+    firstName?: string;
+    lastName?: string;
     rawNationalId: string;
+    existingNationalId?: string;
     existingNationalIdMasked?: string;
     existingNationalIdHash?: string;
     registeredAddress: string;
     currentAddress?: string;
     phone: string;
     email?: string;
+    occupation?: string;
+    monthlyIncome?: number;
+    bankName?: string;
+    bankAccountNo?: string;
+    bankAccountName?: string;
   },
   isNew: boolean
 ): Promise<void> {
-  const path = `users/${uid}/private/pii`;
-  try {
-    const cleanId = normalizeThaiIdInput(input.rawNationalId);
-    const nationalIdMasked =
-      cleanId.length === 13
-        ? maskThaiNationalId(cleanId)
-        : input.existingNationalIdMasked || 'x-xxxx-xxxxx-xx-x';
-    const nationalIdHash =
-      cleanId.length === 13
-        ? await sha256Hex(cleanId)
+  const cleanId = normalizeThaiIdInput(input.rawNationalId);
+  const existingDigits = normalizeThaiIdInput(
+    input.existingNationalId || input.existingNationalIdMasked || ''
+  );
+  const nationalId =
+    cleanId.length === 13
+      ? formatThaiNationalId(cleanId)
+      : existingDigits.length === 13
+        ? formatThaiNationalId(existingDigits)
+        : input.existingNationalId || input.existingNationalIdMasked || '';
+  const nationalIdMasked =
+    nationalId || input.existingNationalIdMasked || 'x-xxxx-xxxxx-xx-x';
+  const nationalIdHash =
+    cleanId.length === 13
+      ? await sha256Hex(cleanId)
+      : existingDigits.length === 13 && !input.existingNationalIdHash
+        ? await sha256Hex(existingDigits)
         : input.existingNationalIdHash || '';
 
-    const payload = {
-      uid,
-      fullName: input.fullName.trim().slice(0, 150),
-      nationalIdMasked,
-      nationalIdHash,
-      registeredAddress: input.registeredAddress.trim().slice(0, 500),
-      currentAddress: (input.currentAddress || '').trim().slice(0, 500),
-      phone: input.phone.trim().slice(0, 20),
-      email: (input.email || '').trim().slice(0, 150),
-      updatedAt: serverTimestamp(),
-    };
+  const nowIso = new Date().toISOString();
+  const resolvedRole = resolveRoleForEmail(input.email || auth.currentUser?.email);
+  const payloadBase = stripUndefined({
+    uid,
+    fullName: input.fullName.trim().slice(0, 150),
+    ...(input.firstName !== undefined ? { firstName: input.firstName.trim().slice(0, 80) } : {}),
+    ...(input.lastName !== undefined ? { lastName: input.lastName.trim().slice(0, 80) } : {}),
+    ...(nationalId ? { nationalId } : {}),
+    nationalIdMasked,
+    nationalIdHash,
+    registeredAddress: input.registeredAddress.trim().slice(0, 500),
+    currentAddress: (input.currentAddress || '').trim().slice(0, 500),
+    phone: input.phone.trim().slice(0, 20),
+    email: (input.email || '').trim().slice(0, 150),
+    ...(input.occupation !== undefined ? { occupation: input.occupation.trim().slice(0, 120) } : {}),
+    ...(input.monthlyIncome !== undefined && Number.isFinite(input.monthlyIncome)
+      ? { monthlyIncome: Math.max(0, round2(input.monthlyIncome)) }
+      : {}),
+    ...(input.bankName !== undefined ? { bankName: input.bankName.trim().slice(0, 120) } : {}),
+    ...(input.bankAccountNo !== undefined
+      ? { bankAccountNo: input.bankAccountNo.trim().slice(0, 60) }
+      : {}),
+    ...(input.bankAccountName !== undefined
+      ? { bankAccountName: input.bankAccountName.trim().slice(0, 150) }
+      : {}),
+  });
 
-    if (isNew) {
-      await setDoc(doc(db, 'users', uid, 'private', 'pii'), payload);
-    } else {
-      await updateDoc(doc(db, 'users', uid, 'private', 'pii'), payload);
+  if (rtdb) {
+    const rtdbPath = `ข้อมูลบุคคล/${uid}/privatePii`;
+    try {
+      const existingSnap = await rtdbGet(ref(rtdb, rtdbPath));
+      const existingPii = existingSnap.exists() ? (existingSnap.val() as Partial<UserPrivatePII>) : {};
+      const updates: Record<string, unknown> = {
+        [rtdbPath]: stripUndefined({ ...existingPii, ...payloadBase, updatedAt: nowIso }),
+        [`ข้อมูลบุคคล/${uid}/directory/self_owner`]: {
+          id: 'self_owner',
+          uid,
+          roleTag: resolvedRole,
+          fullName: payloadBase.fullName,
+          nationalId: nationalId || nationalIdMasked,
+          nationalIdMasked,
+          nationalIdHash: payloadBase.nationalIdHash,
+          registeredAddress: payloadBase.registeredAddress,
+          currentAddress: payloadBase.currentAddress || payloadBase.registeredAddress,
+          phone: payloadBase.phone,
+          email: payloadBase.email,
+          updatedAt: nowIso,
+        },
+      };
+      await rtdbUpdate(ref(rtdb), updates);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, rtdbPath);
     }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+
+  if (
+    payloadBase.registeredAddress &&
+    /^[a-f0-9]{64}$/.test(nationalIdHash) &&
+    payloadBase.phone.length >= 8
+  ) {
+    await runFirestoreMirror(async () => {
+      const fsPayload = stripUndefined({
+        uid,
+        fullName: payloadBase.fullName,
+        nationalIdMasked,
+        nationalIdHash,
+        registeredAddress: payloadBase.registeredAddress,
+        currentAddress: payloadBase.currentAddress,
+        phone: payloadBase.phone,
+        email: payloadBase.email,
+        updatedAt: serverTimestamp(),
+      });
+      if (isNew) {
+        await setDoc(doc(db, 'users', uid, 'private', 'pii'), fsPayload);
+      } else {
+        await updateDoc(doc(db, 'users', uid, 'private', 'pii'), fsPayload);
+      }
+    });
   }
 }
 
+export function subscribePersonDirectory(
+  uid: string,
+  onUpdate: (people: PersonDirectoryEntry[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  if (!rtdb) {
+    onUpdate([]);
+    return () => {};
+  }
+  const path = `ข้อมูลบุคคล/${uid}/directory`;
+  return onValue(
+    ref(rtdb, path),
+    (snap) => {
+      if (!snap.exists()) {
+        onUpdate([]);
+        return;
+      }
+      const raw = snap.val() as Record<string, PersonDirectoryEntry>;
+      const list = Object.entries(raw)
+        .map(([key, item]) => ({ ...item, id: item?.id || key }))
+        .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+      onUpdate(list);
+    },
+    (error) => {
+      if (onError) onError(error);
+      else handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Subscriptions: สัญญา + แบบร่าง + วันเดือนปี
+// ---------------------------------------------------------------------------
+
 export async function fetchUserContracts(uid: string): Promise<LoanContract[]> {
-  const path = 'contracts';
+  const merged = new Map<string, LoanContract>();
+
+  const activeRtdb = rtdb;
+  if (activeRtdb) {
+    try {
+      const [draftSnap, idxSnap] = await Promise.all([
+        rtdbGet(ref(activeRtdb, `แบบร่าง/${uid}`)),
+        rtdbGet(ref(activeRtdb, `สัญญาตามผู้ใช้/${uid}`)),
+      ]);
+      if (draftSnap.exists()) {
+        const draftsObj = draftSnap.val() as Record<string, { info?: LoanContract }>;
+        for (const [id, entry] of Object.entries(draftsObj)) {
+          if (entry?.info) {
+            merged.set(id, { ...entry.info, id });
+          }
+        }
+      }
+      if (idxSnap.exists()) {
+        const idxObj = idxSnap.val() as Record<string, unknown>;
+        await Promise.all(
+          Object.keys(idxObj).map(async (cid) => {
+            try {
+              const cSnap = await rtdbGet(ref(activeRtdb, `สัญญา/${cid}/info`));
+              if (cSnap.exists()) {
+                merged.set(cid, { ...(cSnap.val() as Omit<LoanContract, 'id'>), id: cid } as LoanContract);
+              }
+            } catch {
+              // Ignore single entry error
+            }
+          })
+        );
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, `สัญญาตามผู้ใช้/${uid}`);
+    }
+  }
+
   try {
     const [lenderSnap, borrowerSnap] = await Promise.all([
-      getDocs(
-        query(collection(db, 'contracts'), where('lenderId', '==', uid), limit(100))
-      ),
-      getDocs(
-        query(collection(db, 'contracts'), where('borrowerId', '==', uid), limit(100))
-      ),
+      getDocs(query(collection(db, 'contracts'), where('lenderId', '==', uid), limit(100))),
+      getDocs(query(collection(db, 'contracts'), where('borrowerId', '==', uid), limit(100))),
     ]);
-
-    const map = new Map<string, LoanContract>();
     lenderSnap.forEach((d) => {
-      map.set(d.id, { id: d.id, ...(d.data() as Omit<LoanContract, 'id'>) });
+      if (!merged.has(d.id)) merged.set(d.id, { id: d.id, ...(d.data() as Omit<LoanContract, 'id'>) });
     });
     borrowerSnap.forEach((d) => {
-      map.set(d.id, { id: d.id, ...(d.data() as Omit<LoanContract, 'id'>) });
+      if (!merged.has(d.id)) merged.set(d.id, { id: d.id, ...(d.data() as Omit<LoanContract, 'id'>) });
     });
-
-    return Array.from(map.values()).sort((a, b) =>
-      (b.contractDate || '').localeCompare(a.contractDate || '')
-    );
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, path);
+  } catch {
+    // Non-blocking fallback
   }
+
+  return Array.from(merged.values()).sort((a, b) =>
+    `${b.contractDate || ''} ${b.contractTime || ''}`.localeCompare(
+      `${a.contractDate || ''} ${a.contractTime || ''}`
+    )
+  );
 }
 
 export function subscribeUserContracts(
@@ -263,57 +739,125 @@ export function subscribeUserContracts(
   onUpdate: (contracts: LoanContract[]) => void,
   onError?: (err: unknown) => void
 ): () => void {
-  let lenderMap = new Map<string, LoanContract>();
-  let borrowerMap = new Map<string, LoanContract>();
-  let lenderLoaded = false;
-  let borrowerLoaded = false;
+  const activeRtdb = rtdb;
+  if (!activeRtdb) {
+    onUpdate([]);
+    return () => {};
+  }
+
+  const draftMap = new Map<string, LoanContract>();
+  const rtdbContractMap = new Map<string, LoanContract>();
+  const contractUnsubs = new Map<string, () => void>();
+  const legacyFsMap = new Map<string, LoanContract>();
+
+  let draftsLoaded = false;
+  let indexLoaded = false;
 
   const emit = () => {
-    if (!lenderLoaded && !borrowerLoaded) return;
-    const merged = new Map<string, LoanContract>([...lenderMap, ...borrowerMap]);
+    if (!draftsLoaded && !indexLoaded) return;
+    const merged = new Map<string, LoanContract>();
+    legacyFsMap.forEach((v, k) => merged.set(k, v));
+    draftMap.forEach((v, k) => merged.set(k, v));
+    rtdbContractMap.forEach((v, k) => merged.set(k, v));
+
     const sorted = Array.from(merged.values()).sort((a, b) =>
-      (b.contractDate || '').localeCompare(a.contractDate || '')
+      `${b.contractDate || ''} ${b.contractTime || ''}`.localeCompare(
+        `${a.contractDate || ''} ${a.contractTime || ''}`
+      )
     );
     onUpdate(sorted);
   };
 
-  const unsubLender = onSnapshot(
-    query(collection(db, 'contracts'), where('lenderId', '==', uid), limit(100)),
+  // Optional non-blocking merge of any legacy Firestore contracts
+  void Promise.all([
+    getDocs(query(collection(db, 'contracts'), where('lenderId', '==', uid), limit(50))),
+    getDocs(query(collection(db, 'contracts'), where('borrowerId', '==', uid), limit(50))),
+  ])
+    .then(([lSnap, bSnap]) => {
+      lSnap.forEach((d) => legacyFsMap.set(d.id, { id: d.id, ...(d.data() as Omit<LoanContract, 'id'>) }));
+      bSnap.forEach((d) => legacyFsMap.set(d.id, { id: d.id, ...(d.data() as Omit<LoanContract, 'id'>) }));
+      emit();
+    })
+    .catch(() => {
+      // Legacy Firestore optional
+    });
+
+  const unsubDrafts = onValue(
+    ref(activeRtdb, `แบบร่าง/${uid}`),
     (snap) => {
-      const next = new Map<string, LoanContract>();
-      snap.forEach((d) => {
-        next.set(d.id, { id: d.id, ...(d.data() as Omit<LoanContract, 'id'>) });
-      });
-      lenderMap = next;
-      lenderLoaded = true;
+      draftMap.clear();
+      if (snap.exists()) {
+        const obj = snap.val() as Record<string, { info?: LoanContract }>;
+        for (const [id, entry] of Object.entries(obj)) {
+          if (entry?.info) {
+            draftMap.set(id, { ...entry.info, id, status: 'draft' });
+          }
+        }
+      }
+      draftsLoaded = true;
       emit();
     },
     (error) => {
+      draftsLoaded = true;
       if (onError) onError(error);
-      else handleFirestoreError(error, OperationType.LIST, 'contracts');
+      else handleFirestoreError(error, OperationType.LIST, `แบบร่าง/${uid}`);
     }
   );
 
-  const unsubBorrower = onSnapshot(
-    query(collection(db, 'contracts'), where('borrowerId', '==', uid), limit(100)),
+  const unsubIndex = onValue(
+    ref(activeRtdb, `สัญญาตามผู้ใช้/${uid}`),
     (snap) => {
-      const next = new Map<string, LoanContract>();
-      snap.forEach((d) => {
-        next.set(d.id, { id: d.id, ...(d.data() as Omit<LoanContract, 'id'>) });
-      });
-      borrowerMap = next;
-      borrowerLoaded = true;
+      const nextIds = new Set<string>();
+      if (snap.exists()) {
+        const idx = snap.val() as Record<string, unknown>;
+        Object.keys(idx).forEach((cid) => nextIds.add(cid));
+      }
+
+      // Unsubscribe removed contracts
+      for (const [cid, unsub] of contractUnsubs.entries()) {
+        if (!nextIds.has(cid)) {
+          unsub();
+          contractUnsubs.delete(cid);
+          rtdbContractMap.delete(cid);
+        }
+      }
+
+      // Subscribe new contracts
+      for (const cid of nextIds) {
+        if (!contractUnsubs.has(cid)) {
+          const u = onValue(
+            ref(activeRtdb, `สัญญา/${cid}/info`),
+            (cSnap) => {
+              if (cSnap.exists()) {
+                rtdbContractMap.set(cid, { ...(cSnap.val() as LoanContract), id: cid });
+              } else {
+                rtdbContractMap.delete(cid);
+              }
+              emit();
+            },
+            () => {
+              // Skip if contract is no longer accessible
+            }
+          );
+          contractUnsubs.set(cid, u);
+        }
+      }
+
+      indexLoaded = true;
       emit();
     },
     (error) => {
+      indexLoaded = true;
       if (onError) onError(error);
-      else handleFirestoreError(error, OperationType.LIST, 'contracts');
+      else handleFirestoreError(error, OperationType.LIST, `สัญญาตามผู้ใช้/${uid}`);
     }
   );
 
   return () => {
-    unsubLender();
-    unsubBorrower();
+    unsubDrafts();
+    unsubIndex();
+    contractUnsubs.forEach((u) => u());
+    contractUnsubs.clear();
   };
 }
 
@@ -322,13 +866,53 @@ export function subscribeUserContractRecords(
   onUpdate: (records: UserContractRecord[]) => void,
   onError?: (err: unknown) => void
 ): () => void {
-  const path = `users/${uid}/contractRecords`;
-  return onSnapshot(
-    query(collection(db, 'users', uid, 'contractRecords'), limit(200)),
+  if (!rtdb) {
+    onUpdate([]);
+    return () => {};
+  }
+  const path = `วันเดือนปี/${uid}`;
+  return onValue(
+    ref(rtdb, path),
     (snap) => {
-      const records = snap.docs
-        .map((d) => ({ id: d.id, ...(d.data() as Omit<UserContractRecord, 'id'>) }))
-        .sort((a, b) => (b.contractDate || '').localeCompare(a.contractDate || ''));
+      const records: UserContractRecord[] = [];
+      if (snap.exists()) {
+        const years = snap.val() as Record<
+          string,
+          Record<string, Record<string, Record<string, DateCategoryEntry>>>
+        >;
+        for (const [, months] of Object.entries(years || {})) {
+          for (const [, days] of Object.entries(months || {})) {
+            for (const [, items] of Object.entries(days || {})) {
+              for (const [cid, entry] of Object.entries(items || {})) {
+                if (!entry) continue;
+                records.push({
+                  id: cid,
+                  uid,
+                  contractId: entry.contractId || cid,
+                  contractNumber: entry.contractNumber,
+                  role: entry.role,
+                  counterpartyName:
+                    entry.role === 'lender' ? entry.borrowerName : entry.lenderName,
+                  contractDate: entry.contractDate,
+                  contractTime: entry.contractTime,
+                  contractYear: entry.contractYear,
+                  contractMonth: entry.contractMonth,
+                  contractDay: entry.contractDay,
+                  principalAmount: entry.principalAmount,
+                  status: entry.status,
+                  isDraft: Boolean(entry.isDraft),
+                  updatedAt: entry.updatedAt,
+                });
+              }
+            }
+          }
+        }
+      }
+      records.sort((a, b) =>
+        `${b.contractDate || ''} ${b.contractTime || ''}`.localeCompare(
+          `${a.contractDate || ''} ${a.contractTime || ''}`
+        )
+      );
       onUpdate(records);
     },
     (error) => {
@@ -337,6 +921,10 @@ export function subscribeUserContractRecords(
     }
   );
 }
+
+// ---------------------------------------------------------------------------
+// Contract Detail Bundle
+// ---------------------------------------------------------------------------
 
 export interface ContractDetailBundle {
   contract: LoanContract;
@@ -347,67 +935,130 @@ export interface ContractDetailBundle {
   auditLogs: AuditLogEntry[];
 }
 
+function normalizeRtdbBundle(
+  contractId: string,
+  node: {
+    info?: LoanContract;
+    installments?: Record<string, Omit<LoanInstallment, 'id'>>;
+    signatures?: Record<string, Omit<ContractSignature, 'id'>>;
+    payments?: Record<string, Omit<LoanPayment, 'id'>>;
+    amendments?: Record<string, Omit<ContractAmendment, 'id'>>;
+    auditLogs?: Record<string, Omit<AuditLogEntry, 'id'>>;
+  }
+): ContractDetailBundle | null {
+  if (!node?.info) return null;
+  const contract: LoanContract = { ...node.info, id: contractId };
+  const installments = Object.entries(node.installments || {})
+    .map(([id, item]) => ({ ...item, id }))
+    .sort((a, b) => a.installmentNumber - b.installmentNumber);
+  const signatures = Object.entries(node.signatures || {}).map(([id, item]) => ({
+    ...item,
+    id,
+  }));
+  const payments = Object.entries(node.payments || {})
+    .map(([id, item]) => ({ ...item, id }))
+    .sort((a, b) => (b.paymentDate || '').localeCompare(a.paymentDate || ''));
+  const amendments = Object.entries(node.amendments || {})
+    .map(([id, item]) => ({ ...item, id }))
+    .sort((a, b) => b.amendmentNumber - a.amendmentNumber);
+  const auditLogs = Object.entries(node.auditLogs || {})
+    .map(([id, item]) => ({ ...item, id }))
+    .sort((a, b) => String(b.timestamp || '').localeCompare(String(a.timestamp || '')));
+  return {
+    contract,
+    installments,
+    signatures,
+    payments,
+    amendments,
+    auditLogs,
+  };
+}
+
+async function fetchFirestoreDetailFallback(
+  contractId: string
+): Promise<ContractDetailBundle | null> {
+  const contractSnap = await getDoc(doc(db, 'contracts', contractId));
+  if (!contractSnap.exists()) return null;
+  const contract: LoanContract = {
+    id: contractSnap.id,
+    ...(contractSnap.data() as Omit<LoanContract, 'id'>),
+  };
+
+  const [instSnap, sigSnap, paySnap, amendSnap, auditSnap] = await Promise.all([
+    getDocs(
+      query(
+        collection(db, 'contracts', contractId, 'installments'),
+        orderBy('installmentNumber', 'asc'),
+        limit(360)
+      )
+    ),
+    getDocs(query(collection(db, 'contracts', contractId, 'signatures'), limit(10))),
+    getDocs(query(collection(db, 'contracts', contractId, 'payments'), limit(200))),
+    getDocs(query(collection(db, 'contracts', contractId, 'amendments'), limit(50))),
+    getDocs(
+      query(
+        collection(db, 'contracts', contractId, 'auditLogs'),
+        orderBy('timestamp', 'desc'),
+        limit(100)
+      )
+    ),
+  ]);
+
+  return {
+    contract,
+    installments: instSnap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<LoanInstallment, 'id'>),
+    })),
+    signatures: sigSnap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<ContractSignature, 'id'>),
+    })),
+    payments: paySnap.docs
+      .map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<LoanPayment, 'id'>),
+      }))
+      .sort((a, b) => (b.paymentDate || '').localeCompare(a.paymentDate || '')),
+    amendments: amendSnap.docs
+      .map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<ContractAmendment, 'id'>),
+      }))
+      .sort((a, b) => b.amendmentNumber - a.amendmentNumber),
+    auditLogs: auditSnap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<AuditLogEntry, 'id'>),
+    })),
+  };
+}
+
 export async function fetchContractDetailBundle(
   contractId: string
 ): Promise<ContractDetailBundle | null> {
-  const basePath = `contracts/${contractId}`;
+  if (rtdb) {
+    try {
+      const cSnap = await rtdbGet(ref(rtdb, `สัญญา/${contractId}`));
+      if (cSnap.exists()) {
+        return normalizeRtdbBundle(contractId, cSnap.val());
+      }
+      const uid = auth.currentUser?.uid;
+      if (uid) {
+        const dSnap = await rtdbGet(ref(rtdb, `แบบร่าง/${uid}/${contractId}`));
+        if (dSnap.exists()) {
+          return normalizeRtdbBundle(contractId, dSnap.val());
+        }
+      }
+    } catch (error) {
+      console.warn('RTDB contract bundle read warning:', error);
+    }
+  }
+
   try {
-    const contractSnap = await getDoc(doc(db, 'contracts', contractId));
-    if (!contractSnap.exists()) return null;
-    const contract: LoanContract = {
-      id: contractSnap.id,
-      ...(contractSnap.data() as Omit<LoanContract, 'id'>),
-    };
-
-    const [instSnap, sigSnap, paySnap, amendSnap, auditSnap] = await Promise.all([
-      getDocs(
-        query(
-          collection(db, 'contracts', contractId, 'installments'),
-          orderBy('installmentNumber', 'asc'),
-          limit(360)
-        )
-      ),
-      getDocs(query(collection(db, 'contracts', contractId, 'signatures'), limit(10))),
-      getDocs(query(collection(db, 'contracts', contractId, 'payments'), limit(200))),
-      getDocs(query(collection(db, 'contracts', contractId, 'amendments'), limit(50))),
-      getDocs(
-        query(
-          collection(db, 'contracts', contractId, 'auditLogs'),
-          orderBy('timestamp', 'desc'),
-          limit(100)
-        )
-      ),
-    ]);
-
-    return {
-      contract,
-      installments: instSnap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<LoanInstallment, 'id'>),
-      })),
-      signatures: sigSnap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<ContractSignature, 'id'>),
-      })),
-      payments: paySnap.docs
-        .map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<LoanPayment, 'id'>),
-        }))
-        .sort((a, b) => (b.paymentDate || '').localeCompare(a.paymentDate || '')),
-      amendments: amendSnap.docs
-        .map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<ContractAmendment, 'id'>),
-        }))
-        .sort((a, b) => b.amendmentNumber - a.amendmentNumber),
-      auditLogs: auditSnap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<AuditLogEntry, 'id'>),
-      })),
-    };
+    return await fetchFirestoreDetailFallback(contractId);
   } catch (error) {
-    handleFirestoreError(error, OperationType.GET, basePath);
+    if (rtdb) return null;
+    handleFirestoreError(error, OperationType.GET, `contracts/${contractId}`);
   }
 }
 
@@ -416,129 +1067,74 @@ export function subscribeContractDetailBundle(
   onUpdate: (bundle: ContractDetailBundle | null) => void,
   onError?: (err: unknown) => void
 ): () => void {
-  const basePath = `contracts/${contractId}`;
-  let contract: LoanContract | null = null;
-  let contractLoaded = false;
-  let installments: LoanInstallment[] = [];
-  let signatures: ContractSignature[] = [];
-  let payments: LoanPayment[] = [];
-  let amendments: ContractAmendment[] = [];
-  let auditLogs: AuditLogEntry[] = [];
+  if (!rtdb) {
+    onUpdate(null);
+    return () => {};
+  }
+
+  const uid = auth.currentUser?.uid;
+  let contractBundle: ContractDetailBundle | null = null;
+  let draftBundle: ContractDetailBundle | null = null;
+  let contractChecked = false;
+  let draftChecked = !uid;
 
   const emit = () => {
-    if (!contractLoaded) return;
-    if (!contract) {
-      onUpdate(null);
+    if (contractBundle) {
+      onUpdate(contractBundle);
       return;
     }
-    onUpdate({
-      contract,
-      installments,
-      signatures,
-      payments,
-      amendments,
-      auditLogs,
-    });
+    if (draftBundle) {
+      onUpdate(draftBundle);
+      return;
+    }
+    if (contractChecked && draftChecked) {
+      void fetchFirestoreDetailFallback(contractId)
+        .then((fsBundle) => onUpdate(fsBundle))
+        .catch(() => onUpdate(null));
+    }
   };
 
-  const handleErr = (error: unknown) => {
-    if (onError) onError(error);
-    else handleFirestoreError(error, OperationType.GET, basePath);
-  };
-
-  const unsubContract = onSnapshot(
-    doc(db, 'contracts', contractId),
+  const unsubContract = onValue(
+    ref(rtdb, `สัญญา/${contractId}`),
     (snap) => {
-      contractLoaded = true;
-      contract = snap.exists()
-        ? { id: snap.id, ...(snap.data() as Omit<LoanContract, 'id'>) }
-        : null;
+      contractChecked = true;
+      contractBundle = snap.exists() ? normalizeRtdbBundle(contractId, snap.val()) : null;
       emit();
     },
-    handleErr
+    (error) => {
+      contractChecked = true;
+      if (!draftBundle) {
+        if (onError) onError(error);
+        else handleFirestoreError(error, OperationType.GET, `สัญญา/${contractId}`);
+      }
+    }
   );
 
-  const unsubInst = onSnapshot(
-    query(
-      collection(db, 'contracts', contractId, 'installments'),
-      orderBy('installmentNumber', 'asc'),
-      limit(360)
-    ),
-    (snap) => {
-      installments = snap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<LoanInstallment, 'id'>),
-      }));
-      emit();
-    },
-    handleErr
-  );
-
-  const unsubSig = onSnapshot(
-    query(collection(db, 'contracts', contractId, 'signatures'), limit(10)),
-    (snap) => {
-      signatures = snap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<ContractSignature, 'id'>),
-      }));
-      emit();
-    },
-    handleErr
-  );
-
-  const unsubPay = onSnapshot(
-    query(collection(db, 'contracts', contractId, 'payments'), limit(200)),
-    (snap) => {
-      payments = snap.docs
-        .map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<LoanPayment, 'id'>),
-        }))
-        .sort((a, b) => (b.paymentDate || '').localeCompare(a.paymentDate || ''));
-      emit();
-    },
-    handleErr
-  );
-
-  const unsubAmend = onSnapshot(
-    query(collection(db, 'contracts', contractId, 'amendments'), limit(50)),
-    (snap) => {
-      amendments = snap.docs
-        .map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<ContractAmendment, 'id'>),
-        }))
-        .sort((a, b) => b.amendmentNumber - a.amendmentNumber);
-      emit();
-    },
-    handleErr
-  );
-
-  const unsubAudit = onSnapshot(
-    query(
-      collection(db, 'contracts', contractId, 'auditLogs'),
-      orderBy('timestamp', 'desc'),
-      limit(100)
-    ),
-    (snap) => {
-      auditLogs = snap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<AuditLogEntry, 'id'>),
-      }));
-      emit();
-    },
-    handleErr
-  );
+  let unsubDraft = () => {};
+  if (uid) {
+    unsubDraft = onValue(
+      ref(rtdb, `แบบร่าง/${uid}/${contractId}`),
+      (snap) => {
+        draftChecked = true;
+        draftBundle = snap.exists() ? normalizeRtdbBundle(contractId, snap.val()) : null;
+        emit();
+      },
+      () => {
+        draftChecked = true;
+        emit();
+      }
+    );
+  }
 
   return () => {
     unsubContract();
-    unsubInst();
-    unsubSig();
-    unsubPay();
-    unsubAmend();
-    unsubAudit();
+    unsubDraft();
   };
 }
+
+// ---------------------------------------------------------------------------
+// Draft & Contract Creation / Promotion
+// ---------------------------------------------------------------------------
 
 export interface CreateContractParams {
   draftContractId?: string;
@@ -566,6 +1162,7 @@ export interface CreateContractParams {
   witnessName: string;
   witnessRelation: string;
   contractDate: string;
+  contractTime?: string;
   contractLocation: string;
   disbursementDate: string;
   disbursementMethod: LoanContract['disbursementMethod'];
@@ -578,61 +1175,45 @@ export interface CreateContractParams {
   inviteExpiresInDays: number;
 }
 
-async function replaceContractInstallments(
+async function replaceContractInstallmentsFirestore(
   contractId: string,
   lenderUid: string,
   schedule: LoanCalculationResult['schedule'],
   isUpdate: boolean
 ): Promise<void> {
-  const instCollectionPath = `contracts/${contractId}/installments`;
   if (isUpdate) {
-    let existingSnap;
-    try {
-      existingSnap = await getDocs(
-        query(collection(db, 'contracts', contractId, 'installments'), limit(360))
-      );
-    } catch (error) {
-      handleFirestoreError(error, OperationType.LIST, instCollectionPath);
-    }
-
+    const existingSnap = await getDocs(
+      query(collection(db, 'contracts', contractId, 'installments'), limit(360))
+    );
     if (!existingSnap.empty) {
-      try {
-        for (let i = 0; i < existingSnap.docs.length; i += 400) {
-          const delBatch = writeBatch(db);
-          existingSnap.docs.slice(i, i + 400).forEach((d) => delBatch.delete(d.ref));
-          await delBatch.commit();
-        }
-      } catch (error) {
-        handleFirestoreError(error, OperationType.DELETE, instCollectionPath);
+      for (let i = 0; i < existingSnap.docs.length; i += 400) {
+        const delBatch = writeBatch(db);
+        existingSnap.docs.slice(i, i + 400).forEach((d) => delBatch.delete(d.ref));
+        await delBatch.commit();
       }
     }
   }
-
   if (schedule.length > 0) {
-    try {
-      for (let i = 0; i < schedule.length; i += 400) {
-        const instBatch = writeBatch(db);
-        const chunk = schedule.slice(i, i + 400);
-        for (const item of chunk) {
-          const instId = `inst_${String(item.installmentNumber).padStart(3, '0')}`;
-          instBatch.set(doc(db, 'contracts', contractId, 'installments', instId), {
-            contractId,
-            lenderId: lenderUid,
-            borrowerId: '',
-            installmentNumber: item.installmentNumber,
-            dueDate: item.dueDate,
-            principalDue: item.principalDue,
-            interestDue: item.interestDue,
-            totalDue: item.totalDue,
-            paidAmount: 0,
-            status: 'unpaid',
-            updatedAt: serverTimestamp(),
-          });
-        }
-        await instBatch.commit();
+    for (let i = 0; i < schedule.length; i += 400) {
+      const instBatch = writeBatch(db);
+      const chunk = schedule.slice(i, i + 400);
+      for (const item of chunk) {
+        const instId = `inst_${String(item.installmentNumber).padStart(3, '0')}`;
+        instBatch.set(doc(db, 'contracts', contractId, 'installments', instId), {
+          contractId,
+          lenderId: lenderUid,
+          borrowerId: '',
+          installmentNumber: item.installmentNumber,
+          dueDate: item.dueDate,
+          principalDue: item.principalDue,
+          interestDue: item.interestDue,
+          totalDue: item.totalDue,
+          paidAmount: 0,
+          status: 'unpaid',
+          updatedAt: serverTimestamp(),
+        });
       }
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, instCollectionPath);
+      await instBatch.commit();
     }
   }
 }
@@ -643,7 +1224,6 @@ export async function saveOrUpdateContractDraft(
   const isUpdate = Boolean(params.draftContractId);
   const contractId = params.draftContractId || generateRandomToken(20);
   const contractNumber = params.existingContractNumber || generateContractNumber();
-  const contractPath = `contracts/${contractId}`;
 
   const lenderIdClean = normalizeThaiIdInput(params.lenderInfo.rawNationalId);
   const borrowerIdClean = normalizeThaiIdInput(params.borrowerInfo.rawNationalId);
@@ -657,12 +1237,19 @@ export async function saveOrUpdateContractDraft(
       ? await sha256Hex(borrowerIdClean)
       : params.borrowerInfo.existingNationalIdHash || '';
 
+  const lenderDisplayId =
+    lenderIdClean.length === 13
+      ? formatThaiNationalId(lenderIdClean)
+      : params.lenderInfo.existingNationalIdMasked || '';
+  const borrowerDisplayId =
+    borrowerIdClean.length === 13
+      ? formatThaiNationalId(borrowerIdClean)
+      : params.borrowerInfo.existingNationalIdMasked || '';
+
   const lenderSnapshot = {
     fullName: params.lenderInfo.fullName.trim().slice(0, 150),
-    nationalIdMasked:
-      lenderIdClean.length === 13
-        ? maskThaiNationalId(lenderIdClean)
-        : params.lenderInfo.existingNationalIdMasked || '',
+    nationalId: lenderDisplayId,
+    nationalIdMasked: lenderDisplayId,
     nationalIdHash: lenderHash,
     registeredAddress: params.lenderInfo.registeredAddress.trim().slice(0, 500),
     phone: params.lenderInfo.phone.trim().slice(0, 20),
@@ -671,10 +1258,8 @@ export async function saveOrUpdateContractDraft(
 
   const borrowerSnapshot = {
     fullName: params.borrowerInfo.fullName.trim().slice(0, 150),
-    nationalIdMasked:
-      borrowerIdClean.length === 13
-        ? maskThaiNationalId(borrowerIdClean)
-        : params.borrowerInfo.existingNationalIdMasked || '',
+    nationalId: borrowerDisplayId,
+    nationalIdMasked: borrowerDisplayId,
     nationalIdHash: borrowerHash,
     registeredAddress: params.borrowerInfo.registeredAddress.trim().slice(0, 500),
     currentAddress: (params.borrowerInfo.currentAddress || params.borrowerInfo.registeredAddress)
@@ -697,17 +1282,24 @@ export async function saveOrUpdateContractDraft(
   ).slice(0, 300);
 
   const safeContractDate = parseDateParts(params.contractDate).contractDate;
+  const safeContractTime = normalizeTimeHHMM(params.contractTime);
   const safeDisbursementDate = parseDateParts(params.disbursementDate).contractDate;
   const safeRepaymentStartDate = parseDateParts(params.repaymentStartDate).contractDate;
   const safeMaturityDate = parseDateParts(params.maturityDate).contractDate;
+  const nowIso = new Date().toISOString();
 
-  const editableFields = {
+  const fullDraftContract: LoanContract = stripUndefined({
+    id: contractId,
+    contractNumber,
+    lenderId: params.lenderUid,
+    borrowerId: '',
     activeInviteId: '',
     lenderSnapshot,
     borrowerSnapshot,
     witnessName: params.witnessName.trim().slice(0, 150),
     witnessRelation: params.witnessRelation.trim().slice(0, 100),
     contractDate: safeContractDate,
+    contractTime: safeContractTime,
     contractLocation: params.contractLocation.trim().slice(0, 200),
     disbursementDate: safeDisbursementDate,
     disbursementMethod: params.disbursementMethod,
@@ -721,13 +1313,158 @@ export async function saveOrUpdateContractDraft(
     totalInterest: safeTotalInterest,
     totalRepayable: safeTotalRepayable,
     stampDutyAmount: Math.max(0, round2(params.calculation.stampDutyAmount || 0)),
+    verifiedPaidPrincipal: 0,
+    verifiedPaidInterest: 0,
+    verifiedPaidTotal: 0,
     additionalTerms: params.additionalTerms.trim().slice(0, 3000),
-    status: 'draft' as const,
+    status: 'draft',
+    version: 1,
+    isLocked: false,
     documentHash: '',
-    updatedAt: serverTimestamp(),
+    borrowerAcceptedTerms: false,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  });
+
+  const installmentsMap: Record<string, LoanInstallment> = {};
+  for (const item of params.calculation.schedule) {
+    const instId = `inst_${String(item.installmentNumber).padStart(3, '0')}`;
+    installmentsMap[instId] = {
+      id: instId,
+      contractId,
+      lenderId: params.lenderUid,
+      borrowerId: '',
+      installmentNumber: item.installmentNumber,
+      dueDate: item.dueDate,
+      principalDue: item.principalDue,
+      interestDue: item.interestDue,
+      totalDue: item.totalDue,
+      paidAmount: 0,
+      status: 'unpaid',
+      updatedAt: nowIso,
+    };
+  }
+
+  const logId = generateRandomToken(16);
+  const auditEntry: AuditLogEntry = {
+    id: logId,
+    contractId,
+    actorUid: params.lenderUid,
+    actorRole: 'lender',
+    actorName: (lenderSnapshot.fullName || 'ผู้ให้กู้').slice(0, 120),
+    action: isUpdate ? 'UPDATE_DRAFT' : 'SAVE_DRAFT',
+    details: `บันทึกแบบร่างสัญญาเลขที่ ${contractNumber} (เงินต้น ${safePrincipal.toLocaleString('th-TH')} บาท)`.slice(0, 500),
+    timestamp: nowIso,
   };
 
-  try {
+  if (rtdb) {
+    const draftPath = `แบบร่าง/${params.lenderUid}/${contractId}`;
+    try {
+      const existingSnap = isUpdate ? await rtdbGet(ref(rtdb, draftPath)) : null;
+      const existingData = existingSnap?.exists() ? existingSnap.val() : null;
+      const createdAt = existingData?.info?.createdAt || nowIso;
+
+      const dateRecord = buildDateEntry({
+        contractId,
+        contractNumber,
+        contractDate: safeContractDate,
+        contractTime: safeContractTime,
+        role: 'lender',
+        status: 'draft',
+        lenderName: lenderSnapshot.fullName || 'ผู้ให้กู้',
+        borrowerName: borrowerSnapshot.fullName || 'ยังไม่ระบุชื่อผู้กู้',
+        principalAmount: safePrincipal,
+        annualInterestRate: safeRate,
+        totalInterest: safeTotalInterest,
+        totalRepayable: safeTotalRepayable,
+      });
+
+      const updates: Record<string, unknown> = {
+        [draftPath]: {
+          info: { ...fullDraftContract, createdAt },
+          installments: installmentsMap,
+          auditLogs: {
+            ...(existingData?.auditLogs || {}),
+            [logId]: auditEntry,
+          },
+          savedAt: nowIso,
+        },
+        [`วันเดือนปี/${params.lenderUid}/${dateRecord.pathSuffix}`]: dateRecord.entry,
+      };
+
+      // Clean old date path if user changed contractDate on draft update
+      if (existingData?.info?.contractDate && existingData.info.contractDate !== safeContractDate) {
+        const oldDate = parseDateParts(existingData.info.contractDate);
+        updates[
+          `วันเดือนปี/${params.lenderUid}/${oldDate.yearStr}/${oldDate.monthStr}/${oldDate.dayStr}/${contractId}`
+        ] = null;
+      }
+
+      const lenderPerson = buildPersonDirectoryPayload({
+        uid: params.lenderUid,
+        roleTag: 'lender',
+        snapshot: lenderSnapshot,
+        contractId,
+        contractNumber,
+        contractDate: safeContractDate,
+        contractTime: safeContractTime,
+      });
+      if (lenderPerson) {
+        updates[`ข้อมูลบุคคล/${params.lenderUid}/directory/${lenderPerson.key}`] =
+          lenderPerson.entry;
+      }
+      const borrowerPerson = buildPersonDirectoryPayload({
+        uid: params.lenderUid,
+        roleTag: 'borrower',
+        snapshot: borrowerSnapshot,
+        contractId,
+        contractNumber,
+        contractDate: safeContractDate,
+        contractTime: safeContractTime,
+      });
+      if (borrowerPerson) {
+        updates[`ข้อมูลบุคคล/${params.lenderUid}/directory/${borrowerPerson.key}`] =
+          borrowerPerson.entry;
+      }
+
+      await rtdbUpdate(ref(rtdb), updates);
+    } catch (error) {
+      handleFirestoreError(
+        error,
+        isUpdate ? OperationType.UPDATE : OperationType.CREATE,
+        draftPath
+      );
+    }
+  }
+
+  // Non-blocking Firestore mirror
+  await runFirestoreMirror(async () => {
+    const editableFields = {
+      activeInviteId: '',
+      lenderSnapshot,
+      borrowerSnapshot,
+      witnessName: params.witnessName.trim().slice(0, 150),
+      witnessRelation: params.witnessRelation.trim().slice(0, 100),
+      contractDate: safeContractDate,
+      contractTime: safeContractTime,
+      contractLocation: params.contractLocation.trim().slice(0, 200),
+      disbursementDate: safeDisbursementDate,
+      disbursementMethod: params.disbursementMethod,
+      repaymentStartDate: safeRepaymentStartDate,
+      maturityDate: safeMaturityDate,
+      repaymentType: params.repaymentType,
+      principalAmount: safePrincipal,
+      principalThaiText: safeThaiText,
+      annualInterestRate: safeRate,
+      durationDays: safeDuration,
+      totalInterest: safeTotalInterest,
+      totalRepayable: safeTotalRepayable,
+      stampDutyAmount: Math.max(0, round2(params.calculation.stampDutyAmount || 0)),
+      additionalTerms: params.additionalTerms.trim().slice(0, 3000),
+      status: 'draft' as const,
+      documentHash: '',
+      updatedAt: serverTimestamp(),
+    };
     const contractRef = doc(db, 'contracts', contractId);
     if (isUpdate) {
       await updateDoc(contractRef, editableFields);
@@ -746,53 +1483,53 @@ export async function saveOrUpdateContractDraft(
         createdAt: serverTimestamp(),
       });
     }
-  } catch (error) {
-    handleFirestoreError(
-      error,
-      isUpdate ? OperationType.UPDATE : OperationType.CREATE,
-      contractPath
-    );
-  }
-
-  await replaceContractInstallments(
-    contractId,
-    params.lenderUid,
-    params.calculation.schedule,
-    isUpdate
-  );
-
-  const logId = generateRandomToken(16);
-  const logPath = `contracts/${contractId}/auditLogs/${logId}`;
-  try {
-    await setDoc(doc(db, 'contracts', contractId, 'auditLogs', logId), {
+    await replaceContractInstallmentsFirestore(
       contractId,
-      actorUid: params.lenderUid,
-      actorRole: 'lender',
-      actorName: (lenderSnapshot.fullName || 'ผู้ให้กู้').slice(0, 120),
-      action: isUpdate ? 'UPDATE_DRAFT' : 'SAVE_DRAFT',
-      details: `บันทึกแบบร่างสัญญาเลขที่ ${contractNumber} (เงินต้น ${safePrincipal.toLocaleString('th-TH')} บาท)`.slice(0, 500),
+      params.lenderUid,
+      params.calculation.schedule,
+      isUpdate
+    );
+    await setDoc(doc(db, 'contracts', contractId, 'auditLogs', logId), {
+      ...auditEntry,
       timestamp: serverTimestamp(),
     });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, logPath);
-  }
-
-  await syncUserContractRecordSafe(params.lenderUid, {
-    contractId,
-    contractNumber,
-    role: 'lender',
-    counterpartyName: borrowerSnapshot.fullName || 'ยังไม่ระบุชื่อผู้กู้',
-    contractDate: safeContractDate,
-    principalAmount: safePrincipal,
-    status: 'draft',
+    await syncUserContractRecord(params.lenderUid, {
+      contractId,
+      contractNumber,
+      role: 'lender',
+      counterpartyName: borrowerSnapshot.fullName || 'ยังไม่ระบุชื่อผู้กู้',
+      contractDate: safeContractDate,
+      contractTime: safeContractTime,
+      principalAmount: safePrincipal,
+      status: 'draft',
+    });
   });
 
   return { contractId, contractNumber };
 }
 
 export async function deleteDraftContract(contractId: string, lenderUid: string): Promise<void> {
-  const instCollectionPath = `contracts/${contractId}/installments`;
-  try {
+  if (rtdb) {
+    const draftPath = `แบบร่าง/${lenderUid}/${contractId}`;
+    try {
+      const snap = await rtdbGet(ref(rtdb, draftPath));
+      const contractDate = snap.exists() ? snap.val()?.info?.contractDate : '';
+      const updates: Record<string, null> = {
+        [draftPath]: null,
+      };
+      if (contractDate) {
+        const d = parseDateParts(contractDate);
+        updates[
+          `วันเดือนปี/${lenderUid}/${d.yearStr}/${d.monthStr}/${d.dayStr}/${contractId}`
+        ] = null;
+      }
+      await rtdbUpdate(ref(rtdb), updates);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, draftPath);
+    }
+  }
+
+  await runFirestoreMirror(async () => {
     const instSnap = await getDocs(
       query(collection(db, 'contracts', contractId, 'installments'), limit(360))
     );
@@ -801,33 +1538,22 @@ export async function deleteDraftContract(contractId: string, lenderUid: string)
       instSnap.docs.forEach((d) => batch.delete(d.ref));
       await batch.commit();
     }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, instCollectionPath);
-  }
-
-  try {
     await deleteDoc(doc(db, 'contracts', contractId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, `contracts/${contractId}`);
-  }
-
-  try {
     await deleteDoc(doc(db, 'users', lenderUid, 'contractRecords', contractId));
-  } catch (err) {
-    console.warn('Non-blocking contractRecords delete skipped:', err);
-  }
+  });
 }
 
 export async function createContractWithSchedule(params: CreateContractParams): Promise<{
   contractId: string;
   contractNumber: string;
+  contract: LoanContract;
+  installments: LoanInstallment[];
   inviteToken?: string;
   verificationPin?: string;
 }> {
   const isPromotingDraft = Boolean(params.draftContractId);
   const contractId = params.draftContractId || generateRandomToken(20);
   const contractNumber = params.existingContractNumber || generateContractNumber();
-  const contractPath = `contracts/${contractId}`;
 
   const lenderIdClean = normalizeThaiIdInput(params.lenderInfo.rawNationalId);
   const borrowerIdClean = normalizeThaiIdInput(params.borrowerInfo.rawNationalId);
@@ -841,12 +1567,19 @@ export async function createContractWithSchedule(params: CreateContractParams): 
       ? await sha256Hex(borrowerIdClean)
       : params.borrowerInfo.existingNationalIdHash || '';
 
+  const lenderDisplayId =
+    lenderIdClean.length === 13
+      ? formatThaiNationalId(lenderIdClean)
+      : params.lenderInfo.existingNationalIdMasked || '';
+  const borrowerDisplayId =
+    borrowerIdClean.length === 13
+      ? formatThaiNationalId(borrowerIdClean)
+      : params.borrowerInfo.existingNationalIdMasked || '';
+
   const lenderSnapshot = {
     fullName: params.lenderInfo.fullName.trim().slice(0, 150),
-    nationalIdMasked:
-      lenderIdClean.length === 13
-        ? maskThaiNationalId(lenderIdClean)
-        : params.lenderInfo.existingNationalIdMasked || '',
+    nationalId: lenderDisplayId,
+    nationalIdMasked: lenderDisplayId,
     nationalIdHash: lenderHash,
     registeredAddress: params.lenderInfo.registeredAddress.trim().slice(0, 500),
     phone: params.lenderInfo.phone.trim().slice(0, 20),
@@ -855,10 +1588,8 @@ export async function createContractWithSchedule(params: CreateContractParams): 
 
   const borrowerSnapshot = {
     fullName: params.borrowerInfo.fullName.trim().slice(0, 150),
-    nationalIdMasked:
-      borrowerIdClean.length === 13
-        ? maskThaiNationalId(borrowerIdClean)
-        : params.borrowerInfo.existingNationalIdMasked || '',
+    nationalId: borrowerDisplayId,
+    nationalIdMasked: borrowerDisplayId,
     nationalIdHash: borrowerHash,
     registeredAddress: params.borrowerInfo.registeredAddress.trim().slice(0, 500),
     currentAddress: (params.borrowerInfo.currentAddress || params.borrowerInfo.registeredAddress)
@@ -868,18 +1599,25 @@ export async function createContractWithSchedule(params: CreateContractParams): 
     email: params.borrowerInfo.email.trim().slice(0, 150),
   };
 
+  const safeContractDate = parseDateParts(params.contractDate).contractDate;
+  const safeContractTime = normalizeTimeHHMM(params.contractTime);
+  const safeDisbursementDate = parseDateParts(params.disbursementDate).contractDate;
+  const safeRepaymentStartDate = parseDateParts(params.repaymentStartDate).contractDate;
+  const safeMaturityDate = parseDateParts(params.maturityDate).contractDate;
+
   const docHash = await computeCanonicalDocumentHash({
     contractNumber,
     lenderId: params.lenderUid,
     borrowerId: '',
     lenderSnapshot,
     borrowerSnapshot,
-    contractDate: params.contractDate,
+    contractDate: safeContractDate,
+    contractTime: safeContractTime,
     contractLocation: params.contractLocation.trim().slice(0, 200),
-    disbursementDate: params.disbursementDate,
+    disbursementDate: safeDisbursementDate,
     disbursementMethod: params.disbursementMethod,
-    repaymentStartDate: params.repaymentStartDate,
-    maturityDate: params.maturityDate,
+    repaymentStartDate: safeRepaymentStartDate,
+    maturityDate: safeMaturityDate,
     repaymentType: params.repaymentType,
     principalAmount: params.calculation.principalAmount,
     annualInterestRate: params.calculation.annualInterestRate,
@@ -890,20 +1628,69 @@ export async function createContractWithSchedule(params: CreateContractParams): 
     version: 1,
   });
 
-  // Step 1: Commit parent contract document first so subcollections always see an existing parent
-  const contractRef = doc(db, 'contracts', contractId);
-  const editableContractFields = {
-    activeInviteId: '',
+  const nowIso = new Date().toISOString();
+  let inviteToken: string | undefined;
+  let verificationPin: string | undefined;
+  let inviteRecord: Record<string, unknown> | undefined;
+  let inviteAuditEntry: AuditLogEntry | undefined;
+
+  if (params.createInviteImmediately) {
+    if (!/^[a-f0-9]{64}$/.test(borrowerHash)) {
+      throw new Error('ข้อมูลเลขประจำตัวประชาชนของผู้กู้ยังไม่สมบูรณ์ กรุณาระบุเลขบัตร 13 หลักของผู้กู้ก่อนสร้างลิงก์เชิญ');
+    }
+    inviteToken = generateRandomToken(28);
+    verificationPin = generateSixDigitPin();
+    const verificationCodeHash = await sha256Hex(`${verificationPin}:${inviteToken}`);
+    const expDate = new Date(Date.now() + Math.max(1, params.inviteExpiresInDays) * 86400000);
+    const expiresAt = expDate.toISOString();
+    inviteRecord = {
+      id: inviteToken,
+      contractId,
+      lenderId: params.lenderUid,
+      contractNumber,
+      lenderDisplayName: lenderSnapshot.fullName.slice(0, 150),
+      borrowerDisplayName: borrowerSnapshot.fullName.slice(0, 150),
+      principalAmount: params.calculation.principalAmount,
+      annualInterestRate: params.calculation.annualInterestRate,
+      borrowerNationalIdHash: borrowerHash,
+      verificationCodeHash,
+      claimedByUid: '',
+      expiresAt,
+      status: 'active',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    const invLogId = generateRandomToken(16);
+    inviteAuditEntry = {
+      id: invLogId,
+      contractId,
+      actorUid: params.lenderUid,
+      actorRole: 'lender',
+      actorName: lenderSnapshot.fullName,
+      action: 'CREATE_INVITE',
+      details: `สร้างลิงก์เชิญเฉพาะสำหรับผู้กู้ (หมดอายุ ${expiresAt.slice(0, 10)})`,
+      timestamp: nowIso,
+    };
+  }
+
+  const finalStatus: ContractStatus = inviteToken ? 'pending_borrower' : 'draft';
+  const contractObj: LoanContract = stripUndefined({
+    id: contractId,
+    contractNumber,
+    lenderId: params.lenderUid,
+    borrowerId: '',
+    activeInviteId: inviteToken || '',
     lenderSnapshot,
     borrowerSnapshot,
     witnessName: params.witnessName.trim().slice(0, 150),
     witnessRelation: params.witnessRelation.trim().slice(0, 100),
-    contractDate: params.contractDate,
+    contractDate: safeContractDate,
+    contractTime: safeContractTime,
     contractLocation: params.contractLocation.trim().slice(0, 200),
-    disbursementDate: params.disbursementDate,
+    disbursementDate: safeDisbursementDate,
     disbursementMethod: params.disbursementMethod,
-    repaymentStartDate: params.repaymentStartDate,
-    maturityDate: params.maturityDate,
+    repaymentStartDate: safeRepaymentStartDate,
+    maturityDate: safeMaturityDate,
     repaymentType: params.repaymentType,
     principalAmount: params.calculation.principalAmount,
     principalThaiText: params.calculation.principalThaiText.slice(0, 300),
@@ -912,13 +1699,187 @@ export async function createContractWithSchedule(params: CreateContractParams): 
     totalInterest: params.calculation.totalInterest,
     totalRepayable: params.calculation.totalRepayable,
     stampDutyAmount: params.calculation.stampDutyAmount,
+    verifiedPaidPrincipal: 0,
+    verifiedPaidInterest: 0,
+    verifiedPaidTotal: 0,
     additionalTerms: params.additionalTerms.trim().slice(0, 3000),
-    status: 'draft' as const,
+    status: finalStatus,
+    version: 1,
+    isLocked: false,
     documentHash: docHash,
-    updatedAt: serverTimestamp(),
+    borrowerAcceptedTerms: false,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  });
+
+  const installmentsMap: Record<string, LoanInstallment> = {};
+  const installmentsList: LoanInstallment[] = [];
+  for (const item of params.calculation.schedule) {
+    const instId = `inst_${String(item.installmentNumber).padStart(3, '0')}`;
+    const inst: LoanInstallment = {
+      id: instId,
+      contractId,
+      lenderId: params.lenderUid,
+      borrowerId: '',
+      installmentNumber: item.installmentNumber,
+      dueDate: item.dueDate,
+      principalDue: item.principalDue,
+      interestDue: item.interestDue,
+      totalDue: item.totalDue,
+      paidAmount: 0,
+      status: 'unpaid',
+      updatedAt: nowIso,
+    };
+    installmentsMap[instId] = inst;
+    installmentsList.push(inst);
+  }
+
+  const createLogId = generateRandomToken(16);
+  const createAuditEntry: AuditLogEntry = {
+    id: createLogId,
+    contractId,
+    actorUid: params.lenderUid,
+    actorRole: 'lender',
+    actorName: (lenderSnapshot.fullName || 'ผู้ให้กู้').slice(0, 120),
+    action: 'CREATE_CONTRACT',
+    details: `สร้างสัญญากู้ยืมเลขที่ ${contractNumber} เงินต้น ${params.calculation.principalAmount.toLocaleString('th-TH')} บาท ดอกเบี้ย ${params.calculation.annualInterestRate}%/ปี`,
+    documentHash: docHash,
+    timestamp: nowIso,
   };
 
-  try {
+  if (rtdb) {
+    const contractPath = `สัญญา/${contractId}`;
+    try {
+      let existingDraftAuditLogs: Record<string, AuditLogEntry> = {};
+      let oldDraftDate = '';
+      if (isPromotingDraft) {
+        const prevDraft = await rtdbGet(ref(rtdb, `แบบร่าง/${params.lenderUid}/${contractId}`));
+        if (prevDraft.exists()) {
+          existingDraftAuditLogs = prevDraft.val()?.auditLogs || {};
+          oldDraftDate = prevDraft.val()?.info?.contractDate || '';
+        }
+      }
+
+      const auditLogs: Record<string, AuditLogEntry> = {
+        ...existingDraftAuditLogs,
+        [createLogId]: createAuditEntry,
+      };
+      if (inviteAuditEntry) {
+        auditLogs[inviteAuditEntry.id] = inviteAuditEntry;
+      }
+
+      const dateRecord = buildDateEntry({
+        contractId,
+        contractNumber,
+        contractDate: safeContractDate,
+        contractTime: safeContractTime,
+        role: 'lender',
+        status: finalStatus,
+        lenderName: lenderSnapshot.fullName,
+        borrowerName: borrowerSnapshot.fullName,
+        principalAmount: params.calculation.principalAmount,
+        annualInterestRate: params.calculation.annualInterestRate,
+        totalInterest: params.calculation.totalInterest,
+        totalRepayable: params.calculation.totalRepayable,
+      });
+
+      const updates: Record<string, unknown> = {
+        [contractPath]: {
+          info: contractObj,
+          installments: installmentsMap,
+          auditLogs,
+          ...(inviteToken && inviteRecord ? { invites: { [inviteToken]: inviteRecord } } : {}),
+        },
+        [`สัญญาตามผู้ใช้/${params.lenderUid}/${contractId}`]: {
+          contractId,
+          contractNumber,
+          role: 'lender',
+          status: finalStatus,
+          contractDate: safeContractDate,
+          contractTime: safeContractTime,
+          counterpartyName: borrowerSnapshot.fullName,
+          principalAmount: params.calculation.principalAmount,
+          updatedAt: nowIso,
+        },
+        [`วันเดือนปี/${params.lenderUid}/${dateRecord.pathSuffix}`]: dateRecord.entry,
+      };
+
+      if (isPromotingDraft) {
+        updates[`แบบร่าง/${params.lenderUid}/${contractId}`] = null;
+        if (oldDraftDate && oldDraftDate !== safeContractDate) {
+          const oldD = parseDateParts(oldDraftDate);
+          updates[
+            `วันเดือนปี/${params.lenderUid}/${oldD.yearStr}/${oldD.monthStr}/${oldD.dayStr}/${contractId}`
+          ] = null;
+        }
+      }
+
+      const lenderPerson = buildPersonDirectoryPayload({
+        uid: params.lenderUid,
+        roleTag: 'lender',
+        snapshot: lenderSnapshot,
+        contractId,
+        contractNumber,
+        contractDate: safeContractDate,
+        contractTime: safeContractTime,
+      });
+      if (lenderPerson) {
+        updates[`ข้อมูลบุคคล/${params.lenderUid}/directory/${lenderPerson.key}`] =
+          lenderPerson.entry;
+      }
+      const borrowerPerson = buildPersonDirectoryPayload({
+        uid: params.lenderUid,
+        roleTag: 'borrower',
+        snapshot: borrowerSnapshot,
+        contractId,
+        contractNumber,
+        contractDate: safeContractDate,
+        contractTime: safeContractTime,
+      });
+      if (borrowerPerson) {
+        updates[`ข้อมูลบุคคล/${params.lenderUid}/directory/${borrowerPerson.key}`] =
+          borrowerPerson.entry;
+      }
+
+      if (inviteToken && inviteRecord) {
+        updates[`invites/${inviteToken}`] = inviteRecord;
+      }
+
+      await rtdbUpdate(ref(rtdb), updates);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, contractPath);
+    }
+  }
+
+  // Non-blocking Firestore mirror
+  await runFirestoreMirror(async () => {
+    const editableContractFields = {
+      activeInviteId: inviteToken || '',
+      lenderSnapshot,
+      borrowerSnapshot,
+      witnessName: params.witnessName.trim().slice(0, 150),
+      witnessRelation: params.witnessRelation.trim().slice(0, 100),
+      contractDate: safeContractDate,
+      contractTime: safeContractTime,
+      contractLocation: params.contractLocation.trim().slice(0, 200),
+      disbursementDate: safeDisbursementDate,
+      disbursementMethod: params.disbursementMethod,
+      repaymentStartDate: safeRepaymentStartDate,
+      maturityDate: safeMaturityDate,
+      repaymentType: params.repaymentType,
+      principalAmount: params.calculation.principalAmount,
+      principalThaiText: params.calculation.principalThaiText.slice(0, 300),
+      annualInterestRate: params.calculation.annualInterestRate,
+      durationDays: params.calculation.durationDays,
+      totalInterest: params.calculation.totalInterest,
+      totalRepayable: params.calculation.totalRepayable,
+      stampDutyAmount: params.calculation.stampDutyAmount,
+      additionalTerms: params.additionalTerms.trim().slice(0, 3000),
+      status: finalStatus,
+      documentHash: docHash,
+      updatedAt: serverTimestamp(),
+    };
+    const contractRef = doc(db, 'contracts', contractId);
     if (isPromotingDraft) {
       await updateDoc(contractRef, editableContractFields);
     } else {
@@ -936,72 +1897,47 @@ export async function createContractWithSchedule(params: CreateContractParams): 
         createdAt: serverTimestamp(),
       });
     }
-  } catch (error) {
-    handleFirestoreError(
-      error,
-      isPromotingDraft ? OperationType.UPDATE : OperationType.CREATE,
-      contractPath
-    );
-  }
-
-  // Step 2: Replace/create installments & append audit log
-  await replaceContractInstallments(
-    contractId,
-    params.lenderUid,
-    params.calculation.schedule,
-    isPromotingDraft
-  );
-
-  const logId = generateRandomToken(16);
-  const logPath = `contracts/${contractId}/auditLogs/${logId}`;
-  try {
-    await setDoc(doc(db, 'contracts', contractId, 'auditLogs', logId), {
+    await replaceContractInstallmentsFirestore(
       contractId,
-      actorUid: params.lenderUid,
-      actorRole: 'lender',
-      actorName: (lenderSnapshot.fullName || 'ผู้ให้กู้').slice(0, 120),
-      action: 'CREATE_CONTRACT',
-      details: `สร้างสัญญากู้ยืมเลขที่ ${contractNumber} เงินต้น ${params.calculation.principalAmount.toLocaleString('th-TH')} บาท ดอกเบี้ย ${params.calculation.annualInterestRate}%/ปี`.slice(0, 500),
-      documentHash: docHash,
+      params.lenderUid,
+      params.calculation.schedule,
+      isPromotingDraft
+    );
+    await setDoc(doc(db, 'contracts', contractId, 'auditLogs', createLogId), {
+      ...createAuditEntry,
       timestamp: serverTimestamp(),
     });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, logPath);
-  }
-
-  await syncUserContractRecordSafe(params.lenderUid, {
-    contractId,
-    contractNumber,
-    role: 'lender',
-    counterpartyName: borrowerSnapshot.fullName,
-    contractDate: params.contractDate,
-    principalAmount: params.calculation.principalAmount,
-    status: 'draft',
+    if (inviteToken && inviteRecord) {
+      await setDoc(doc(db, 'invites', inviteToken), {
+        ...inviteRecord,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await syncUserContractRecord(params.lenderUid, {
+      contractId,
+      contractNumber,
+      role: 'lender',
+      counterpartyName: borrowerSnapshot.fullName,
+      contractDate: safeContractDate,
+      contractTime: safeContractTime,
+      principalAmount: params.calculation.principalAmount,
+      status: finalStatus,
+    });
   });
 
-  if (params.createInviteImmediately) {
-    const invite = await createBorrowerInvite({
-      contractId,
-      contractNumber,
-      lenderUid: params.lenderUid,
-      lenderDisplayName: lenderSnapshot.fullName,
-      borrowerDisplayName: borrowerSnapshot.fullName,
-      borrowerNationalIdHash: borrowerHash,
-      principalAmount: params.calculation.principalAmount,
-      annualInterestRate: params.calculation.annualInterestRate,
-      contractDate: params.contractDate,
-      expiresInDays: params.inviteExpiresInDays,
-    });
-    return {
-      contractId,
-      contractNumber,
-      inviteToken: invite.inviteToken,
-      verificationPin: invite.verificationPin,
-    };
-  }
-
-  return { contractId, contractNumber };
+  return {
+    contractId,
+    contractNumber,
+    contract: contractObj,
+    installments: installmentsList,
+    ...(inviteToken ? { inviteToken, verificationPin } : {}),
+  };
 }
+
+// ---------------------------------------------------------------------------
+// Invites & Borrower Verification
+// ---------------------------------------------------------------------------
 
 export async function createBorrowerInvite(params: {
   contractId: string;
@@ -1013,45 +1949,87 @@ export async function createBorrowerInvite(params: {
   principalAmount: number;
   annualInterestRate: number;
   contractDate?: string;
+  contractTime?: string;
   expiresInDays: number;
 }): Promise<{ inviteToken: string; verificationPin: string }> {
   if (!/^[a-f0-9]{64}$/.test(params.borrowerNationalIdHash || '')) {
-    throw new Error('ข้อมูลเลขประจำตัวประชาชนของผู้กู้ยังไม่สมบูรณ์ กรุณาระบุเลขบัตร 13 หลักของผู้กู้ก่อนสร้างลิงก์เชิญ');
+    throw new Error(
+      'ข้อมูลเลขประจำตัวประชาชนของผู้กู้ยังไม่สมบูรณ์ กรุณาระบุเลขบัตร 13 หลักของผู้กู้ก่อนสร้างลิงก์เชิญ'
+    );
   }
   const inviteToken = generateRandomToken(28);
   const verificationPin = generateSixDigitPin();
-  const path = `invites/${inviteToken}`;
+  const verificationCodeHash = await sha256Hex(`${verificationPin}:${inviteToken}`);
+  const expDate = new Date(Date.now() + Math.max(1, params.expiresInDays) * 86400000);
+  const expiresAt = expDate.toISOString();
+  const nowIso = new Date().toISOString();
+  const logId = generateRandomToken(16);
 
-  try {
-    const verificationCodeHash = await sha256Hex(`${verificationPin}:${inviteToken}`);
-    const expDate = new Date(Date.now() + Math.max(1, params.expiresInDays) * 86400000);
-    const expiresAt = expDate.toISOString();
+  const inviteRecord: LoanInvite = {
+    id: inviteToken,
+    contractId: params.contractId,
+    lenderId: params.lenderUid,
+    contractNumber: params.contractNumber,
+    lenderDisplayName: params.lenderDisplayName.slice(0, 150),
+    borrowerDisplayName: params.borrowerDisplayName.slice(0, 150),
+    principalAmount: params.principalAmount,
+    annualInterestRate: params.annualInterestRate,
+    borrowerNationalIdHash: params.borrowerNationalIdHash,
+    verificationCodeHash,
+    claimedByUid: '',
+    expiresAt,
+    status: 'active',
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
 
+  if (rtdb) {
+    const path = `invites/${inviteToken}`;
+    try {
+      const updates: Record<string, unknown> = {
+        [path]: inviteRecord,
+        [`สัญญา/${params.contractId}/invites/${inviteToken}`]: inviteRecord,
+        [`สัญญา/${params.contractId}/info/activeInviteId`]: inviteToken,
+        [`สัญญา/${params.contractId}/info/status`]: 'pending_borrower',
+        [`สัญญา/${params.contractId}/info/updatedAt`]: nowIso,
+        [`สัญญา/${params.contractId}/auditLogs/${logId}`]: {
+          id: logId,
+          contractId: params.contractId,
+          actorUid: params.lenderUid,
+          actorRole: 'lender',
+          actorName: params.lenderDisplayName,
+          action: 'CREATE_INVITE',
+          details: `สร้างลิงก์เชิญเฉพาะสำหรับผู้กู้ (หมดอายุ ${expiresAt.slice(0, 10)})`,
+          timestamp: nowIso,
+        },
+        [`สัญญาตามผู้ใช้/${params.lenderUid}/${params.contractId}/status`]: 'pending_borrower',
+        [`สัญญาตามผู้ใช้/${params.lenderUid}/${params.contractId}/updatedAt`]: nowIso,
+      };
+      if (params.contractDate) {
+        const d = parseDateParts(params.contractDate);
+        updates[`วันเดือนปี/${params.lenderUid}/${d.yearStr}/${d.monthStr}/${d.dayStr}/${params.contractId}/status`] =
+          'pending_borrower';
+        updates[`วันเดือนปี/${params.lenderUid}/${d.yearStr}/${d.monthStr}/${d.dayStr}/${params.contractId}/isDraft`] =
+          false;
+      }
+      await rtdbUpdate(ref(rtdb), updates);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
+  }
+
+  await runFirestoreMirror(async () => {
     const batch = writeBatch(db);
     batch.set(doc(db, 'invites', inviteToken), {
-      contractId: params.contractId,
-      lenderId: params.lenderUid,
-      contractNumber: params.contractNumber,
-      lenderDisplayName: params.lenderDisplayName.slice(0, 150),
-      borrowerDisplayName: params.borrowerDisplayName.slice(0, 150),
-      principalAmount: params.principalAmount,
-      annualInterestRate: params.annualInterestRate,
-      borrowerNationalIdHash: params.borrowerNationalIdHash,
-      verificationCodeHash,
-      claimedByUid: '',
-      expiresAt,
-      status: 'active',
+      ...inviteRecord,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-
     batch.update(doc(db, 'contracts', params.contractId), {
       activeInviteId: inviteToken,
       status: 'pending_borrower',
       updatedAt: serverTimestamp(),
     });
-
-    const logId = generateRandomToken(16);
     batch.set(doc(db, 'contracts', params.contractId, 'auditLogs', logId), {
       contractId: params.contractId,
       actorUid: params.lenderUid,
@@ -1061,9 +2039,7 @@ export async function createBorrowerInvite(params: {
       details: `สร้างลิงก์เชิญเฉพาะสำหรับผู้กู้ (หมดอายุ ${expiresAt.slice(0, 10)})`,
       timestamp: serverTimestamp(),
     });
-
     await batch.commit();
-
     if (params.contractDate) {
       await syncUserContractRecordSafe(params.lenderUid, {
         contractId: params.contractId,
@@ -1071,48 +2047,102 @@ export async function createBorrowerInvite(params: {
         role: 'lender',
         counterpartyName: params.borrowerDisplayName,
         contractDate: params.contractDate,
+        contractTime: params.contractTime,
         principalAmount: params.principalAmount,
         status: 'pending_borrower',
       });
     }
+  });
 
-    return { inviteToken, verificationPin };
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
-  }
+  return { inviteToken, verificationPin };
 }
 
 export async function fetchInviteByToken(inviteToken: string): Promise<LoanInvite | null> {
-  const path = `invites/${inviteToken}`;
+  if (rtdb) {
+    try {
+      const snap = await rtdbGet(ref(rtdb, `invites/${inviteToken}`));
+      if (snap.exists()) {
+        return { ...(snap.val() as LoanInvite), id: inviteToken };
+      }
+    } catch (error) {
+      console.warn('RTDB invite read warning:', error);
+    }
+  }
+
   try {
     const snap = await getDoc(doc(db, 'invites', inviteToken));
     return snap.exists() ? { id: snap.id, ...(snap.data() as Omit<LoanInvite, 'id'>) } : null;
   } catch (error) {
-    handleFirestoreError(error, OperationType.GET, path);
+    if (rtdb) return null;
+    handleFirestoreError(error, OperationType.GET, `invites/${inviteToken}`);
   }
 }
 
-export async function fetchLenderInvites(lenderUid: string): Promise<LoanInvite[]> {
-  const path = 'invites';
+export async function fetchLenderInvites(
+  lenderUid: string,
+  contractId?: string
+): Promise<LoanInvite[]> {
+  if (rtdb && contractId) {
+    try {
+      const snap = await rtdbGet(ref(rtdb, `สัญญา/${contractId}/invites`));
+      if (snap.exists()) {
+        const obj = snap.val() as Record<string, LoanInvite>;
+        return Object.entries(obj).map(([id, inv]) => ({ ...inv, id }));
+      }
+    } catch {
+      // Fallback
+    }
+  }
+
   try {
     const snap = await getDocs(
       query(collection(db, 'invites'), where('lenderId', '==', lenderUid), limit(50))
     );
     return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<LoanInvite, 'id'>) }));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, path);
+  } catch {
+    return [];
   }
 }
 
-export async function revokeInvite(inviteId: string, contractId: string, lenderUid: string, lenderName: string): Promise<void> {
-  const path = `invites/${inviteId}`;
-  try {
+export async function revokeInvite(
+  inviteId: string,
+  contractId: string,
+  lenderUid: string,
+  lenderName: string
+): Promise<void> {
+  const nowIso = new Date().toISOString();
+  const logId = generateRandomToken(16);
+
+  if (rtdb) {
+    const path = `invites/${inviteId}`;
+    try {
+      await rtdbUpdate(ref(rtdb), {
+        [`invites/${inviteId}/status`]: 'revoked',
+        [`invites/${inviteId}/updatedAt`]: nowIso,
+        [`สัญญา/${contractId}/invites/${inviteId}/status`]: 'revoked',
+        [`สัญญา/${contractId}/invites/${inviteId}/updatedAt`]: nowIso,
+        [`สัญญา/${contractId}/auditLogs/${logId}`]: {
+          id: logId,
+          contractId,
+          actorUid: lenderUid,
+          actorRole: 'lender',
+          actorName: lenderName,
+          action: 'REVOKE_INVITE',
+          details: `เพิกถอนลิงก์เชิญ ${inviteId.slice(0, 8)}...`,
+          timestamp: nowIso,
+        },
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+  }
+
+  await runFirestoreMirror(async () => {
     const batch = writeBatch(db);
     batch.update(doc(db, 'invites', inviteId), {
       status: 'revoked',
       updatedAt: serverTimestamp(),
     });
-    const logId = generateRandomToken(16);
     batch.set(doc(db, 'contracts', contractId, 'auditLogs', logId), {
       contractId,
       actorUid: lenderUid,
@@ -1123,9 +2153,7 @@ export async function revokeInvite(inviteId: string, contractId: string, lenderU
       timestamp: serverTimestamp(),
     });
     await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
+  });
 }
 
 export async function claimInviteWithVerification(params: {
@@ -1135,7 +2163,6 @@ export async function claimInviteWithVerification(params: {
   rawNationalId: string;
   verificationPin: string;
 }): Promise<void> {
-  const path = `invites/${params.invite.id}`;
   const cleanId = normalizeThaiIdInput(params.rawNationalId);
   const nationalIdHash = await sha256Hex(cleanId);
   const codeHash = await sha256Hex(`${params.verificationPin.trim()}:${params.invite.id}`);
@@ -1153,7 +2180,113 @@ export async function claimInviteWithVerification(params: {
     throw new Error('ลิงก์เชิญนี้หมดอายุแล้ว กรุณาขอให้ผู้ให้กู้สร้างลิงก์ใหม่');
   }
 
-  try {
+  const nowIso = new Date().toISOString();
+  const logId = generateRandomToken(16);
+
+  if (rtdb) {
+    const path = `invites/${params.invite.id}`;
+    try {
+      // Step 1: Claim invite and bind borrowerId atomically so subsequent protected reads are authorized
+      const claimUpdates: Record<string, unknown> = {
+        [`invites/${params.invite.id}/status`]: 'used',
+        [`invites/${params.invite.id}/claimedByUid`]: params.borrowerUid,
+        [`invites/${params.invite.id}/verifiedNationalIdHash`]: nationalIdHash,
+        [`invites/${params.invite.id}/verifiedCodeHash`]: codeHash,
+        [`invites/${params.invite.id}/updatedAt`]: nowIso,
+        [`สัญญา/${params.invite.contractId}/invites/${params.invite.id}/status`]: 'used',
+        [`สัญญา/${params.invite.contractId}/invites/${params.invite.id}/claimedByUid`]:
+          params.borrowerUid,
+        [`สัญญา/${params.invite.contractId}/info/borrowerId`]: params.borrowerUid,
+        [`สัญญา/${params.invite.contractId}/info/updatedAt`]: nowIso,
+        [`สัญญา/${params.invite.contractId}/auditLogs/${logId}`]: {
+          id: logId,
+          contractId: params.invite.contractId,
+          actorUid: params.borrowerUid,
+          actorRole: 'borrower',
+          actorName: params.borrowerDisplayName,
+          action: 'VERIFY_INVITE',
+          details: 'ผู้กู้ยืนยันตัวตนด้วยบัญชีสมาชิก เลขบัตรประชาชน และรหัสยืนยัน 6 หลักสำเร็จ',
+          timestamp: nowIso,
+        },
+        [`สัญญาตามผู้ใช้/${params.borrowerUid}/${params.invite.contractId}`]: {
+          contractId: params.invite.contractId,
+          contractNumber: params.invite.contractNumber,
+          role: 'borrower',
+          status: 'pending_borrower',
+          contractDate: nowIso.slice(0, 10),
+          contractTime: getCurrentTimeHHMM(),
+          counterpartyName: params.invite.lenderDisplayName,
+          principalAmount: params.invite.principalAmount,
+          updatedAt: nowIso,
+        },
+      };
+      await rtdbUpdate(ref(rtdb), claimUpdates);
+
+      // Step 2: Now that borrowerId == auth.uid, read full contract to sync borrower's categories & installments
+      const cSnap = await rtdbGet(ref(rtdb, `สัญญา/${params.invite.contractId}`));
+      if (cSnap.exists()) {
+        const cNode = cSnap.val() as {
+          info: LoanContract;
+          installments?: Record<string, LoanInstallment>;
+        };
+        const contract = cNode.info;
+        const postUpdates: Record<string, unknown> = {
+          [`สัญญาตามผู้ใช้/${params.borrowerUid}/${params.invite.contractId}`]: {
+            contractId: params.invite.contractId,
+            contractNumber: contract.contractNumber,
+            role: 'borrower',
+            status: contract.status,
+            contractDate: contract.contractDate,
+            contractTime: contract.contractTime || '',
+            counterpartyName: contract.lenderSnapshot.fullName,
+            principalAmount: contract.principalAmount,
+            updatedAt: nowIso,
+          },
+        };
+
+        for (const instId of Object.keys(cNode.installments || {})) {
+          postUpdates[`สัญญา/${params.invite.contractId}/installments/${instId}/borrowerId`] =
+            params.borrowerUid;
+        }
+
+        const dateRecord = buildDateEntry({
+          contractId: params.invite.contractId,
+          contractNumber: contract.contractNumber,
+          contractDate: contract.contractDate,
+          contractTime: contract.contractTime || '',
+          role: 'borrower',
+          status: contract.status,
+          lenderName: contract.lenderSnapshot.fullName,
+          borrowerName: contract.borrowerSnapshot.fullName,
+          principalAmount: contract.principalAmount,
+          annualInterestRate: contract.annualInterestRate,
+          totalInterest: contract.totalInterest,
+          totalRepayable: contract.totalRepayable,
+        });
+        postUpdates[`วันเดือนปี/${params.borrowerUid}/${dateRecord.pathSuffix}`] = dateRecord.entry;
+
+        const lenderPerson = buildPersonDirectoryPayload({
+          uid: params.borrowerUid,
+          roleTag: 'lender',
+          snapshot: contract.lenderSnapshot,
+          contractId: params.invite.contractId,
+          contractNumber: contract.contractNumber,
+          contractDate: contract.contractDate,
+          contractTime: contract.contractTime || '',
+        });
+        if (lenderPerson) {
+          postUpdates[`ข้อมูลบุคคล/${params.borrowerUid}/directory/${lenderPerson.key}`] =
+            lenderPerson.entry;
+        }
+
+        await rtdbUpdate(ref(rtdb), postUpdates);
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+  }
+
+  await runFirestoreMirror(async () => {
     const batch = writeBatch(db);
     batch.update(doc(db, 'invites', params.invite.id), {
       status: 'used',
@@ -1167,9 +2300,6 @@ export async function claimInviteWithVerification(params: {
       updatedAt: serverTimestamp(),
     });
     await batch.commit();
-
-    // Log audit after contract binding succeeds
-    const logId = generateRandomToken(16);
     await setDoc(doc(db, 'contracts', params.invite.contractId, 'auditLogs', logId), {
       contractId: params.invite.contractId,
       actorUid: params.borrowerUid,
@@ -1179,24 +2309,12 @@ export async function claimInviteWithVerification(params: {
       details: 'ผู้กู้ยืนยันตัวตนด้วยบัญชีสมาชิก เลขบัตรประชาชน และรหัสยืนยัน 6 หลักสำเร็จ',
       timestamp: serverTimestamp(),
     });
-
-    const contractSnap = await getDoc(doc(db, 'contracts', params.invite.contractId));
-    if (contractSnap.exists()) {
-      const c = contractSnap.data() as Omit<LoanContract, 'id'>;
-      await syncUserContractRecordSafe(params.borrowerUid, {
-        contractId: params.invite.contractId,
-        contractNumber: c.contractNumber,
-        role: 'borrower',
-        counterpartyName: c.lenderSnapshot.fullName,
-        contractDate: c.contractDate,
-        principalAmount: c.principalAmount,
-        status: c.status,
-      });
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
+  });
 }
+
+// ---------------------------------------------------------------------------
+// Signatures & Locking
+// ---------------------------------------------------------------------------
 
 export async function submitBorrowerSignature(params: {
   contract: LoanContract;
@@ -1206,34 +2324,86 @@ export async function submitBorrowerSignature(params: {
   readStartedAt: string;
   signatureDataUrl: string;
 }): Promise<void> {
-  const path = `contracts/${params.contract.id}/signatures/borrower`;
-  try {
-    const cleanId = normalizeThaiIdInput(params.rawNationalId);
-    const idHash = cleanId.length === 13
+  const cleanId = normalizeThaiIdInput(params.rawNationalId);
+  const idHash =
+    cleanId.length === 13
       ? await sha256Hex(cleanId)
       : params.contract.borrowerSnapshot.nationalIdHash;
 
-    const nowIso = new Date().toISOString();
-    const docHash = await computeCanonicalDocumentHash(params.contract);
+  const nowIso = new Date().toISOString();
+  const docHash = await computeCanonicalDocumentHash(params.contract);
+  const logId = generateRandomToken(16);
 
+  const signatureRecord: ContractSignature = {
+    id: 'borrower',
+    contractId: params.contract.id,
+    signerUid: params.borrowerUid,
+    signerRole: 'borrower',
+    signerName: params.borrowerName.slice(0, 150),
+    authMethod: 'Firebase Verified Account + เลขบัตรประชาชน 13 หลัก + รหัสเชิญ 6 หลัก',
+    nationalIdHash: idHash,
+    intentDeclaration:
+      'ข้าพเจ้าได้อ่าน เข้าใจรายละเอียดจำนวนเงินกู้ อัตราดอกเบี้ย ตารางผ่อนชำระ และยอมรับผูกพันตามสัญญากู้ยืมเงินฉบับนี้ด้วยเจตนาที่แท้จริง',
+    readStartedAt: params.readStartedAt,
+    readConfirmedAt: nowIso,
+    signatureDataUrl: params.signatureDataUrl,
+    documentVersion: params.contract.version,
+    documentHash: docHash,
+    signedAt: nowIso,
+  };
+
+  if (rtdb) {
+    const path = `สัญญา/${params.contract.id}/signatures/borrower`;
+    try {
+      const d = parseDateParts(params.contract.contractDate);
+      const notifId = generateRandomToken(18);
+      const updates: Record<string, unknown> = {
+        [path]: signatureRecord,
+        [`สัญญา/${params.contract.id}/info/borrowerReadAt`]: params.readStartedAt,
+        [`สัญญา/${params.contract.id}/info/borrowerAcceptedTerms`]: true,
+        [`สัญญา/${params.contract.id}/info/borrowerSignedAt`]: nowIso,
+        [`สัญญา/${params.contract.id}/info/status`]: 'pending_lender',
+        [`สัญญา/${params.contract.id}/info/updatedAt`]: nowIso,
+        [`สัญญา/${params.contract.id}/auditLogs/${logId}`]: {
+          id: logId,
+          contractId: params.contract.id,
+          actorUid: params.borrowerUid,
+          actorRole: 'borrower',
+          actorName: params.borrowerName,
+          action: 'BORROWER_SIGN',
+          details: `ผู้กู้อ่านสัญญา ยืนยันเจตนา และลงลายมือชื่ออิเล็กทรอนิกส์ (v${params.contract.version}.0)`,
+          documentHash: docHash,
+          timestamp: nowIso,
+        },
+        [`สัญญาตามผู้ใช้/${params.borrowerUid}/${params.contract.id}/status`]: 'pending_lender',
+        [`สัญญาตามผู้ใช้/${params.borrowerUid}/${params.contract.id}/updatedAt`]: nowIso,
+        [`วันเดือนปี/${params.borrowerUid}/${d.yearStr}/${d.monthStr}/${d.dayStr}/${params.contract.id}/status`]:
+          'pending_lender',
+      };
+      if (params.contract.lenderId) {
+        updates[`การแจ้งเตือน/${params.contract.lenderId}/${notifId}`] = stripUndefined({
+          id: notifId,
+          recipientUid: params.contract.lenderId,
+          type: 'borrower_signed' as AppNotificationType,
+          title: 'ผู้กู้ลงลายมือชื่อในสัญญาแล้ว',
+          message: `${params.borrowerName} ได้ลงลายมือชื่อในสัญญา ${params.contract.contractNumber} กรุณาตรวจสอบและลงนามเพื่อล็อกเอกสารพร้อมโอนเงิน`,
+          contractId: params.contract.id,
+          isRead: false,
+          createdAt: nowIso,
+        });
+      }
+      await rtdbUpdate(ref(rtdb), updates);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, path);
+    }
+  }
+
+  await runFirestoreMirror(async () => {
     const batch = writeBatch(db);
     batch.set(doc(db, 'contracts', params.contract.id, 'signatures', 'borrower'), {
-      contractId: params.contract.id,
-      signerUid: params.borrowerUid,
-      signerRole: 'borrower',
-      signerName: params.borrowerName.slice(0, 150),
-      authMethod: 'Firebase Verified Account + เลขบัตรประชาชน 13 หลัก + รหัสเชิญ 6 หลัก',
-      nationalIdHash: idHash,
-      intentDeclaration:
-        'ข้าพเจ้าได้อ่าน เข้าใจรายละเอียดจำนวนเงินกู้ อัตราดอกเบี้ย ตารางผ่อนชำระ และยอมรับผูกพันตามสัญญากู้ยืมเงินฉบับนี้ด้วยเจตนาที่แท้จริง',
-      readStartedAt: params.readStartedAt,
-      readConfirmedAt: nowIso,
-      signatureDataUrl: params.signatureDataUrl,
-      documentVersion: params.contract.version,
-      documentHash: docHash,
+      ...signatureRecord,
       signedAt: serverTimestamp(),
     });
-
     batch.update(doc(db, 'contracts', params.contract.id), {
       borrowerReadAt: params.readStartedAt,
       borrowerAcceptedTerms: true,
@@ -1241,8 +2411,6 @@ export async function submitBorrowerSignature(params: {
       status: 'pending_lender',
       updatedAt: serverTimestamp(),
     });
-
-    const logId = generateRandomToken(16);
     batch.set(doc(db, 'contracts', params.contract.id, 'auditLogs', logId), {
       contractId: params.contract.id,
       actorUid: params.borrowerUid,
@@ -1253,21 +2421,8 @@ export async function submitBorrowerSignature(params: {
       documentHash: docHash,
       timestamp: serverTimestamp(),
     });
-
     await batch.commit();
-
-    await syncUserContractRecordSafe(params.borrowerUid, {
-      contractId: params.contract.id,
-      contractNumber: params.contract.contractNumber,
-      role: 'borrower',
-      counterpartyName: params.contract.lenderSnapshot.fullName,
-      contractDate: params.contract.contractDate,
-      principalAmount: params.contract.principalAmount,
-      status: 'pending_lender',
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
+  });
 }
 
 export async function submitLenderSignatureAndLock(params: {
@@ -1276,29 +2431,87 @@ export async function submitLenderSignatureAndLock(params: {
   lenderName: string;
   signatureDataUrl: string;
 }): Promise<string> {
-  const path = `contracts/${params.contract.id}/signatures/lender`;
-  try {
-    const nowIso = new Date().toISOString();
-    const finalHash = await computeCanonicalDocumentHash(params.contract);
+  const nowIso = new Date().toISOString();
+  const finalHash = await computeCanonicalDocumentHash(params.contract);
+  const logId = generateRandomToken(16);
 
+  const signatureRecord: ContractSignature = {
+    id: 'lender',
+    contractId: params.contract.id,
+    signerUid: params.lenderUid,
+    signerRole: 'lender',
+    signerName: params.lenderName.slice(0, 150),
+    authMethod: 'Firebase Verified Account + ยืนยันตัวตนผู้ให้กู้',
+    nationalIdHash: params.contract.lenderSnapshot.nationalIdHash,
+    intentDeclaration:
+      'ข้าพเจ้าในฐานะผู้ให้กู้ยืนยันความถูกต้องของสัญญาและลงลายมือชื่ออิเล็กทรอนิกส์เพื่อล็อกเอกสารฉบับสมบูรณ์',
+    readStartedAt: nowIso,
+    readConfirmedAt: nowIso,
+    signatureDataUrl: params.signatureDataUrl,
+    documentVersion: params.contract.version,
+    documentHash: finalHash,
+    signedAt: nowIso,
+  };
+
+  if (rtdb) {
+    const path = `สัญญา/${params.contract.id}/signatures/lender`;
+    try {
+      const d = parseDateParts(params.contract.contractDate);
+      const nextDisbursementStatus =
+        params.contract.disbursementStatus === 'transferred' ? 'transferred' : 'awaiting_transfer';
+      const notifId = generateRandomToken(18);
+      const updates: Record<string, unknown> = {
+        [path]: signatureRecord,
+        [`สัญญา/${params.contract.id}/info/lenderSignedAt`]: nowIso,
+        [`สัญญา/${params.contract.id}/info/documentHash`]: finalHash,
+        [`สัญญา/${params.contract.id}/info/isLocked`]: true,
+        [`สัญญา/${params.contract.id}/info/status`]: 'active',
+        [`สัญญา/${params.contract.id}/info/disbursementStatus`]: nextDisbursementStatus,
+        [`สัญญา/${params.contract.id}/info/updatedAt`]: nowIso,
+        [`สัญญา/${params.contract.id}/auditLogs/${logId}`]: {
+          id: logId,
+          contractId: params.contract.id,
+          actorUid: params.lenderUid,
+          actorRole: 'lender',
+          actorName: params.lenderName,
+          action: 'LENDER_SIGN_AND_LOCK',
+          details: `ผู้ให้กู้ลงนามและล็อกเอกสารสัญญา v${params.contract.version}.0 สมบูรณ์ (Hash: ${finalHash.slice(0, 12)}...)`,
+          documentHash: finalHash,
+          timestamp: nowIso,
+        },
+        [`สัญญาตามผู้ใช้/${params.lenderUid}/${params.contract.id}/status`]: 'active',
+        [`สัญญาตามผู้ใช้/${params.lenderUid}/${params.contract.id}/updatedAt`]: nowIso,
+        [`วันเดือนปี/${params.lenderUid}/${d.yearStr}/${d.monthStr}/${d.dayStr}/${params.contract.id}/status`]:
+          'active',
+      };
+      if (params.contract.borrowerId) {
+        updates[`สัญญาตามผู้ใช้/${params.contract.borrowerId}/${params.contract.id}/status`] =
+          'active';
+        updates[`สัญญาตามผู้ใช้/${params.contract.borrowerId}/${params.contract.id}/updatedAt`] =
+          nowIso;
+        updates[`การแจ้งเตือน/${params.contract.borrowerId}/${notifId}`] = stripUndefined({
+          id: notifId,
+          recipientUid: params.contract.borrowerId,
+          type: 'lender_signed' as AppNotificationType,
+          title: 'สัญญาลงนามสมบูรณ์แล้ว — รอรับเงินโอน',
+          message: `${params.lenderName} ลงนามในสัญญา ${params.contract.contractNumber} เรียบร้อยแล้ว ขณะนี้อยู่ระหว่างขั้นตอนโอนเงินกู้ให้ท่าน`,
+          contractId: params.contract.id,
+          isRead: false,
+          createdAt: nowIso,
+        });
+      }
+      await rtdbUpdate(ref(rtdb), updates);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, path);
+    }
+  }
+
+  await runFirestoreMirror(async () => {
     const batch = writeBatch(db);
     batch.set(doc(db, 'contracts', params.contract.id, 'signatures', 'lender'), {
-      contractId: params.contract.id,
-      signerUid: params.lenderUid,
-      signerRole: 'lender',
-      signerName: params.lenderName.slice(0, 150),
-      authMethod: 'Firebase Verified Account + ยืนยันตัวตนผู้ให้กู้',
-      nationalIdHash: params.contract.lenderSnapshot.nationalIdHash,
-      intentDeclaration:
-        'ข้าพเจ้าในฐานะผู้ให้กู้ยืนยันความถูกต้องของสัญญาและลงลายมือชื่ออิเล็กทรอนิกส์เพื่อล็อกเอกสารฉบับสมบูรณ์',
-      readStartedAt: nowIso,
-      readConfirmedAt: nowIso,
-      signatureDataUrl: params.signatureDataUrl,
-      documentVersion: params.contract.version,
-      documentHash: finalHash,
+      ...signatureRecord,
       signedAt: serverTimestamp(),
     });
-
     batch.update(doc(db, 'contracts', params.contract.id), {
       lenderSignedAt: nowIso,
       documentHash: finalHash,
@@ -1306,8 +2519,6 @@ export async function submitLenderSignatureAndLock(params: {
       status: 'active',
       updatedAt: serverTimestamp(),
     });
-
-    const logId = generateRandomToken(16);
     batch.set(doc(db, 'contracts', params.contract.id, 'auditLogs', logId), {
       contractId: params.contract.id,
       actorUid: params.lenderUid,
@@ -1318,24 +2529,15 @@ export async function submitLenderSignatureAndLock(params: {
       documentHash: finalHash,
       timestamp: serverTimestamp(),
     });
-
     await batch.commit();
+  });
 
-    await syncUserContractRecordSafe(params.lenderUid, {
-      contractId: params.contract.id,
-      contractNumber: params.contract.contractNumber,
-      role: 'lender',
-      counterpartyName: params.contract.borrowerSnapshot.fullName,
-      contractDate: params.contract.contractDate,
-      principalAmount: params.contract.principalAmount,
-      status: 'active',
-    });
-
-    return finalHash;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
+  return finalHash;
 }
+
+// ---------------------------------------------------------------------------
+// Payments & Slip Verification
+// ---------------------------------------------------------------------------
 
 export async function submitPaymentWithSlip(params: {
   contract: LoanContract;
@@ -1350,34 +2552,79 @@ export async function submitPaymentWithSlip(params: {
   slipDataUrl: string;
 }): Promise<void> {
   const paymentId = generateRandomToken(18);
-  const path = `contracts/${params.contract.id}/payments/${paymentId}`;
-  try {
-    const slipHash = params.slipDataUrl
-      ? await sha256Hex(params.slipDataUrl)
-      : await sha256Hex(`${paymentId}:${params.amount}:${params.paymentDate}`);
+  const logId = generateRandomToken(16);
+  const nowIso = new Date().toISOString();
+  const slipHash = params.slipDataUrl
+    ? await sha256Hex(params.slipDataUrl)
+    : await sha256Hex(`${paymentId}:${params.amount}:${params.paymentDate}`);
 
+  const paymentRecord: LoanPayment = {
+    id: paymentId,
+    contractId: params.contract.id,
+    installmentId: params.installment.id,
+    installmentNumber: params.installment.installmentNumber,
+    submittedByUid: params.actorUid,
+    lenderId: params.contract.lenderId,
+    borrowerId: params.contract.borrowerId,
+    amount: round2(params.amount),
+    paymentDate: params.paymentDate,
+    paymentMethod: params.paymentMethod,
+    referenceNo: params.referenceNo.trim().slice(0, 100),
+    slipDataUrl: params.slipDataUrl,
+    slipHash,
+    status: 'pending_verification',
+    reviewerNote: '',
+    receiptNumber: '',
+    reviewedAt: '',
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  if (rtdb) {
+    const path = `สัญญา/${params.contract.id}/payments/${paymentId}`;
+    try {
+      const notifId = generateRandomToken(18);
+      const updates: Record<string, unknown> = {
+        [path]: paymentRecord,
+        [`สัญญา/${params.contract.id}/installments/${params.installment.id}/status`]:
+          'pending_verification',
+        [`สัญญา/${params.contract.id}/installments/${params.installment.id}/updatedAt`]: nowIso,
+        [`สัญญา/${params.contract.id}/auditLogs/${logId}`]: {
+          id: logId,
+          contractId: params.contract.id,
+          actorUid: params.actorUid,
+          actorRole: params.actorRole,
+          actorName: params.actorName,
+          action: 'SUBMIT_PAYMENT',
+          details: `ส่งหลักฐานการชำระเงินงวดที่ ${params.installment.installmentNumber} จำนวน ${round2(params.amount).toLocaleString('th-TH')} บาท (รอผู้ให้กู้ตรวจสอบ)`,
+          timestamp: nowIso,
+        },
+      };
+      if (params.actorRole === 'borrower' && params.contract.lenderId) {
+        updates[`การแจ้งเตือน/${params.contract.lenderId}/${notifId}`] = stripUndefined({
+          id: notifId,
+          recipientUid: params.contract.lenderId,
+          type: 'payment_submitted' as AppNotificationType,
+          title: 'มีหลักฐานชำระงวดใหม่รอตรวจสอบ',
+          message: `${params.actorName} แจ้งชำระงวดที่ ${params.installment.installmentNumber} จำนวน ${round2(params.amount).toLocaleString('th-TH')} บาท (${params.contract.contractNumber})`,
+          contractId: params.contract.id,
+          isRead: false,
+          createdAt: nowIso,
+        });
+      }
+      await rtdbUpdate(ref(rtdb), updates);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
+  }
+
+  await runFirestoreMirror(async () => {
     const batch = writeBatch(db);
     batch.set(doc(db, 'contracts', params.contract.id, 'payments', paymentId), {
-      contractId: params.contract.id,
-      installmentId: params.installment.id,
-      installmentNumber: params.installment.installmentNumber,
-      submittedByUid: params.actorUid,
-      lenderId: params.contract.lenderId,
-      borrowerId: params.contract.borrowerId,
-      amount: round2(params.amount),
-      paymentDate: params.paymentDate,
-      paymentMethod: params.paymentMethod,
-      referenceNo: params.referenceNo.trim().slice(0, 100),
-      slipDataUrl: params.slipDataUrl,
-      slipHash,
-      status: 'pending_verification',
-      reviewerNote: '',
-      receiptNumber: '',
-      reviewedAt: '',
+      ...paymentRecord,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-
     batch.update(
       doc(db, 'contracts', params.contract.id, 'installments', params.installment.id),
       {
@@ -1385,8 +2632,6 @@ export async function submitPaymentWithSlip(params: {
         updatedAt: serverTimestamp(),
       }
     );
-
-    const logId = generateRandomToken(16);
     batch.set(doc(db, 'contracts', params.contract.id, 'auditLogs', logId), {
       contractId: params.contract.id,
       actorUid: params.actorUid,
@@ -1396,11 +2641,8 @@ export async function submitPaymentWithSlip(params: {
       details: `ส่งหลักฐานการชำระเงินงวดที่ ${params.installment.installmentNumber} จำนวน ${round2(params.amount).toLocaleString('th-TH')} บาท (รอผู้ให้กู้ตรวจสอบ)`,
       timestamp: serverTimestamp(),
     });
-
     await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
-  }
+  });
 }
 
 export async function reviewPaymentSubmission(params: {
@@ -1414,15 +2656,124 @@ export async function reviewPaymentSubmission(params: {
   decision: 'approved' | 'rejected';
   reviewerNote: string;
 }): Promise<void> {
-  const path = `contracts/${params.contract.id}/payments/${params.payment.id}`;
-  try {
-    const nowIso = new Date().toISOString();
-    const ym = nowIso.slice(0, 7).replace('-', '');
-    const receiptNumber =
-      params.decision === 'approved'
-        ? `RCP-${ym}-${params.payment.id.slice(0, 6).toUpperCase()}`
-        : '';
+  const nowIso = new Date().toISOString();
+  const ym = nowIso.slice(0, 7).replace('-', '');
+  const receiptNumber =
+    params.decision === 'approved'
+      ? `RCP-${ym}-${params.payment.id.slice(0, 6).toUpperCase()}`
+      : '';
+  const logId = generateRandomToken(16);
 
+  let paidPrincipal = params.contract.verifiedPaidPrincipal || 0;
+  let paidInterest = params.contract.verifiedPaidInterest || 0;
+  let verifiedPaidTotal = params.contract.verifiedPaidTotal || 0;
+  let newStatus: ContractStatus = params.contract.status;
+  let newInstPaid = params.installment.paidAmount || 0;
+  let instStatus = params.installment.status;
+
+  if (params.decision === 'approved') {
+    newInstPaid = round2((params.installment.paidAmount || 0) + params.payment.amount);
+    instStatus = newInstPaid >= params.installment.totalDue - 0.01 ? 'paid' : 'partial';
+
+    const approvedPayments = [
+      ...params.allPayments.filter((p) => p.status === 'approved' && p.id !== params.payment.id),
+      { ...params.payment, status: 'approved' as const },
+    ];
+    verifiedPaidTotal = round2(approvedPayments.reduce((sum, p) => sum + p.amount, 0));
+
+    let remainingAlloc = verifiedPaidTotal;
+    paidPrincipal = 0;
+    paidInterest = 0;
+    const sortedInsts = [...params.allInstallments].sort(
+      (a, b) => a.installmentNumber - b.installmentNumber
+    );
+    for (const inst of sortedInsts) {
+      if (remainingAlloc <= 0) break;
+      const intPart = Math.min(remainingAlloc, inst.interestDue);
+      paidInterest = round2(paidInterest + intPart);
+      remainingAlloc = round2(remainingAlloc - intPart);
+      const prinPart = Math.min(remainingAlloc, inst.principalDue);
+      paidPrincipal = round2(paidPrincipal + prinPart);
+      remainingAlloc = round2(remainingAlloc - prinPart);
+    }
+
+    const isCompleted = verifiedPaidTotal >= params.contract.totalRepayable - 0.05;
+    newStatus = isCompleted ? 'completed' : 'active';
+  } else {
+    instStatus = (params.installment.paidAmount || 0) > 0 ? 'partial' : 'unpaid';
+  }
+
+  if (rtdb) {
+    const path = `สัญญา/${params.contract.id}/payments/${params.payment.id}`;
+    try {
+      const updates: Record<string, unknown> = {
+        [`${path}/status`]: params.decision,
+        [`${path}/reviewerNote`]: params.reviewerNote.trim().slice(0, 500),
+        [`${path}/receiptNumber`]: receiptNumber,
+        [`${path}/reviewedAt`]: nowIso.slice(0, 10),
+        [`${path}/updatedAt`]: nowIso,
+        [`สัญญา/${params.contract.id}/installments/${params.installment.id}/paidAmount`]:
+          newInstPaid,
+        [`สัญญา/${params.contract.id}/installments/${params.installment.id}/status`]: instStatus,
+        [`สัญญา/${params.contract.id}/installments/${params.installment.id}/updatedAt`]: nowIso,
+        [`สัญญา/${params.contract.id}/auditLogs/${logId}`]: {
+          id: logId,
+          contractId: params.contract.id,
+          actorUid: params.lenderUid,
+          actorRole: 'lender',
+          actorName: params.lenderName,
+          action: params.decision === 'approved' ? 'APPROVE_PAYMENT' : 'REJECT_PAYMENT',
+          details:
+            params.decision === 'approved'
+              ? `ยืนยันรับชำระงวดที่ ${params.payment.installmentNumber} จำนวน ${params.payment.amount.toLocaleString('th-TH')} บาท (ใบรับเงิน ${receiptNumber})`
+              : `ปฏิเสธหลักฐานชำระงวดที่ ${params.payment.installmentNumber}: ${params.reviewerNote || 'หลักฐานไม่ชัดเจน'}`,
+          timestamp: nowIso,
+        },
+      };
+
+      if (params.decision === 'approved') {
+        const d = parseDateParts(params.contract.contractDate);
+        updates[`สัญญา/${params.contract.id}/info/verifiedPaidPrincipal`] = paidPrincipal;
+        updates[`สัญญา/${params.contract.id}/info/verifiedPaidInterest`] = paidInterest;
+        updates[`สัญญา/${params.contract.id}/info/verifiedPaidTotal`] = verifiedPaidTotal;
+        updates[`สัญญา/${params.contract.id}/info/status`] = newStatus;
+        updates[`สัญญา/${params.contract.id}/info/updatedAt`] = nowIso;
+        updates[`สัญญาตามผู้ใช้/${params.lenderUid}/${params.contract.id}/status`] = newStatus;
+        updates[`วันเดือนปี/${params.lenderUid}/${d.yearStr}/${d.monthStr}/${d.dayStr}/${params.contract.id}/status`] =
+          newStatus;
+        if (params.contract.borrowerId) {
+          updates[`สัญญาตามผู้ใช้/${params.contract.borrowerId}/${params.contract.id}/status`] =
+            newStatus;
+        }
+      }
+
+      if (params.contract.borrowerId) {
+        const notifId = generateRandomToken(18);
+        updates[`การแจ้งเตือน/${params.contract.borrowerId}/${notifId}`] = stripUndefined({
+          id: notifId,
+          recipientUid: params.contract.borrowerId,
+          type: 'payment_reviewed' as AppNotificationType,
+          title:
+            params.decision === 'approved'
+              ? `ยืนยันรับชำระงวดที่ ${params.payment.installmentNumber} แล้ว`
+              : `หลักฐานงวดที่ ${params.payment.installmentNumber} ไม่ผ่านการตรวจสอบ`,
+          message:
+            params.decision === 'approved'
+              ? `ผู้ให้กู้ยืนยันรับชำระเงิน ${params.payment.amount.toLocaleString('th-TH')} บาท (${params.contract.contractNumber}) ใบรับเงิน ${receiptNumber}`
+              : `กรุณาตรวจสอบและส่งหลักฐานใหม่: ${params.reviewerNote || 'หลักฐานไม่ชัดเจน'}`,
+          contractId: params.contract.id,
+          isRead: false,
+          createdAt: nowIso,
+        });
+      }
+
+      await rtdbUpdate(ref(rtdb), updates);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+  }
+
+  await runFirestoreMirror(async () => {
     const batch = writeBatch(db);
     batch.update(doc(db, 'contracts', params.contract.id, 'payments', params.payment.id), {
       status: params.decision,
@@ -1431,68 +2782,24 @@ export async function reviewPaymentSubmission(params: {
       reviewedAt: nowIso.slice(0, 10),
       updatedAt: serverTimestamp(),
     });
-
     if (params.decision === 'approved') {
-      const newInstPaid = round2((params.installment.paidAmount || 0) + params.payment.amount);
-      const instStatus =
-        newInstPaid >= params.installment.totalDue - 0.01 ? 'paid' : 'partial';
-
       batch.update(
         doc(db, 'contracts', params.contract.id, 'installments', params.installment.id),
-        {
-          paidAmount: newInstPaid,
-          status: instStatus,
-          updatedAt: serverTimestamp(),
-        }
+        { paidAmount: newInstPaid, status: instStatus, updatedAt: serverTimestamp() }
       );
-
-      // Recalculate strictly from verified approved payments
-      const approvedPayments = [
-        ...params.allPayments.filter((p) => p.status === 'approved' && p.id !== params.payment.id),
-        { ...params.payment, status: 'approved' as const },
-      ];
-      const verifiedPaidTotal = round2(
-        approvedPayments.reduce((sum, p) => sum + p.amount, 0)
-      );
-
-      // Allocate verified payments proportionally across installments to track verified principal vs interest
-      let remainingAlloc = verifiedPaidTotal;
-      let paidPrincipal = 0;
-      let paidInterest = 0;
-      const sortedInsts = [...params.allInstallments].sort(
-        (a, b) => a.installmentNumber - b.installmentNumber
-      );
-      for (const inst of sortedInsts) {
-        if (remainingAlloc <= 0) break;
-        const intPart = Math.min(remainingAlloc, inst.interestDue);
-        paidInterest = round2(paidInterest + intPart);
-        remainingAlloc = round2(remainingAlloc - intPart);
-        const prinPart = Math.min(remainingAlloc, inst.principalDue);
-        paidPrincipal = round2(paidPrincipal + prinPart);
-        remainingAlloc = round2(remainingAlloc - prinPart);
-      }
-
-      const isCompleted = verifiedPaidTotal >= params.contract.totalRepayable - 0.05;
       batch.update(doc(db, 'contracts', params.contract.id), {
         verifiedPaidPrincipal: paidPrincipal,
         verifiedPaidInterest: paidInterest,
         verifiedPaidTotal,
-        status: isCompleted ? 'completed' : 'active',
+        status: newStatus,
         updatedAt: serverTimestamp(),
       });
     } else {
-      const revertStatus =
-        (params.installment.paidAmount || 0) > 0 ? 'partial' : 'unpaid';
       batch.update(
         doc(db, 'contracts', params.contract.id, 'installments', params.installment.id),
-        {
-          status: revertStatus,
-          updatedAt: serverTimestamp(),
-        }
+        { status: instStatus, updatedAt: serverTimestamp() }
       );
     }
-
-    const logId = generateRandomToken(16);
     batch.set(doc(db, 'contracts', params.contract.id, 'auditLogs', logId), {
       contractId: params.contract.id,
       actorUid: params.lenderUid,
@@ -1505,32 +2812,13 @@ export async function reviewPaymentSubmission(params: {
           : `ปฏิเสธหลักฐานชำระงวดที่ ${params.payment.installmentNumber}: ${params.reviewerNote || 'หลักฐานไม่ชัดเจน'}`,
       timestamp: serverTimestamp(),
     });
-
     await batch.commit();
-
-    if (params.decision === 'approved') {
-      const approvedPayments = [
-        ...params.allPayments.filter((p) => p.status === 'approved' && p.id !== params.payment.id),
-        { ...params.payment, status: 'approved' as const },
-      ];
-      const verifiedPaidTotal = round2(
-        approvedPayments.reduce((sum, p) => sum + p.amount, 0)
-      );
-      const isCompleted = verifiedPaidTotal >= params.contract.totalRepayable - 0.05;
-      await syncUserContractRecordSafe(params.lenderUid, {
-        contractId: params.contract.id,
-        contractNumber: params.contract.contractNumber,
-        role: 'lender',
-        counterpartyName: params.contract.borrowerSnapshot.fullName,
-        contractDate: params.contract.contractDate,
-        principalAmount: params.contract.principalAmount,
-        status: isCompleted ? 'completed' : 'active',
-      });
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
+  });
 }
+
+// ---------------------------------------------------------------------------
+// Amendments & PDPA Requests
+// ---------------------------------------------------------------------------
 
 export async function proposeAmendment(params: {
   contract: LoanContract;
@@ -1545,43 +2833,72 @@ export async function proposeAmendment(params: {
 }): Promise<void> {
   const newVersion = params.contract.version + 1;
   const amendmentId = `v${newVersion}`;
-  const path = `contracts/${params.contract.id}/amendments/${amendmentId}`;
-  try {
-    const amendmentHash = await sha256Hex(
-      JSON.stringify({
-        contractId: params.contract.id,
-        newVersion,
-        title: params.title,
-        summary: params.summary,
-        newMaturityDate: params.newMaturityDate,
-        newInterestRate: params.newInterestRate,
-        newAdditionalTerms: params.newAdditionalTerms,
-      })
-    );
+  const nowIso = new Date().toISOString();
+  const logId = generateRandomToken(16);
 
+  const amendmentHash = await sha256Hex(
+    JSON.stringify({
+      contractId: params.contract.id,
+      newVersion,
+      title: params.title,
+      summary: params.summary,
+      newMaturityDate: params.newMaturityDate,
+      newInterestRate: params.newInterestRate,
+      newAdditionalTerms: params.newAdditionalTerms,
+    })
+  );
+
+  const amendmentRecord: ContractAmendment = {
+    id: amendmentId,
+    contractId: params.contract.id,
+    amendmentNumber: params.amendmentNumber,
+    baseVersion: params.contract.version,
+    newVersion,
+    title: params.title.trim().slice(0, 200),
+    summary: params.summary.trim().slice(0, 2000),
+    newMaturityDate: params.newMaturityDate,
+    newInterestRate: round2(params.newInterestRate),
+    newAdditionalTerms: params.newAdditionalTerms.trim().slice(0, 2000),
+    proposedByUid: params.lenderUid,
+    lenderAccepted: false,
+    borrowerAccepted: false,
+    lenderSignedAt: '',
+    borrowerSignedAt: '',
+    amendmentHash,
+    status: 'pending_borrower',
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  if (rtdb) {
+    const path = `สัญญา/${params.contract.id}/amendments/${amendmentId}`;
+    try {
+      await rtdbUpdate(ref(rtdb), {
+        [path]: amendmentRecord,
+        [`สัญญา/${params.contract.id}/auditLogs/${logId}`]: {
+          id: logId,
+          contractId: params.contract.id,
+          actorUid: params.lenderUid,
+          actorRole: 'lender',
+          actorName: params.lenderName,
+          action: 'PROPOSE_AMENDMENT',
+          details: `เสนอเอกสารแก้ไขเพิ่มเติมสัญญา (v${newVersion}.0): ${params.title}`,
+          documentHash: amendmentHash,
+          timestamp: nowIso,
+        },
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
+  }
+
+  await runFirestoreMirror(async () => {
     const batch = writeBatch(db);
     batch.set(doc(db, 'contracts', params.contract.id, 'amendments', amendmentId), {
-      contractId: params.contract.id,
-      amendmentNumber: params.amendmentNumber,
-      baseVersion: params.contract.version,
-      newVersion,
-      title: params.title.trim().slice(0, 200),
-      summary: params.summary.trim().slice(0, 2000),
-      newMaturityDate: params.newMaturityDate,
-      newInterestRate: round2(params.newInterestRate),
-      newAdditionalTerms: params.newAdditionalTerms.trim().slice(0, 2000),
-      proposedByUid: params.lenderUid,
-      lenderAccepted: false,
-      borrowerAccepted: false,
-      lenderSignedAt: '',
-      borrowerSignedAt: '',
-      amendmentHash,
-      status: 'pending_borrower',
+      ...amendmentRecord,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-
-    const logId = generateRandomToken(16);
     batch.set(doc(db, 'contracts', params.contract.id, 'auditLogs', logId), {
       contractId: params.contract.id,
       actorUid: params.lenderUid,
@@ -1592,11 +2909,8 @@ export async function proposeAmendment(params: {
       documentHash: amendmentHash,
       timestamp: serverTimestamp(),
     });
-
     await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
-  }
+  });
 }
 
 export async function respondToAmendment(params: {
@@ -1607,11 +2921,78 @@ export async function respondToAmendment(params: {
   actorName: string;
   accept: boolean;
 }): Promise<void> {
-  const path = `contracts/${params.contract.id}/amendments/${params.amendment.id}`;
-  try {
-    const nowIso = new Date().toISOString();
-    const batch = writeBatch(db);
+  const nowIso = new Date().toISOString();
+  const logId = generateRandomToken(16);
 
+  let updatedContractFields: Partial<LoanContract> | null = null;
+  if (params.actorRole === 'lender' && params.accept) {
+    const updatedContract = {
+      ...params.contract,
+      version: params.amendment.newVersion,
+      maturityDate: params.amendment.newMaturityDate || params.contract.maturityDate,
+      annualInterestRate: params.amendment.newInterestRate,
+      additionalTerms:
+        params.amendment.newAdditionalTerms ?? params.contract.additionalTerms ?? '',
+    };
+    const newHash = await computeCanonicalDocumentHash(updatedContract);
+    updatedContractFields = {
+      version: params.amendment.newVersion,
+      maturityDate: updatedContract.maturityDate,
+      annualInterestRate: updatedContract.annualInterestRate,
+      additionalTerms: updatedContract.additionalTerms,
+      documentHash: newHash,
+    };
+  }
+
+  if (rtdb) {
+    const path = `สัญญา/${params.contract.id}/amendments/${params.amendment.id}`;
+    try {
+      const updates: Record<string, unknown> = {
+        [`สัญญา/${params.contract.id}/auditLogs/${logId}`]: {
+          id: logId,
+          contractId: params.contract.id,
+          actorUid: params.actorUid,
+          actorRole: params.actorRole,
+          actorName: params.actorName,
+          action: params.accept ? 'ACCEPT_AMENDMENT' : 'REJECT_AMENDMENT',
+          details: `${params.actorRole === 'borrower' ? 'ผู้กู้' : 'ผู้ให้กู้'}${params.accept ? 'ยอมรับ' : 'ปฏิเสธ'}เอกสารแก้ไขเพิ่มเติม v${params.amendment.newVersion}.0`,
+          timestamp: nowIso,
+        },
+      };
+
+      if (params.actorRole === 'borrower') {
+        updates[`${path}/borrowerAccepted`] = params.accept;
+        updates[`${path}/borrowerSignedAt`] = nowIso;
+        updates[`${path}/status`] = params.accept ? 'pending_lender' : 'rejected';
+        updates[`${path}/updatedAt`] = nowIso;
+      } else {
+        updates[`${path}/lenderAccepted`] = params.accept;
+        updates[`${path}/lenderSignedAt`] = nowIso;
+        updates[`${path}/status`] = params.accept ? 'approved' : 'rejected';
+        updates[`${path}/updatedAt`] = nowIso;
+
+        if (updatedContractFields) {
+          updates[`สัญญา/${params.contract.id}/info/version`] = updatedContractFields.version;
+          updates[`สัญญา/${params.contract.id}/info/maturityDate`] =
+            updatedContractFields.maturityDate;
+          updates[`สัญญา/${params.contract.id}/info/annualInterestRate`] =
+            updatedContractFields.annualInterestRate;
+          updates[`สัญญา/${params.contract.id}/info/additionalTerms`] =
+            updatedContractFields.additionalTerms;
+          updates[`สัญญา/${params.contract.id}/info/documentHash`] =
+            updatedContractFields.documentHash;
+          updates[`สัญญา/${params.contract.id}/info/updatedAt`] = nowIso;
+        }
+      }
+
+      await rtdbUpdate(ref(rtdb), updates);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+  }
+
+  await runFirestoreMirror(async () => {
+    const batch = writeBatch(db);
     if (params.actorRole === 'borrower') {
       batch.update(doc(db, 'contracts', params.contract.id, 'amendments', params.amendment.id), {
         borrowerAccepted: params.accept,
@@ -1626,30 +3007,13 @@ export async function respondToAmendment(params: {
         status: params.accept ? 'approved' : 'rejected',
         updatedAt: serverTimestamp(),
       });
-
-      if (params.accept) {
-        const updatedContract = {
-          ...params.contract,
-          version: params.amendment.newVersion,
-          maturityDate: params.amendment.newMaturityDate || params.contract.maturityDate,
-          annualInterestRate: params.amendment.newInterestRate,
-          additionalTerms:
-            params.amendment.newAdditionalTerms ?? params.contract.additionalTerms ?? '',
-        };
-        const newHash = await computeCanonicalDocumentHash(updatedContract);
-
+      if (updatedContractFields) {
         batch.update(doc(db, 'contracts', params.contract.id), {
-          version: params.amendment.newVersion,
-          maturityDate: updatedContract.maturityDate,
-          annualInterestRate: updatedContract.annualInterestRate,
-          additionalTerms: updatedContract.additionalTerms,
-          documentHash: newHash,
+          ...updatedContractFields,
           updatedAt: serverTimestamp(),
         });
       }
     }
-
-    const logId = generateRandomToken(16);
     batch.set(doc(db, 'contracts', params.contract.id, 'auditLogs', logId), {
       contractId: params.contract.id,
       actorUid: params.actorUid,
@@ -1659,11 +3023,8 @@ export async function respondToAmendment(params: {
       details: `${params.actorRole === 'borrower' ? 'ผู้กู้' : 'ผู้ให้กู้'}${params.accept ? 'ยอมรับ' : 'ปฏิเสธ'}เอกสารแก้ไขเพิ่มเติม v${params.amendment.newVersion}.0`,
       timestamp: serverTimestamp(),
     });
-
     await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
+  });
 }
 
 export async function submitPdpaRequest(
@@ -1672,8 +3033,25 @@ export async function submitPdpaRequest(
   reason: string
 ): Promise<void> {
   const reqId = generateRandomToken(18);
-  const path = `pdpaRequests/${reqId}`;
-  try {
+  const nowIso = new Date().toISOString();
+
+  if (rtdb) {
+    const path = `pdpaRequests/${uid}/${reqId}`;
+    try {
+      await rtdbSet(ref(rtdb, path), {
+        id: reqId,
+        uid,
+        requestType,
+        reason: reason.trim().slice(0, 1000),
+        status: 'submitted',
+        createdAt: nowIso,
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
+  }
+
+  await runFirestoreMirror(async () => {
     await setDoc(doc(db, 'pdpaRequests', reqId), {
       uid,
       requestType,
@@ -1681,13 +3059,24 @@ export async function submitPdpaRequest(
       status: 'submitted',
       createdAt: serverTimestamp(),
     });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
-  }
+  });
 }
 
 export async function fetchUserPdpaRequests(uid: string): Promise<PdpaRequest[]> {
-  const path = 'pdpaRequests';
+  if (rtdb) {
+    try {
+      const snap = await rtdbGet(ref(rtdb, `pdpaRequests/${uid}`));
+      if (snap.exists()) {
+        const obj = snap.val() as Record<string, PdpaRequest>;
+        return Object.entries(obj)
+          .map(([id, item]) => ({ ...item, id }))
+          .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      }
+    } catch (error) {
+      console.warn('RTDB pdpaRequests read warning:', error);
+    }
+  }
+
   try {
     const snap = await getDocs(
       query(collection(db, 'pdpaRequests'), where('uid', '==', uid), limit(50))
@@ -1697,7 +3086,8 @@ export async function fetchUserPdpaRequests(uid: string): Promise<PdpaRequest[]>
       ...(d.data() as Omit<PdpaRequest, 'id'>),
     }));
   } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, path);
+    if (rtdb) return [];
+    handleFirestoreError(error, OperationType.LIST, 'pdpaRequests');
   }
 }
 
@@ -1705,4 +3095,795 @@ export async function getAuthIdToken(): Promise<string> {
   const user = auth.currentUser;
   if (!user) throw new Error('ยังไม่ได้เข้าสู่ระบบ');
   return user.getIdToken();
+}
+
+// ---------------------------------------------------------------------------
+// Real-Time Notifications (การแจ้งเตือน)
+// ---------------------------------------------------------------------------
+
+export function subscribeUserNotifications(
+  uid: string,
+  onUpdate: (notifications: AppNotification[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const activeRtdb = rtdb;
+  if (!activeRtdb) {
+    onUpdate([]);
+    return () => {};
+  }
+  const path = `การแจ้งเตือน/${uid}`;
+  return onValue(
+    ref(activeRtdb, path),
+    (snap) => {
+      if (!snap.exists()) {
+        onUpdate([]);
+        return;
+      }
+      const raw = snap.val() as Record<string, AppNotification>;
+      const list = Object.entries(raw)
+        .map(([id, item]) => ({ ...item, id: item?.id || id }))
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      onUpdate(list);
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
+}
+
+export async function markNotificationRead(uid: string, notifId: string): Promise<void> {
+  if (!rtdb) return;
+  try {
+    await rtdbUpdate(ref(rtdb), {
+      [`การแจ้งเตือน/${uid}/${notifId}/isRead`]: true,
+    });
+  } catch {
+    // Non-blocking
+  }
+}
+
+export async function markAllNotificationsRead(uid: string, notifIds: string[]): Promise<void> {
+  if (!rtdb || notifIds.length === 0) return;
+  try {
+    const updates: Record<string, boolean> = {};
+    for (const id of notifIds) {
+      updates[`การแจ้งเตือน/${uid}/${id}/isRead`] = true;
+    }
+    await rtdbUpdate(ref(rtdb), updates);
+  } catch {
+    // Non-blocking
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Borrower Loan Requests & Lender Approval / Disbursement (คำขอกู้)
+// ---------------------------------------------------------------------------
+
+export async function submitLoanRequest(params: {
+  borrowerUid: string;
+  borrowerInfo: {
+    fullName: string;
+    rawNationalId: string;
+    existingNationalIdMasked?: string;
+    existingNationalIdHash?: string;
+    registeredAddress: string;
+    currentAddress: string;
+    phone: string;
+    email: string;
+  };
+  receivingBankName: string;
+  receivingAccountNo: string;
+  receivingAccountName: string;
+  principalAmount: number;
+  repaymentType: RepaymentType;
+  monthlyCount?: number;
+  proposedInterestRate: number;
+  disbursementMethod: DisbursementMethod;
+  repaymentStartDate: string;
+  maturityDate: string;
+  purpose: string;
+  loanReasonCategory?: string;
+  occupation?: string;
+  monthlyIncome?: number;
+  preferredLenderUid?: string;
+  preferredLenderEmail?: string;
+}): Promise<LoanRequest> {
+  const activeRtdb = rtdb;
+  if (!activeRtdb) {
+    throw new Error('ระบบ Realtime Database ยังไม่พร้อมใช้งาน');
+  }
+
+  const cleanId = normalizeThaiIdInput(params.borrowerInfo.rawNationalId);
+  const existingDigits = normalizeThaiIdInput(params.borrowerInfo.existingNationalIdMasked || '');
+  const nationalIdHash =
+    cleanId.length === 13
+      ? await sha256Hex(cleanId)
+      : existingDigits.length === 13 && !params.borrowerInfo.existingNationalIdHash
+        ? await sha256Hex(existingDigits)
+        : params.borrowerInfo.existingNationalIdHash || '';
+  const formattedNationalId =
+    cleanId.length === 13
+      ? formatThaiNationalId(cleanId)
+      : existingDigits.length === 13
+        ? formatThaiNationalId(existingDigits)
+        : params.borrowerInfo.existingNationalIdMasked || '';
+
+  if (!/^[a-f0-9]{64}$/.test(nationalIdHash)) {
+    throw new Error('กรุณากรอกเลขประจำตัวประชาชน 13 หลักที่ถูกต้อง');
+  }
+
+  const nowIso = new Date().toISOString();
+  const requestId = generateRandomToken(20);
+  const requestNumber = generateRequestNumber();
+  const requestDate = nowIso.slice(0, 10);
+  const requestTime = getCurrentTimeHHMM();
+
+  const borrowerSnapshot = {
+    fullName: params.borrowerInfo.fullName.trim().slice(0, 150),
+    nationalId: formattedNationalId,
+    nationalIdMasked: formattedNationalId,
+    nationalIdHash,
+    registeredAddress: params.borrowerInfo.registeredAddress.trim().slice(0, 500),
+    currentAddress: (params.borrowerInfo.currentAddress || params.borrowerInfo.registeredAddress)
+      .trim()
+      .slice(0, 500),
+    phone: params.borrowerInfo.phone.trim().slice(0, 20),
+    email: params.borrowerInfo.email.trim().slice(0, 150),
+  };
+
+  const safePrincipal = Math.max(1, round2(params.principalAmount));
+  const safeRate = Math.min(15, Math.max(0, round2(params.proposedInterestRate)));
+
+  const loanRequest: LoanRequest = stripUndefined({
+    id: requestId,
+    requestNumber,
+    borrowerUid: params.borrowerUid,
+    borrowerSnapshot,
+    receivingBankName: params.receivingBankName.trim().slice(0, 120),
+    receivingAccountNo: params.receivingAccountNo.trim().slice(0, 60),
+    receivingAccountName: params.receivingAccountName.trim().slice(0, 150),
+    principalAmount: safePrincipal,
+    repaymentType: params.repaymentType,
+    ...(params.monthlyCount ? { monthlyCount: params.monthlyCount } : {}),
+    proposedInterestRate: safeRate,
+    disbursementMethod: params.disbursementMethod,
+    repaymentStartDate: parseDateParts(params.repaymentStartDate).contractDate,
+    maturityDate: parseDateParts(params.maturityDate).contractDate,
+    purpose: params.purpose.trim().slice(0, 500),
+    ...(params.loanReasonCategory
+      ? { loanReasonCategory: params.loanReasonCategory.trim().slice(0, 120) }
+      : {}),
+    ...(params.occupation ? { occupation: params.occupation.trim().slice(0, 120) } : {}),
+    ...(params.monthlyIncome !== undefined && Number.isFinite(params.monthlyIncome)
+      ? { monthlyIncome: Math.max(0, round2(params.monthlyIncome)) }
+      : {}),
+    ...(params.preferredLenderUid ? { preferredLenderUid: params.preferredLenderUid } : {}),
+    ...(params.preferredLenderEmail
+      ? { preferredLenderEmail: params.preferredLenderEmail.trim().slice(0, 150) }
+      : {}),
+    status: 'pending_review',
+    requestDate,
+    requestTime,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  });
+
+  // Persist borrower's PII into ข้อมูลบุคคล/{uid}/privatePii as well
+  await saveUserPrivatePII(
+    params.borrowerUid,
+    {
+      fullName: borrowerSnapshot.fullName,
+      rawNationalId: cleanId,
+      existingNationalId: formattedNationalId,
+      existingNationalIdMasked: formattedNationalId,
+      existingNationalIdHash: nationalIdHash,
+      registeredAddress: borrowerSnapshot.registeredAddress,
+      currentAddress: borrowerSnapshot.currentAddress,
+      phone: borrowerSnapshot.phone,
+      email: borrowerSnapshot.email,
+      ...(params.occupation ? { occupation: params.occupation } : {}),
+      ...(params.monthlyIncome !== undefined ? { monthlyIncome: params.monthlyIncome } : {}),
+      bankName: params.receivingBankName,
+      bankAccountNo: params.receivingAccountNo,
+      bankAccountName: params.receivingAccountName,
+    },
+    false
+  );
+
+  const path = `คำขอกู้/${requestId}`;
+  try {
+    const resolvedBorrowerRole = resolveRoleForEmail(
+      params.borrowerInfo.email || auth.currentUser?.email
+    );
+    const updates: Record<string, unknown> = {
+      [path]: loanRequest,
+      [`ข้อมูลบุคคล/${params.borrowerUid}/profile/displayName`]: borrowerSnapshot.fullName,
+      [`ข้อมูลบุคคล/${params.borrowerUid}/profile/rolePreference`]: isRegisteredLenderEmail(
+        auth.currentUser?.email
+      )
+        ? 'lender'
+        : resolvedBorrowerRole,
+      [`ข้อมูลบุคคล/${params.borrowerUid}/profile/updatedAt`]: nowIso,
+    };
+
+    if (params.preferredLenderUid) {
+      const notifId = generateRandomToken(18);
+      updates[`การแจ้งเตือน/${params.preferredLenderUid}/${notifId}`] = stripUndefined({
+        id: notifId,
+        recipientUid: params.preferredLenderUid,
+        type: 'loan_request_submitted' as AppNotificationType,
+        title: 'มีคำขอกู้เงินใหม่รอพิจารณา',
+        message: `${borrowerSnapshot.fullName} ยื่นคำขอกู้ ${safePrincipal.toLocaleString('th-TH')} บาท (${requestNumber})`,
+        requestId,
+        isRead: false,
+        createdAt: nowIso,
+      });
+    }
+
+    await rtdbUpdate(ref(activeRtdb), updates);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+
+  return loanRequest;
+}
+
+export function subscribeIncomingLoanRequests(
+  onUpdate: (requests: LoanRequest[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const activeRtdb = rtdb;
+  if (!activeRtdb) {
+    onUpdate([]);
+    return () => {};
+  }
+  const path = 'คำขอกู้';
+  return onValue(
+    ref(activeRtdb, path),
+    (snap) => {
+      if (!snap.exists()) {
+        onUpdate([]);
+        return;
+      }
+      const raw = snap.val() as Record<string, LoanRequest>;
+      const list = Object.entries(raw)
+        .map(([id, item]) => ({ ...item, id: item?.id || id }))
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      onUpdate(list);
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
+}
+
+export async function cancelLoanRequest(requestId: string): Promise<void> {
+  if (!rtdb) return;
+  const nowIso = new Date().toISOString();
+  try {
+    await rtdbUpdate(ref(rtdb), {
+      [`คำขอกู้/${requestId}/status`]: 'cancelled',
+      [`คำขอกู้/${requestId}/updatedAt`]: nowIso,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `คำขอกู้/${requestId}`);
+  }
+}
+
+export async function syncBorrowerApprovedContractToUserCategories(
+  borrowerUid: string,
+  contract: LoanContract
+): Promise<void> {
+  const activeRtdb = rtdb;
+  if (!activeRtdb) return;
+  const nowIso = new Date().toISOString();
+  const d = parseDateParts(contract.contractDate);
+  const dateRecord = buildDateEntry({
+    contractId: contract.id,
+    contractNumber: contract.contractNumber,
+    contractDate: contract.contractDate,
+    contractTime: contract.contractTime || '',
+    role: 'borrower',
+    status: contract.status,
+    lenderName: contract.lenderSnapshot.fullName,
+    borrowerName: contract.borrowerSnapshot.fullName,
+    principalAmount: contract.principalAmount,
+    annualInterestRate: contract.annualInterestRate,
+    totalInterest: contract.totalInterest,
+    totalRepayable: contract.totalRepayable,
+  });
+
+  const updates: Record<string, unknown> = {
+    [`สัญญาตามผู้ใช้/${borrowerUid}/${contract.id}`]: {
+      contractId: contract.id,
+      contractNumber: contract.contractNumber,
+      role: 'borrower',
+      status: contract.status,
+      contractDate: contract.contractDate,
+      contractTime: contract.contractTime || '',
+      counterpartyName: contract.lenderSnapshot.fullName,
+      principalAmount: contract.principalAmount,
+      updatedAt: nowIso,
+    },
+    [`วันเดือนปี/${borrowerUid}/${dateRecord.pathSuffix}`]: dateRecord.entry,
+  };
+
+  const lenderPerson = buildPersonDirectoryPayload({
+    uid: borrowerUid,
+    roleTag: 'lender',
+    snapshot: contract.lenderSnapshot,
+    contractId: contract.id,
+    contractNumber: contract.contractNumber,
+    contractDate: d.contractDate,
+    contractTime: contract.contractTime || '',
+  });
+  if (lenderPerson) {
+    updates[`ข้อมูลบุคคล/${borrowerUid}/directory/${lenderPerson.key}`] = lenderPerson.entry;
+  }
+
+  try {
+    await rtdbUpdate(ref(activeRtdb), updates);
+  } catch {
+    // Non-blocking sync
+  }
+}
+
+export async function approveLoanRequestAndCreateContract(params: {
+  request: LoanRequest;
+  lenderUid: string;
+  lenderInfo: {
+    fullName: string;
+    rawNationalId: string;
+    existingNationalIdMasked?: string;
+    existingNationalIdHash?: string;
+    registeredAddress: string;
+    phone: string;
+    email: string;
+  };
+  contractDate: string;
+  contractTime: string;
+  contractLocation: string;
+  disbursementDate: string;
+  disbursementMethod: DisbursementMethod;
+  repaymentStartDate: string;
+  maturityDate: string;
+  repaymentType: RepaymentType;
+  calculation: LoanCalculationResult;
+  additionalTerms?: string;
+  reviewerNote?: string;
+}): Promise<{ contractId: string; contractNumber: string }> {
+  const activeRtdb = rtdb;
+  if (!activeRtdb) {
+    throw new Error('ระบบ Realtime Database ยังไม่พร้อมใช้งาน');
+  }
+
+  const lenderIdClean = normalizeThaiIdInput(params.lenderInfo.rawNationalId);
+  const existingLenderDigits = normalizeThaiIdInput(
+    params.lenderInfo.existingNationalIdMasked || ''
+  );
+  const lenderHash =
+    lenderIdClean.length === 13
+      ? await sha256Hex(lenderIdClean)
+      : existingLenderDigits.length === 13 && !params.lenderInfo.existingNationalIdHash
+        ? await sha256Hex(existingLenderDigits)
+        : params.lenderInfo.existingNationalIdHash || '';
+  const lenderDisplayId =
+    lenderIdClean.length === 13
+      ? formatThaiNationalId(lenderIdClean)
+      : existingLenderDigits.length === 13
+        ? formatThaiNationalId(existingLenderDigits)
+        : params.lenderInfo.existingNationalIdMasked || '';
+
+  if (!/^[a-f0-9]{64}$/.test(lenderHash)) {
+    throw new Error('กรุณากรอกเลขประจำตัวประชาชน 13 หลักของผู้ให้กู้ก่อนอนุมัติสัญญา');
+  }
+
+  const lenderSnapshot = {
+    fullName: params.lenderInfo.fullName.trim().slice(0, 150),
+    nationalId: lenderDisplayId,
+    nationalIdMasked: lenderDisplayId,
+    nationalIdHash: lenderHash,
+    registeredAddress: params.lenderInfo.registeredAddress.trim().slice(0, 500),
+    phone: params.lenderInfo.phone.trim().slice(0, 20),
+    email: params.lenderInfo.email.trim().slice(0, 150),
+  };
+
+  // Persist lender PII so future approvals are instant
+  await saveUserPrivatePII(
+    params.lenderUid,
+    {
+      fullName: lenderSnapshot.fullName,
+      rawNationalId: lenderIdClean,
+      existingNationalId: lenderDisplayId,
+      existingNationalIdMasked: lenderDisplayId,
+      existingNationalIdHash: lenderHash,
+      registeredAddress: lenderSnapshot.registeredAddress,
+      phone: lenderSnapshot.phone,
+      email: lenderSnapshot.email,
+    },
+    false
+  );
+
+  const contractId = generateRandomToken(20);
+  const contractNumber = generateContractNumber();
+  const safeContractDate = parseDateParts(params.contractDate).contractDate;
+  const safeContractTime = normalizeTimeHHMM(params.contractTime);
+  const safeDisbursementDate = parseDateParts(params.disbursementDate).contractDate;
+  const safeRepaymentStartDate = parseDateParts(params.repaymentStartDate).contractDate;
+  const safeMaturityDate = parseDateParts(params.maturityDate).contractDate;
+  const borrowerUid = params.request.borrowerUid;
+  const borrowerSnapshot = params.request.borrowerSnapshot;
+
+  const receivingParts = [
+    params.request.receivingBankName,
+    params.request.receivingAccountNo,
+    params.request.receivingAccountName,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const docHash = await computeCanonicalDocumentHash({
+    contractNumber,
+    lenderId: params.lenderUid,
+    borrowerId: borrowerUid,
+    lenderSnapshot,
+    borrowerSnapshot,
+    contractDate: safeContractDate,
+    contractTime: safeContractTime,
+    contractLocation: params.contractLocation.trim().slice(0, 200),
+    disbursementDate: safeDisbursementDate,
+    disbursementMethod: params.disbursementMethod,
+    repaymentStartDate: safeRepaymentStartDate,
+    maturityDate: safeMaturityDate,
+    repaymentType: params.repaymentType,
+    principalAmount: params.calculation.principalAmount,
+    annualInterestRate: params.calculation.annualInterestRate,
+    durationDays: params.calculation.durationDays,
+    totalInterest: params.calculation.totalInterest,
+    totalRepayable: params.calculation.totalRepayable,
+    additionalTerms: (params.additionalTerms || '').trim().slice(0, 3000),
+    version: 1,
+  });
+
+  const nowIso = new Date().toISOString();
+  const contractObj: LoanContract = stripUndefined({
+    id: contractId,
+    contractNumber,
+    loanRequestId: params.request.id,
+    lenderId: params.lenderUid,
+    borrowerId: borrowerUid,
+    activeInviteId: '',
+    lenderSnapshot,
+    borrowerSnapshot,
+    ...(receivingParts ? { borrowerReceivingAccount: receivingParts.slice(0, 300) } : {}),
+    contractDate: safeContractDate,
+    contractTime: safeContractTime,
+    contractLocation: params.contractLocation.trim().slice(0, 200),
+    disbursementDate: safeDisbursementDate,
+    disbursementMethod: params.disbursementMethod,
+    disbursementStatus: 'not_ready',
+    repaymentStartDate: safeRepaymentStartDate,
+    maturityDate: safeMaturityDate,
+    repaymentType: params.repaymentType,
+    principalAmount: params.calculation.principalAmount,
+    principalThaiText: params.calculation.principalThaiText.slice(0, 300),
+    annualInterestRate: params.calculation.annualInterestRate,
+    durationDays: params.calculation.durationDays,
+    totalInterest: params.calculation.totalInterest,
+    totalRepayable: params.calculation.totalRepayable,
+    stampDutyAmount: params.calculation.stampDutyAmount,
+    verifiedPaidPrincipal: 0,
+    verifiedPaidInterest: 0,
+    verifiedPaidTotal: 0,
+    additionalTerms: (params.additionalTerms || '').trim().slice(0, 3000),
+    status: 'pending_borrower',
+    version: 1,
+    isLocked: false,
+    documentHash: docHash,
+    borrowerAcceptedTerms: false,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  });
+
+  const installmentsMap: Record<string, LoanInstallment> = {};
+  for (const item of params.calculation.schedule) {
+    const instId = `inst_${String(item.installmentNumber).padStart(3, '0')}`;
+    installmentsMap[instId] = {
+      id: instId,
+      contractId,
+      lenderId: params.lenderUid,
+      borrowerId: borrowerUid,
+      installmentNumber: item.installmentNumber,
+      dueDate: item.dueDate,
+      principalDue: item.principalDue,
+      interestDue: item.interestDue,
+      totalDue: item.totalDue,
+      paidAmount: 0,
+      status: 'unpaid',
+      updatedAt: nowIso,
+    };
+  }
+
+  const logId = generateRandomToken(16);
+  const auditEntry: AuditLogEntry = {
+    id: logId,
+    contractId,
+    actorUid: params.lenderUid,
+    actorRole: 'lender',
+    actorName: lenderSnapshot.fullName,
+    action: 'APPROVE_LOAN_REQUEST',
+    details: `ผู้ให้กู้อนุมัติคำขอกู้ ${params.request.requestNumber} จำนวน ${params.calculation.principalAmount.toLocaleString('th-TH')} บาท (สัญญา ${contractNumber})`,
+    documentHash: docHash,
+    timestamp: nowIso,
+  };
+
+  const lenderDateRecord = buildDateEntry({
+    contractId,
+    contractNumber,
+    contractDate: safeContractDate,
+    contractTime: safeContractTime,
+    role: 'lender',
+    status: 'pending_borrower',
+    lenderName: lenderSnapshot.fullName,
+    borrowerName: borrowerSnapshot.fullName,
+    principalAmount: params.calculation.principalAmount,
+    annualInterestRate: params.calculation.annualInterestRate,
+    totalInterest: params.calculation.totalInterest,
+    totalRepayable: params.calculation.totalRepayable,
+  });
+
+  // Step 1: Create contract + lender's own indices/categories
+  try {
+    const step1Updates: Record<string, unknown> = {
+      [`สัญญา/${contractId}`]: {
+        info: contractObj,
+        installments: installmentsMap,
+        auditLogs: { [logId]: auditEntry },
+      },
+      [`สัญญาตามผู้ใช้/${params.lenderUid}/${contractId}`]: {
+        contractId,
+        contractNumber,
+        role: 'lender',
+        status: 'pending_borrower',
+        contractDate: safeContractDate,
+        contractTime: safeContractTime,
+        counterpartyName: borrowerSnapshot.fullName,
+        principalAmount: params.calculation.principalAmount,
+        updatedAt: nowIso,
+      },
+      [`วันเดือนปี/${params.lenderUid}/${lenderDateRecord.pathSuffix}`]: lenderDateRecord.entry,
+    };
+
+    const borrowerPerson = buildPersonDirectoryPayload({
+      uid: params.lenderUid,
+      roleTag: 'borrower',
+      snapshot: borrowerSnapshot,
+      contractId,
+      contractNumber,
+      contractDate: safeContractDate,
+      contractTime: safeContractTime,
+    });
+    if (borrowerPerson) {
+      step1Updates[`ข้อมูลบุคคล/${params.lenderUid}/directory/${borrowerPerson.key}`] =
+        borrowerPerson.entry;
+    }
+
+    await rtdbUpdate(ref(activeRtdb), step1Updates);
+
+    // Step 2: Now that สัญญา/{contractId} exists in RTDB, bind borrower index, approve request, and notify borrower
+    const notifId = generateRandomToken(18);
+    const step2Updates: Record<string, unknown> = {
+      [`สัญญาตามผู้ใช้/${borrowerUid}/${contractId}`]: {
+        contractId,
+        contractNumber,
+        role: 'borrower',
+        status: 'pending_borrower',
+        contractDate: safeContractDate,
+        contractTime: safeContractTime,
+        counterpartyName: lenderSnapshot.fullName,
+        principalAmount: params.calculation.principalAmount,
+        updatedAt: nowIso,
+      },
+      [`คำขอกู้/${params.request.id}/status`]: 'approved',
+      [`คำขอกู้/${params.request.id}/reviewedByUid`]: params.lenderUid,
+      [`คำขอกู้/${params.request.id}/reviewedByName`]: lenderSnapshot.fullName,
+      [`คำขอกู้/${params.request.id}/reviewerNote`]: (params.reviewerNote || '').trim().slice(0, 500),
+      [`คำขอกู้/${params.request.id}/approvedAmount`]: params.calculation.principalAmount,
+      [`คำขอกู้/${params.request.id}/approvedInterestRate`]: params.calculation.annualInterestRate,
+      [`คำขอกู้/${params.request.id}/contractId`]: contractId,
+      [`คำขอกู้/${params.request.id}/contractNumber`]: contractNumber,
+      [`คำขอกู้/${params.request.id}/updatedAt`]: nowIso,
+      [`การแจ้งเตือน/${borrowerUid}/${notifId}`]: stripUndefined({
+        id: notifId,
+        recipientUid: borrowerUid,
+        type: 'loan_request_approved' as AppNotificationType,
+        title: 'คำขอกู้ได้รับการอนุมัติแล้ว — กรุณาลงลายมือชื่อ',
+        message: `${lenderSnapshot.fullName} อนุมัติยอด ${params.calculation.principalAmount.toLocaleString('th-TH')} บาท (${contractNumber}) กรุณาเปิดสัญญาเพื่อตรวจสอบและลงลายมือชื่อ`,
+        contractId,
+        requestId: params.request.id,
+        isRead: false,
+        createdAt: nowIso,
+      }),
+    };
+
+    await rtdbUpdate(ref(activeRtdb), step2Updates);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `สัญญา/${contractId}`);
+  }
+
+  return { contractId, contractNumber };
+}
+
+export async function rejectLoanRequest(params: {
+  request: LoanRequest;
+  lenderUid: string;
+  lenderName: string;
+  reviewerNote: string;
+}): Promise<void> {
+  const activeRtdb = rtdb;
+  if (!activeRtdb) return;
+  const nowIso = new Date().toISOString();
+  const notifId = generateRandomToken(18);
+  const note = params.reviewerNote.trim().slice(0, 500) || 'ไม่ผ่านเกณฑ์การพิจารณา';
+
+  try {
+    await rtdbUpdate(ref(activeRtdb), {
+      [`คำขอกู้/${params.request.id}/status`]: 'rejected',
+      [`คำขอกู้/${params.request.id}/reviewedByUid`]: params.lenderUid,
+      [`คำขอกู้/${params.request.id}/reviewedByName`]: params.lenderName.slice(0, 150),
+      [`คำขอกู้/${params.request.id}/reviewerNote`]: note,
+      [`คำขอกู้/${params.request.id}/updatedAt`]: nowIso,
+      [`การแจ้งเตือน/${params.request.borrowerUid}/${notifId}`]: stripUndefined({
+        id: notifId,
+        recipientUid: params.request.borrowerUid,
+        type: 'loan_request_rejected' as AppNotificationType,
+        title: 'แจ้งผลการพิจารณาคำขอกู้',
+        message: `คำขอกู้ ${params.request.requestNumber} ไม่ได้รับการอนุมัติ: ${note}`,
+        requestId: params.request.id,
+        isRead: false,
+        createdAt: nowIso,
+      }),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `คำขอกู้/${params.request.id}`);
+  }
+}
+
+export async function confirmLoanDisbursement(params: {
+  contract: LoanContract;
+  lenderUid: string;
+  lenderName: string;
+  transferDate: string;
+  transferTime: string;
+  transferMethod: DisbursementMethod;
+  referenceNo: string;
+  slipDataUrl?: string;
+  note?: string;
+}): Promise<void> {
+  const activeRtdb = rtdb;
+  if (!activeRtdb) return;
+  const nowIso = new Date().toISOString();
+  const logId = generateRandomToken(16);
+  const safeDate = parseDateParts(params.transferDate).contractDate;
+  const safeTime = normalizeTimeHHMM(params.transferTime);
+  const transferredAtLabel = `${safeDate} ${safeTime} น.`;
+
+  const path = `สัญญา/${params.contract.id}/info`;
+  try {
+    const updates: Record<string, unknown> = {
+      [`${path}/disbursementStatus`]: 'transferred',
+      [`${path}/disbursementDate`]: safeDate,
+      [`${path}/disbursementMethod`]: params.transferMethod,
+      [`${path}/disbursementTransferredAt`]: transferredAtLabel,
+      [`${path}/disbursementReferenceNo`]: params.referenceNo.trim().slice(0, 120),
+      [`${path}/disbursementNote`]: (params.note || '').trim().slice(0, 500),
+      [`${path}/updatedAt`]: nowIso,
+      [`สัญญา/${params.contract.id}/auditLogs/${logId}`]: {
+        id: logId,
+        contractId: params.contract.id,
+        actorUid: params.lenderUid,
+        actorRole: 'lender',
+        actorName: params.lenderName,
+        action: 'DISBURSEMENT_TRANSFERRED',
+        details: `ผู้ให้กู้โอนเงินกู้จำนวน ${params.contract.principalAmount.toLocaleString('th-TH')} บาท เรียบร้อยแล้ว (${transferredAtLabel}${params.referenceNo ? `, อ้างอิง ${params.referenceNo}` : ''})`,
+        timestamp: nowIso,
+      },
+    };
+    if (params.slipDataUrl) {
+      updates[`${path}/disbursementSlipDataUrl`] = params.slipDataUrl;
+    }
+
+    if (params.contract.borrowerId) {
+      const notifId = generateRandomToken(18);
+      updates[`การแจ้งเตือน/${params.contract.borrowerId}/${notifId}`] = stripUndefined({
+        id: notifId,
+        recipientUid: params.contract.borrowerId,
+        type: 'disbursement_transferred' as AppNotificationType,
+        title: 'ผู้ให้กู้โอนเงินให้ท่านเรียบร้อยแล้ว',
+        message: `${params.lenderName} โอนเงินกู้จำนวน ${params.contract.principalAmount.toLocaleString('th-TH')} บาท ตามสัญญา ${params.contract.contractNumber} เมื่อ ${transferredAtLabel}`,
+        contractId: params.contract.id,
+        isRead: false,
+        createdAt: nowIso,
+      });
+    }
+
+    await rtdbUpdate(ref(activeRtdb), updates);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function submitSupportInquiry(params: {
+  uid: string;
+  name: string;
+  phone: string;
+  email: string;
+  topic: string;
+  message: string;
+}): Promise<SupportInquiry> {
+  const activeRtdb = rtdb;
+  const id = generateRandomToken(16);
+  const nowIso = new Date().toISOString();
+  const entry: SupportInquiry = {
+    id,
+    uid: params.uid,
+    name: params.name.trim().slice(0, 150),
+    phone: params.phone.trim().slice(0, 30),
+    email: params.email.trim().slice(0, 150),
+    topic: params.topic.trim().slice(0, 120),
+    message: params.message.trim().slice(0, 1500),
+    status: 'submitted',
+    createdAt: nowIso,
+  };
+  if (activeRtdb) {
+    const path = `ข้อมูลบุคคล/${params.uid}/inquiries/${id}`;
+    try {
+      await rtdbSet(ref(activeRtdb, path), entry);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
+  }
+  return entry;
+}
+
+export async function fetchUserSupportInquiries(uid: string): Promise<SupportInquiry[]> {
+  if (!rtdb) return [];
+  const path = `ข้อมูลบุคคล/${uid}/inquiries`;
+  try {
+    const snap = await rtdbGet(ref(rtdb, path));
+    if (!snap.exists()) return [];
+    const raw = snap.val() as Record<string, SupportInquiry>;
+    return Object.entries(raw)
+      .map(([id, item]) => ({ ...item, id: item?.id || id }))
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchContractsInstallmentsMap(
+  contractIds: string[]
+): Promise<Record<string, LoanInstallment[]>> {
+  const result: Record<string, LoanInstallment[]> = {};
+  const activeRtdb = rtdb;
+  if (!activeRtdb || contractIds.length === 0) return result;
+
+  await Promise.all(
+    contractIds.slice(0, 20).map(async (cid) => {
+      try {
+        const snap = await rtdbGet(ref(activeRtdb, `สัญญา/${cid}/installments`));
+        if (snap.exists()) {
+          const raw = snap.val() as Record<string, LoanInstallment>;
+          result[cid] = Object.entries(raw)
+            .map(([id, item]) => ({ ...item, id: item?.id || id }))
+            .sort((a, b) => a.installmentNumber - b.installmentNumber);
+        } else {
+          result[cid] = [];
+        }
+      } catch {
+        result[cid] = [];
+      }
+    })
+  );
+  return result;
 }

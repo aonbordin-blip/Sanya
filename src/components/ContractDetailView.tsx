@@ -11,19 +11,21 @@ import {
   FilePenLine,
   FileText,
   History,
+  Landmark,
   Link2,
   Lock,
   Printer,
   Receipt,
+  Send,
   ShieldCheck,
   Upload,
   XCircle,
 } from 'lucide-react';
 import { formatFirestoreErrorMessage } from '../lib/firebase';
 import {
+  confirmLoanDisbursement,
   createBorrowerInvite,
   fetchLenderInvites,
-  getAuthIdToken,
   proposeAmendment,
   respondToAmendment,
   reviewPaymentSubmission,
@@ -34,23 +36,31 @@ import {
   subscribeContractDetailBundle,
   type ContractDetailBundle,
 } from '../lib/firestoreService';
+import { downloadContractPdf, downloadReceiptPdf } from '../lib/pdfClient';
 import {
   addMonthsIso,
   calculateEarlyPayoff,
   computeCanonicalDocumentHash,
   CONTRACT_STATUS_LABELS,
   DISBURSEMENT_METHOD_LABELS,
+  DISBURSEMENT_TRANSFER_LABELS,
+  displayPartyNationalId,
   formatCurrencyTHB,
   formatThaiDate,
+  formatThaiDateTime,
+  getCurrentTimeHHMM,
   INSTALLMENT_STATUS_LABELS,
   normalizeThaiIdInput,
   PAYMENT_STATUS_LABELS,
   REPAYMENT_TYPE_LABELS,
   round2,
+  sha256Hex,
   validateThaiNationalId,
 } from '../lib/thaiLegal';
+import { RtdbPermissionGuide } from './RtdbPermissionGuide';
 import { SignaturePad } from './SignaturePad';
 import type {
+  DisbursementMethod,
   LoanInstallment,
   LoanInvite,
   LoanPayment,
@@ -151,9 +161,17 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
   const [amendRate, setAmendRate] = useState('');
   const [amendTerms, setAmendTerms] = useState('');
 
+  // Lender Disbursement Transfer Confirmation state
+  const [transferDate, setTransferDate] = useState<string>(new Date().toISOString().slice(0, 10));
+  const [transferTime, setTransferTime] = useState<string>(() => getCurrentTimeHHMM());
+  const [transferMethod, setTransferMethod] = useState<DisbursementMethod>('bank_transfer');
+  const [transferRef, setTransferRef] = useState('');
+  const [transferNote, setTransferNote] = useState('');
+  const [transferSlipDataUrl, setTransferSlipDataUrl] = useState('');
+
   const refreshInvitesOnly = useCallback(async (lenderId?: string) => {
     if (lenderId === currentUid) {
-      const invList = await fetchLenderInvites(currentUid);
+      const invList = await fetchLenderInvites(currentUid, contractId);
       setInvites(invList.filter((inv) => inv.contractId === contractId));
     }
   }, [contractId, currentUid]);
@@ -182,6 +200,7 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
             setAmendMaturity(addMonthsIso(data.contract.maturityDate, 1));
             setAmendRate(String(data.contract.annualInterestRate));
             setAmendTerms(data.contract.additionalTerms || '');
+            setTransferMethod(data.contract.disbursementMethod || 'bank_transfer');
             const firstUnpaid = data.installments.find((i) => i.status !== 'paid');
             if (firstUnpaid) {
               setSelectedInstallmentId(firstUnpaid.id);
@@ -227,31 +246,12 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
     setBusy(true);
     setActionError(null);
     try {
-      const token = await getAuthIdToken();
-      const resp = await fetch('/api/pdf/contract', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          contract: bundle.contract,
-          installments: bundle.installments,
-          signatures: bundle.signatures,
-          verifyUrl: `${window.location.origin}/?contract=${bundle.contract.id}`,
-        }),
+      await downloadContractPdf({
+        contract: bundle.contract,
+        installments: bundle.installments,
+        signatures: bundle.signatures,
+        verifyUrl: `${window.location.origin}/?contract=${bundle.contract.id}`,
       });
-      if (!resp.ok) {
-        const err = await resp.json().catch(() => ({}));
-        throw new Error(err.error || 'สร้างไฟล์ PDF ไม่สำเร็จ');
-      }
-      const blob = await resp.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `loan-contract-${bundle.contract.contractNumber}-v${bundle.contract.version}.pdf`;
-      a.click();
-      URL.revokeObjectURL(url);
     } catch (err: any) {
       setActionError(err?.message || 'เกิดข้อผิดพลาดในการดาวน์โหลด PDF');
     } finally {
@@ -264,29 +264,11 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
     setBusy(true);
     setActionError(null);
     try {
-      const token = await getAuthIdToken();
-      const resp = await fetch('/api/pdf/receipt', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          contract: bundle.contract,
-          payment,
-          remainingTotal: verifiedRemainingTotal,
-        }),
+      await downloadReceiptPdf({
+        contract: bundle.contract,
+        payment,
+        remainingTotal: verifiedRemainingTotal,
       });
-      if (!resp.ok) {
-        throw new Error('ไม่สามารถสร้างใบรับเงิน PDF ได้');
-      }
-      const blob = await resp.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `receipt-${payment.receiptNumber || payment.id}.pdf`;
-      a.click();
-      URL.revokeObjectURL(url);
     } catch (err: any) {
       setActionError(err?.message || 'ดาวน์โหลดใบรับเงินไม่สำเร็จ');
     } finally {
@@ -314,6 +296,7 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
         principalAmount: bundle.contract.principalAmount,
         annualInterestRate: bundle.contract.annualInterestRate,
         contractDate: bundle.contract.contractDate,
+        contractTime: bundle.contract.contractTime,
         expiresInDays: inviteDays,
       });
       setNewInviteInfo({ token: res.inviteToken, pin: res.verificationPin });
@@ -357,6 +340,13 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
       setActionError('กรุณากรอกเลขประจำตัวประชาชน 13 หลักให้ถูกต้องเพื่อยืนยันตัวตนก่อนลงนาม');
       return;
     }
+    if (bundle.contract.borrowerSnapshot.nationalIdHash) {
+      const enteredHash = await sha256Hex(normalizeThaiIdInput(borrowerSignId));
+      if (enteredHash !== bundle.contract.borrowerSnapshot.nationalIdHash) {
+        setActionError('เลขประจำตัวประชาชน 13 หลักไม่ตรงกับข้อมูลผู้กู้ที่ระบุไว้ในสัญญา');
+        return;
+      }
+    }
     if (!sigDataUrl) {
       setActionError('กรุณาวาดลายมือชื่ออิเล็กทรอนิกส์ในช่องลงนาม');
       return;
@@ -372,7 +362,9 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
         readStartedAt,
         signatureDataUrl: sigDataUrl,
       });
-      setActionSuccess('ผู้กู้ลงลายมือชื่ออิเล็กทรอนิกส์สำเร็จ กำลังรอผู้ให้กู้ลงนามและล็อกเอกสาร');
+      setActionSuccess(
+        'ผู้กู้ลงลายมือชื่ออิเล็กทรอนิกส์สำเร็จ กำลังรอผู้ให้กู้ลงนามและดำเนินการโอนเงิน'
+      );
       setSigDataUrl(null);
       await loadData();
     } catch (err: any) {
@@ -399,12 +391,57 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
         signatureDataUrl: sigDataUrl,
       });
       setActionSuccess(
-        `ลงนามครบทั้งสองฝ่ายและล็อกสัญญา v${bundle.contract.version}.0 เรียบร้อยแล้ว (Hash: ${finalHash.slice(0, 12)}...)`
+        `ลงนามครบทั้งสองฝ่ายและล็อกสัญญา v${bundle.contract.version}.0 เรียบร้อยแล้ว (Hash: ${finalHash.slice(0, 12)}...) สามารถแจ้งโอนเงินให้ผู้กู้ด้านล่างได้ทันที`
       );
       setSigDataUrl(null);
       await loadData();
     } catch (err: any) {
       setActionError(`ลงนามและล็อกสัญญาไม่สำเร็จ: ${formatFirestoreErrorMessage(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleTransferSlipUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const compressed = await compressImageToDataUrl(file);
+      setTransferSlipDataUrl(compressed);
+    } catch (err: any) {
+      setActionError(err?.message || 'ไม่สามารถอ่านไฟล์สลิปโอนเงินได้');
+    }
+  };
+
+  const handleConfirmDisbursement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!bundle) return;
+    setActionError(null);
+    if (transferMethod !== 'cash' && !transferRef.trim() && !transferSlipDataUrl) {
+      setActionError('กรุณากรอกเลขอ้างอิงการโอนหรือแนบสลิปหลักฐานการโอนเงิน');
+      return;
+    }
+    setBusy(true);
+    try {
+      await confirmLoanDisbursement({
+        contract: bundle.contract,
+        lenderUid: currentUid,
+        lenderName: bundle.contract.lenderSnapshot.fullName,
+        transferDate,
+        transferTime,
+        transferMethod,
+        referenceNo: transferRef,
+        slipDataUrl: transferSlipDataUrl || undefined,
+        note: transferNote,
+      });
+      setActionSuccess(
+        'บันทึกสถานะการโอนเงินเรียบร้อยแล้ว ระบบได้ส่งแจ้งเตือนไปยังผู้กู้ทันที'
+      );
+      setTransferRef('');
+      setTransferNote('');
+      setTransferSlipDataUrl('');
+    } catch (err: any) {
+      setActionError(`บันทึกการโอนเงินไม่สำเร็จ: ${formatFirestoreErrorMessage(err)}`);
     } finally {
       setBusy(false);
     }
@@ -635,6 +672,10 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
           </h2>
           <p className="text-xs text-slate-600">
             สถานะ: <strong className="text-[#0F2547]">{CONTRACT_STATUS_LABELS[contract.status]}</strong>
+            {' · '}ทำสัญญาเมื่อ:{' '}
+            <span className="font-mono text-slate-700">
+              {formatThaiDateTime(contract.contractDate, contract.contractTime)}
+            </span>
             {' · '}ยอดคงเหลือที่ยืนยันแล้ว:{' '}
             <strong className="font-mono tabular-nums text-[#0F2547]">
               {formatCurrencyTHB(verifiedRemainingTotal)} บาท
@@ -703,9 +744,13 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
       </div>
 
       {actionError && (
-        <div className="no-print p-4 rounded-2xl border border-red-200 bg-red-50/90 backdrop-blur-md text-red-800 text-xs flex items-start gap-2 overflow-hidden">
-          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span className="min-w-0 flex-1 break-words">{actionError}</span>
+        <div className="no-print p-4 rounded-2xl border border-red-200 bg-red-50/90 backdrop-blur-md text-red-800 text-xs space-y-2 overflow-hidden">
+          <div className="flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span className="min-w-0 flex-1 break-words">{actionError}</span>
+          </div>
+          {(actionError.includes('Realtime Database') ||
+            actionError.includes('database.rules.json')) && <RtdbPermissionGuide />}
         </div>
       )}
       {actionSuccess && (
@@ -843,16 +888,18 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
               </div>
               <div className="text-left sm:text-right text-xs text-slate-600">
                 <div>ทำขึ้น ณ {contract.contractLocation}</div>
-                <div className="font-mono">วันที่ {formatThaiDate(contract.contractDate)}</div>
+                <div className="font-mono">
+                  {formatThaiDateTime(contract.contractDate, contract.contractTime)}
+                </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50 p-4 rounded-lg border border-slate-200/80 text-xs">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200/80 text-xs">
               <div className="space-y-1">
                 <div className="font-semibold text-[#0F2547]">ฝ่ายผู้ให้กู้ (Lender)</div>
                 <div className="font-medium text-slate-900">{contract.lenderSnapshot.fullName}</div>
-                <div className="font-mono text-slate-600">
-                  เลขประจำตัวประชาชน: {contract.lenderSnapshot.nationalIdMasked}
+                <div className="font-mono text-slate-700">
+                  เลขประจำตัวประชาชน: {displayPartyNationalId(contract.lenderSnapshot)}
                 </div>
                 <div className="text-slate-600">ที่อยู่: {contract.lenderSnapshot.registeredAddress}</div>
                 <div className="font-mono text-slate-600">
@@ -863,8 +910,8 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
               <div className="space-y-1">
                 <div className="font-semibold text-[#0F2547]">ฝ่ายผู้กู้ (Borrower)</div>
                 <div className="font-medium text-slate-900">{contract.borrowerSnapshot.fullName}</div>
-                <div className="font-mono text-slate-600">
-                  เลขประจำตัวประชาชน: {contract.borrowerSnapshot.nationalIdMasked}
+                <div className="font-mono text-slate-700">
+                  เลขประจำตัวประชาชน: {displayPartyNationalId(contract.borrowerSnapshot)}
                 </div>
                 <div className="text-slate-600">
                   ที่อยู่ตามเอกสาร: {contract.borrowerSnapshot.registeredAddress}
@@ -876,6 +923,11 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                   โทร: {contract.borrowerSnapshot.phone}
                   {contract.borrowerSnapshot.email ? ` · ${contract.borrowerSnapshot.email}` : ''}
                 </div>
+                {contract.borrowerReceivingAccount && (
+                  <div className="text-slate-700 pt-0.5">
+                    บัญชีรับเงินโอน: <strong>{contract.borrowerReceivingAccount}</strong>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1182,6 +1234,182 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                 {busy ? 'กำลังล็อกเอกสารสัญญา...' : 'ลงลายมือชื่อผู้ให้กู้และล็อกสัญญาสมบูรณ์'}
               </button>
             </form>
+          )}
+
+          {/* Disbursement Status & Lender Transfer Confirmation Panel */}
+          {contract.status !== 'draft' && (
+            <div className="no-print max-w-4xl mx-auto glass-panel rounded-3xl p-5 sm:p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200/60">
+                <div className="flex items-center gap-2.5 text-[#0F2547]">
+                  <Landmark className="w-5 h-5 text-[#0284C7] shrink-0" />
+                  <div>
+                    <h3 className="text-base font-bold">
+                      สถานะการโอนเงินกู้ให้ผู้กู้ (Disbursement)
+                    </h3>
+                    {contract.borrowerReceivingAccount && (
+                      <p className="text-xs text-slate-600 mt-0.5 font-mono">
+                        บัญชีรับเงินของผู้กู้: {contract.borrowerReceivingAccount}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <span
+                  className={`text-xs font-bold whitespace-nowrap ${
+                    contract.disbursementStatus === 'transferred'
+                      ? 'text-emerald-700'
+                      : contract.status === 'active'
+                        ? 'text-amber-700'
+                        : 'text-slate-600'
+                  }`}
+                >
+                  {contract.disbursementStatus === 'transferred'
+                    ? DISBURSEMENT_TRANSFER_LABELS.transferred
+                    : contract.status === 'active'
+                      ? DISBURSEMENT_TRANSFER_LABELS.awaiting_transfer
+                      : DISBURSEMENT_TRANSFER_LABELS.not_ready}
+                </span>
+              </div>
+
+              {contract.disbursementStatus === 'transferred' ? (
+                <div className="p-4 rounded-2xl border border-emerald-200 bg-emerald-50/85 space-y-2 text-xs text-emerald-950">
+                  <div className="flex items-center gap-2 font-bold text-sm text-emerald-800">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>
+                      ผู้ให้กู้โอนเงินกู้จำนวน {formatCurrencyTHB(contract.principalAmount)} บาท เรียบร้อยแล้ว
+                    </span>
+                  </div>
+                  <div className="font-mono text-emerald-900 space-y-1">
+                    <div>
+                      วัน-เวลาที่โอน: {contract.disbursementTransferredAt || formatThaiDate(contract.disbursementDate)} · ช่องทาง:{' '}
+                      {DISBURSEMENT_METHOD_LABELS[contract.disbursementMethod]}
+                    </div>
+                    {contract.disbursementReferenceNo && (
+                      <div>เลขอ้างอิงการโอน: {contract.disbursementReferenceNo}</div>
+                    )}
+                    {contract.disbursementNote && <div>หมายเหตุ: {contract.disbursementNote}</div>}
+                  </div>
+                  {contract.disbursementSlipDataUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setPreviewSlip(contract.disbursementSlipDataUrl || null)}
+                      className="mt-1 inline-flex items-center gap-1.5 px-3.5 min-h-[38px] bg-white border border-emerald-200 text-emerald-900 rounded-xl font-semibold cursor-pointer"
+                    >
+                      ดูสลิปการโอนเงินจากผู้ให้กู้
+                    </button>
+                  )}
+                </div>
+              ) : role === 'lender' && contract.status === 'active' ? (
+                <form onSubmit={handleConfirmDisbursement} className="space-y-4">
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    คู่สัญญาลงนามครบสมบูรณ์แล้ว เมื่อท่านโอนเงินให้ผู้กู้เรียบร้อย กรุณากรอกรายละเอียดด้านล่างเพื่อแจ้งเตือนสถานะไปยังผู้กู้ทันที
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                        ช่องทางที่โอน *
+                      </label>
+                      <select
+                        value={transferMethod}
+                        onChange={(e) => setTransferMethod(e.target.value as DisbursementMethod)}
+                        className="glass-input"
+                      >
+                        {Object.entries(DISBURSEMENT_METHOD_LABELS).map(([k, v]) => (
+                          <option key={k} value={k}>
+                            {v}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                        วันที่โอนเงิน *
+                      </label>
+                      <input
+                        type="date"
+                        required
+                        value={transferDate}
+                        onChange={(e) => setTransferDate(e.target.value)}
+                        className="glass-input font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                        เวลาที่โอน *
+                      </label>
+                      <input
+                        type="time"
+                        required
+                        value={transferTime}
+                        onChange={(e) => setTransferTime(e.target.value)}
+                        className="glass-input font-mono"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                        เลขอ้างอิงสลิป / รายการโอน
+                      </label>
+                      <input
+                        type="text"
+                        value={transferRef}
+                        onChange={(e) => setTransferRef(e.target.value)}
+                        placeholder="เช่น Ref 20261216XXXX"
+                        className="glass-input font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                        แนบสลิปการโอนเงิน (ถ้ามี)
+                      </label>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleTransferSlipUpload}
+                        className="w-full text-xs text-slate-600 file:mr-3 file:min-h-[40px] file:px-3.5 file:rounded-xl file:border file:border-white/85 file:text-xs file:font-semibold file:bg-white/80 file:text-[#0F2547] hover:file:bg-white cursor-pointer"
+                      />
+                      {transferSlipDataUrl && (
+                        <p className="text-[11px] text-emerald-700 mt-1 font-medium">
+                          แนบภาพสลิปโอนเงินเรียบร้อยแล้ว
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                      หมายเหตุถึงผู้กู้ (ถ้ามี)
+                    </label>
+                    <input
+                      type="text"
+                      value={transferNote}
+                      onChange={(e) => setTransferNote(e.target.value)}
+                      placeholder="เช่น โอนเข้าบัญชีที่ระบุเรียบร้อยแล้ว"
+                      className="glass-input"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="inline-flex items-center justify-center gap-2 px-6 min-h-[46px] glass-btn-primary text-xs sm:text-sm font-semibold rounded-2xl disabled:opacity-50 cursor-pointer"
+                  >
+                    <Send className="w-4 h-4" />
+                    {busy ? 'กำลังบันทึก...' : 'ยืนยันโอนเงินเรียบร้อยแล้ว (แจ้งเตือนผู้กู้)'}
+                  </button>
+                </form>
+              ) : (
+                <div className="p-4 glass-inset rounded-2xl text-xs text-slate-700 leading-relaxed">
+                  {contract.status === 'pending_borrower'
+                    ? 'ขั้นตอนถัดไป: ผู้กู้กรุณาตรวจสอบรายละเอียดสัญญาและลงลายมือชื่ออิเล็กทรอนิกส์ด้านบน'
+                    : contract.status === 'pending_lender'
+                      ? role === 'borrower'
+                        ? 'ท่านลงลายมือชื่อเรียบร้อยแล้ว ขณะนี้อยู่ระหว่างรอผู้ให้กู้ลงนามล็อกสัญญาและดำเนินการโอนเงินให้ท่าน'
+                        : 'ผู้กู้ลงนามแล้ว กรุณาลงนามล็อกสัญญาด้านบน จากนั้นระบบจะเปิดให้ยืนยันการโอนเงิน'
+                      : 'ลงนามครบสมบูรณ์แล้ว กำลังรอผู้ให้กู้โอนเงินจำนวน ' +
+                        formatCurrencyTHB(contract.principalAmount) +
+                        ' บาท และแจ้งยืนยันสถานะในระบบ'}
+                </div>
+              )}
+            </div>
           )}
         </div>
       )}

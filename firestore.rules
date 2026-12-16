@@ -131,7 +131,7 @@ service cloud.firestore {
       && data.keys().hasOnly([
         'contractNumber', 'lenderId', 'borrowerId', 'activeInviteId',
         'lenderSnapshot', 'borrowerSnapshot', 'witnessName', 'witnessRelation',
-        'contractDate', 'contractLocation', 'disbursementDate', 'disbursementMethod',
+        'contractDate', 'contractTime', 'contractLocation', 'disbursementDate', 'disbursementMethod',
         'repaymentStartDate', 'maturityDate', 'repaymentType', 'principalAmount',
         'principalThaiText', 'annualInterestRate', 'durationDays', 'totalInterest',
         'totalRepayable', 'stampDutyAmount', 'verifiedPaidPrincipal',
@@ -150,6 +150,7 @@ service cloud.firestore {
       && (!('witnessName' in data) || isOptionalString(data.witnessName, 150))
       && (!('witnessRelation' in data) || isOptionalString(data.witnessRelation, 100))
       && isIsoDate(data.contractDate)
+      && (!('contractTime' in data) || isOptionalString(data.contractTime, 10))
       && (isDraft ? isOptionalString(data.contractLocation, 200) : isNonEmptyString(data.contractLocation, 1, 200))
       && isIsoDate(data.disbursementDate)
       && data.disbursementMethod in ['bank_transfer', 'promptpay', 'cash', 'cheque']
@@ -362,7 +363,7 @@ service cloud.firestore {
       ])
       && data.keys().hasOnly([
         'uid', 'contractId', 'contractNumber', 'role', 'counterpartyName',
-        'contractDate', 'contractYear', 'contractMonth', 'contractDay',
+        'contractDate', 'contractTime', 'contractYear', 'contractMonth', 'contractDay',
         'principalAmount', 'status', 'isDraft', 'updatedAt'
       ])
       && data.uid == userId
@@ -372,6 +373,7 @@ service cloud.firestore {
       && data.role in ['lender', 'borrower']
       && isOptionalString(data.counterpartyName, 150)
       && isIsoDate(data.contractDate)
+      && (!('contractTime' in data) || isOptionalString(data.contractTime, 10))
       && data.contractYear is number && data.contractYear >= 2000 && data.contractYear <= 2200
       && data.contractMonth is number && data.contractMonth >= 1 && data.contractMonth <= 12
       && data.contractDay is number && data.contractDay >= 1 && data.contractDay <= 31
@@ -541,7 +543,7 @@ service cloud.firestore {
             && incoming().isLocked == false
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'activeInviteId', 'lenderSnapshot', 'borrowerSnapshot',
-              'witnessName', 'witnessRelation', 'contractDate', 'contractLocation',
+              'witnessName', 'witnessRelation', 'contractDate', 'contractTime', 'contractLocation',
               'disbursementDate', 'disbursementMethod', 'repaymentStartDate', 'maturityDate',
               'repaymentType', 'principalAmount', 'principalThaiText', 'annualInterestRate',
               'durationDays', 'totalInterest', 'totalRepayable', 'stampDutyAmount',

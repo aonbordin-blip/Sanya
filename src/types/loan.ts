@@ -27,13 +27,32 @@ export type AmendmentStatus =
   | 'approved'
   | 'rejected';
 
+export type LoanRequestStatus = 'pending_review' | 'approved' | 'rejected' | 'cancelled';
+
+export type DisbursementTransferStatus = 'not_ready' | 'awaiting_transfer' | 'transferred';
+
+export type AppNotificationType =
+  | 'loan_request_submitted'
+  | 'loan_request_approved'
+  | 'loan_request_rejected'
+  | 'borrower_signed'
+  | 'lender_signed'
+  | 'disbursement_transferred'
+  | 'payment_submitted'
+  | 'payment_reviewed';
+
 export interface UserPublicProfile {
   uid: string;
   displayName: string;
+  email?: string;
+  authProvider?: string;
   rolePreference: UserRole;
   pdpaAccepted: boolean;
   pdpaAcceptedAt?: string;
   sessionTimeoutMinutes: number;
+  notifyInApp?: boolean;
+  notifyEmail?: boolean;
+  notifyDueReminder?: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -41,17 +60,38 @@ export interface UserPublicProfile {
 export interface UserPrivatePII {
   uid: string;
   fullName: string;
+  firstName?: string;
+  lastName?: string;
+  nationalId?: string;
   nationalIdMasked: string;
   nationalIdHash: string;
   registeredAddress: string;
   currentAddress?: string;
   phone: string;
   email?: string;
+  occupation?: string;
+  monthlyIncome?: number;
+  bankName?: string;
+  bankAccountNo?: string;
+  bankAccountName?: string;
   updatedAt?: unknown;
+}
+
+export interface SupportInquiry {
+  id: string;
+  uid: string;
+  name: string;
+  phone: string;
+  email: string;
+  topic: string;
+  message: string;
+  status: 'submitted' | 'resolved';
+  createdAt: string;
 }
 
 export interface PartySnapshot {
   fullName: string;
+  nationalId?: string;
   nationalIdMasked: string;
   nationalIdHash: string;
   registeredAddress: string;
@@ -60,20 +100,75 @@ export interface PartySnapshot {
   email: string;
 }
 
+export interface LoanRequest {
+  id: string;
+  requestNumber: string;
+  borrowerUid: string;
+  borrowerSnapshot: PartySnapshot;
+  receivingBankName?: string;
+  receivingAccountNo?: string;
+  receivingAccountName?: string;
+  principalAmount: number;
+  repaymentType: RepaymentType;
+  monthlyCount?: number;
+  proposedInterestRate: number;
+  disbursementMethod: DisbursementMethod;
+  repaymentStartDate: string;
+  maturityDate: string;
+  purpose: string;
+  loanReasonCategory?: string;
+  occupation?: string;
+  monthlyIncome?: number;
+  preferredLenderUid?: string;
+  preferredLenderEmail?: string;
+  status: LoanRequestStatus;
+  reviewedByUid?: string;
+  reviewedByName?: string;
+  reviewerNote?: string;
+  approvedAmount?: number;
+  approvedInterestRate?: number;
+  contractId?: string;
+  contractNumber?: string;
+  requestDate: string;
+  requestTime: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AppNotification {
+  id: string;
+  recipientUid: string;
+  type: AppNotificationType;
+  title: string;
+  message: string;
+  contractId?: string;
+  requestId?: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
 export interface LoanContract {
   id: string;
   contractNumber: string;
+  loanRequestId?: string;
   lenderId: string;
   borrowerId: string;
   activeInviteId: string;
   lenderSnapshot: PartySnapshot;
   borrowerSnapshot: PartySnapshot;
+  borrowerReceivingAccount?: string;
   witnessName?: string;
   witnessRelation?: string;
   contractDate: string;
+  contractTime?: string;
   contractLocation: string;
   disbursementDate: string;
   disbursementMethod: DisbursementMethod;
+  disbursementStatus?: DisbursementTransferStatus;
+  disbursementTransferredAt?: string;
+  disbursementReferenceNo?: string;
+  disbursementSlipDataUrl?: string;
+  disbursementNote?: string;
   repaymentStartDate: string;
   maturityDate: string;
   repaymentType: RepaymentType;
@@ -253,12 +348,52 @@ export interface UserContractRecord {
   role: UserRole;
   counterpartyName: string;
   contractDate: string;
+  contractTime?: string;
   contractYear: number;
   contractMonth: number;
   contractDay: number;
   principalAmount: number;
   status: ContractStatus;
   isDraft: boolean;
+  updatedAt?: unknown;
+}
+
+export interface PersonDirectoryEntry {
+  id: string;
+  uid: string;
+  roleTag: 'borrower' | 'lender';
+  fullName: string;
+  nationalId?: string;
+  nationalIdMasked: string;
+  nationalIdHash: string;
+  registeredAddress: string;
+  currentAddress?: string;
+  phone: string;
+  email?: string;
+  lastContractId?: string;
+  lastContractNumber?: string;
+  lastContractDate?: string;
+  lastContractTime?: string;
+  updatedAt?: unknown;
+}
+
+export interface DateCategoryEntry {
+  contractId: string;
+  contractNumber: string;
+  contractDate: string;
+  contractTime: string;
+  contractYear: number;
+  contractMonth: number;
+  contractDay: number;
+  role: UserRole;
+  status: ContractStatus;
+  isDraft: boolean;
+  lenderName: string;
+  borrowerName: string;
+  principalAmount: number;
+  annualInterestRate: number;
+  totalInterest: number;
+  totalRepayable: number;
   updatedAt?: unknown;
 }
 

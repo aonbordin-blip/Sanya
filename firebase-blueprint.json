@@ -23,6 +23,7 @@
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "fullName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "nationalId": { "type": "string", "maxLength": 25 },
         "nationalIdMasked": { "type": "string", "minLength": 13, "maxLength": 20 },
         "nationalIdHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
         "registeredAddress": { "type": "string", "minLength": 1, "maxLength": 500 },
@@ -47,9 +48,16 @@
         "witnessName": { "type": "string", "maxLength": 150 },
         "witnessRelation": { "type": "string", "maxLength": 100 },
         "contractDate": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "contractTime": { "type": "string", "maxLength": 10 },
         "contractLocation": { "type": "string", "minLength": 1, "maxLength": 200 },
         "disbursementDate": { "type": "string", "minLength": 10, "maxLength": 10 },
         "disbursementMethod": { "type": "string", "enum": ["bank_transfer", "promptpay", "cash", "cheque"] },
+        "disbursementStatus": { "type": "string", "enum": ["not_ready", "awaiting_transfer", "transferred"] },
+        "disbursementTransferredAt": { "type": "string", "maxLength": 40 },
+        "disbursementReferenceNo": { "type": "string", "maxLength": 120 },
+        "disbursementNote": { "type": "string", "maxLength": 500 },
+        "borrowerReceivingAccount": { "type": "string", "maxLength": 300 },
+        "loanRequestId": { "type": "string", "maxLength": 128 },
         "repaymentStartDate": { "type": "string", "minLength": 10, "maxLength": 10 },
         "maturityDate": { "type": "string", "minLength": 10, "maxLength": 10 },
         "repaymentType": { "type": "string", "enum": ["lump_sum", "monthly", "custom"] },
@@ -246,6 +254,7 @@
         "role": { "type": "string", "enum": ["lender", "borrower"] },
         "counterpartyName": { "type": "string", "maxLength": 150 },
         "contractDate": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "contractTime": { "type": "string", "maxLength": 10 },
         "contractYear": { "type": "number" },
         "contractMonth": { "type": "number" },
         "contractDay": { "type": "number" },
@@ -255,6 +264,51 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "contractId", "contractNumber", "role", "counterpartyName", "contractDate", "contractYear", "contractMonth", "contractDay", "principalAmount", "status", "isDraft", "updatedAt"]
+    },
+    "LoanRequest": {
+      "title": "LoanRequest",
+      "description": "Borrower loan application submitted for lender review and approval.",
+      "type": "object",
+      "properties": {
+        "requestNumber": { "type": "string", "minLength": 10, "maxLength": 30 },
+        "borrowerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "borrowerSnapshot": { "type": "object" },
+        "receivingBankName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "receivingAccountNo": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "receivingAccountName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "principalAmount": { "type": "number" },
+        "repaymentType": { "type": "string", "enum": ["lump_sum", "monthly", "custom"] },
+        "monthlyCount": { "type": "number" },
+        "proposedInterestRate": { "type": "number" },
+        "disbursementMethod": { "type": "string", "enum": ["bank_transfer", "promptpay", "cash", "cheque"] },
+        "repaymentStartDate": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "maturityDate": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "purpose": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending_review", "approved", "rejected", "cancelled"] },
+        "contractId": { "type": "string", "maxLength": 128 },
+        "contractNumber": { "type": "string", "maxLength": 30 },
+        "requestDate": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "requestTime": { "type": "string", "maxLength": 10 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requestNumber", "borrowerUid", "borrowerSnapshot", "receivingBankName", "receivingAccountNo", "receivingAccountName", "principalAmount", "repaymentType", "proposedInterestRate", "disbursementMethod", "repaymentStartDate", "maturityDate", "status", "requestDate", "requestTime", "createdAt", "updatedAt"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "Real-time notification for borrower and lender workflow milestones.",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": { "type": "string", "enum": ["loan_request_submitted", "loan_request_approved", "loan_request_rejected", "borrower_signed", "lender_signed", "disbursement_transferred", "payment_submitted", "payment_reviewed"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "contractId": { "type": "string", "maxLength": 128 },
+        "requestId": { "type": "string", "maxLength": 128 },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientUid", "type", "title", "message", "isRead", "createdAt"]
     }
   },
   "firestore": {

@@ -9,20 +9,25 @@ import {
   Calculator,
   CheckCircle2,
   Copy,
+  Download,
   FileText,
   Plus,
   Save,
   ShieldCheck,
   Sparkles,
   Trash2,
+  Users,
 } from 'lucide-react';
 import {
   addMonthsIso,
   calculateLoanSchedule,
   DISBURSEMENT_METHOD_LABELS,
+  displayPartyNationalId,
   formatCurrencyTHB,
   formatThaiDate,
-  maskThaiNationalId,
+  formatThaiDateTime,
+  formatThaiNationalId,
+  getCurrentTimeHHMM,
   MONTHLY_TERM_PRESETS,
   normalizeThaiIdInput,
   REPAYMENT_TYPE_LABELS,
@@ -34,9 +39,14 @@ import {
   fetchContractDetailBundle,
   saveOrUpdateContractDraft,
 } from '../lib/firestoreService';
+import { downloadContractPdf } from '../lib/pdfClient';
+import { RtdbPermissionGuide } from './RtdbPermissionGuide';
 import type {
   CustomInstallmentDraft,
   DisbursementMethod,
+  LoanContract,
+  LoanInstallment,
+  PersonDirectoryEntry,
   RepaymentType,
   UserPrivatePII,
 } from '../types/loan';
@@ -47,6 +57,8 @@ interface ContractWizardProps {
   userPii: UserPrivatePII | null;
   activeLenderContractsCount: number;
   draftContractId?: string;
+  prefillBorrower?: PersonDirectoryEntry | null;
+  savedPeople?: PersonDirectoryEntry[];
   onCancel: () => void;
   onCreated: (contractId: string) => void;
 }
@@ -57,6 +69,8 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
   userPii,
   activeLenderContractsCount,
   draftContractId,
+  prefillBorrower,
+  savedPeople = [],
   onCancel,
   onCreated,
 }) => {
@@ -69,9 +83,9 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
   const [activeContractNumber, setActiveContractNumber] = useState<string | undefined>(undefined);
   const [loadingDraft, setLoadingDraft] = useState<boolean>(Boolean(draftContractId));
 
-  // Existing masked/hashed IDs from PII or loaded draft
+  // Existing formatted/hashed IDs from PII or loaded draft
   const [existingLenderMasked, setExistingLenderMasked] = useState<string>(
-    userPii?.nationalIdMasked || ''
+    userPii ? displayPartyNationalId(userPii) : ''
   );
   const [existingLenderHash, setExistingLenderHash] = useState<string>(
     userPii?.nationalIdHash || ''
@@ -81,7 +95,10 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
 
   // Party Info
   const [lenderName, setLenderName] = useState(userPii?.fullName || '');
-  const [lenderNationalId, setLenderNationalId] = useState('');
+  const [lenderNationalId, setLenderNationalId] = useState(() => {
+    const digits = normalizeThaiIdInput(userPii?.nationalId || userPii?.nationalIdMasked || '');
+    return digits.length === 13 ? digits : '';
+  });
   const [lenderAddress, setLenderAddress] = useState(userPii?.registeredAddress || '');
   const [lenderPhone, setLenderPhone] = useState(userPii?.phone || '');
   const [lenderEmail, setLenderEmail] = useState(userPii?.email || userEmail || '');
@@ -98,6 +115,7 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
 
   // Loan Terms
   const [contractDate, setContractDate] = useState(todayIso);
+  const [contractTime, setContractTime] = useState(() => getCurrentTimeHHMM());
   const [contractLocation, setContractLocation] = useState('กรุงเทพมหานคร');
   const [disbursementDate, setDisbursementDate] = useState(todayIso);
   const [disbursementMethod, setDisbursementMethod] =
@@ -132,9 +150,13 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
   const [createdResult, setCreatedResult] = useState<{
     contractId: string;
     contractNumber: string;
+    contract: LoanContract;
+    installments: LoanInstallment[];
     inviteToken?: string;
     verificationPin?: string;
   } | null>(null);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
 
   const reportError = (msg: string) => {
@@ -160,14 +182,24 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
         setActiveContractNumber(c.contractNumber);
 
         setLenderName(c.lenderSnapshot.fullName || userPii?.fullName || '');
-        setExistingLenderMasked(c.lenderSnapshot.nationalIdMasked || '');
+        const lenderDisplay = displayPartyNationalId(c.lenderSnapshot);
+        setExistingLenderMasked(lenderDisplay !== '-' ? lenderDisplay : '');
+        const lenderDigits = normalizeThaiIdInput(
+          c.lenderSnapshot.nationalId || c.lenderSnapshot.nationalIdMasked || ''
+        );
+        if (lenderDigits.length === 13) setLenderNationalId(lenderDigits);
         setExistingLenderHash(c.lenderSnapshot.nationalIdHash || '');
         setLenderAddress(c.lenderSnapshot.registeredAddress || userPii?.registeredAddress || '');
         setLenderPhone(c.lenderSnapshot.phone || userPii?.phone || '');
         setLenderEmail(c.lenderSnapshot.email || userPii?.email || userEmail || '');
 
         setBorrowerName(c.borrowerSnapshot.fullName || '');
-        setExistingBorrowerMasked(c.borrowerSnapshot.nationalIdMasked || '');
+        const borrowerDisplay = displayPartyNationalId(c.borrowerSnapshot);
+        setExistingBorrowerMasked(borrowerDisplay !== '-' ? borrowerDisplay : '');
+        const borrowerDigits = normalizeThaiIdInput(
+          c.borrowerSnapshot.nationalId || c.borrowerSnapshot.nationalIdMasked || ''
+        );
+        if (borrowerDigits.length === 13) setBorrowerNationalId(borrowerDigits);
         setExistingBorrowerHash(c.borrowerSnapshot.nationalIdHash || '');
         setBorrowerRegAddress(c.borrowerSnapshot.registeredAddress || '');
         setBorrowerCurAddress(c.borrowerSnapshot.currentAddress || '');
@@ -178,6 +210,7 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
         setWitnessRelation(c.witnessRelation || '');
 
         setContractDate(c.contractDate || todayIso);
+        setContractTime(c.contractTime || getCurrentTimeHHMM());
         setContractLocation(c.contractLocation || 'กรุงเทพมหานคร');
         setDisbursementDate(c.disbursementDate || todayIso);
         setDisbursementMethod(c.disbursementMethod || 'bank_transfer');
@@ -221,7 +254,12 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
     setLenderAddress((prev) => prev || userPii.registeredAddress || '');
     setLenderPhone((prev) => prev || userPii.phone || '');
     setLenderEmail((prev) => prev || userPii.email || userEmail || '');
-    setExistingLenderMasked((prev) => prev || userPii.nationalIdMasked || '');
+    const digits = normalizeThaiIdInput(userPii.nationalId || userPii.nationalIdMasked || '');
+    if (digits.length === 13) {
+      setLenderNationalId((prev) => prev || digits);
+    }
+    const displayId = displayPartyNationalId(userPii);
+    setExistingLenderMasked((prev) => prev || (displayId !== '-' ? displayId : ''));
     setExistingLenderHash((prev) => prev || userPii.nationalIdHash || '');
   }, [draftContractId, userPii, userEmail]);
 
@@ -231,11 +269,32 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
     setLenderAddress(userPii.registeredAddress || '');
     setLenderPhone(userPii.phone || '');
     setLenderEmail(userPii.email || userEmail || '');
-    setExistingLenderMasked(userPii.nationalIdMasked || '');
+    const displayId = displayPartyNationalId(userPii);
+    setExistingLenderMasked(displayId !== '-' ? displayId : '');
     setExistingLenderHash(userPii.nationalIdHash || '');
-    setLenderNationalId('');
+    const digits = normalizeThaiIdInput(userPii.nationalId || userPii.nationalIdMasked || '');
+    setLenderNationalId(digits.length === 13 ? digits : '');
     setFormError(null);
   };
+
+  const applySavedBorrower = (person: PersonDirectoryEntry) => {
+    setBorrowerName(person.fullName || '');
+    const digits = normalizeThaiIdInput(person.nationalId || person.nationalIdMasked || '');
+    setBorrowerNationalId(digits.length === 13 ? digits : '');
+    const displayId = displayPartyNationalId(person);
+    setExistingBorrowerMasked(displayId !== '-' ? displayId : '');
+    setExistingBorrowerHash(person.nationalIdHash || '');
+    setBorrowerRegAddress(person.registeredAddress || '');
+    setBorrowerCurAddress(person.currentAddress || '');
+    setBorrowerPhone(person.phone || '');
+    setBorrowerEmail(person.email || '');
+    setFormError(null);
+  };
+
+  useEffect(() => {
+    if (draftContractId || !prefillBorrower) return;
+    applySavedBorrower(prefillBorrower);
+  }, [draftContractId, prefillBorrower]);
 
   const effectiveMaturityDate = useMemo(() => {
     if (repaymentType === 'monthly') {
@@ -399,6 +458,7 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
         witnessName,
         witnessRelation,
         contractDate,
+        contractTime,
         contractLocation,
         disbursementDate,
         disbursementMethod,
@@ -466,6 +526,7 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
         witnessName,
         witnessRelation,
         contractDate,
+        contractTime,
         contractLocation,
         disbursementDate,
         disbursementMethod,
@@ -490,6 +551,24 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
     void navigator.clipboard.writeText(value);
     setCopiedField(label);
     setTimeout(() => setCopiedField(null), 2000);
+  };
+
+  const handleDownloadCreatedPdf = async () => {
+    if (!createdResult) return;
+    setDownloadingPdf(true);
+    setPdfError(null);
+    try {
+      await downloadContractPdf({
+        contract: createdResult.contract,
+        installments: createdResult.installments,
+        signatures: [],
+        verifyUrl: `${window.location.origin}/?contract=${createdResult.contractId}`,
+      });
+    } catch (err: any) {
+      setPdfError(err?.message || 'ไม่สามารถดาวน์โหลดไฟล์ PDF ได้ในขณะนี้');
+    } finally {
+      setDownloadingPdf(false);
+    }
   };
 
   if (loadingDraft) {
@@ -528,8 +607,34 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
           <span className="font-mono font-semibold text-[#0F2547]">
             {createdResult.contractNumber}
           </span>{' '}
-          ถูกบันทึกและคำนวณตารางชำระเรียบร้อยแล้ว
+          ({formatThaiDateTime(createdResult.contract.contractDate, createdResult.contract.contractTime)}) ถูกบันทึกและคำนวณตารางชำระเรียบร้อยแล้ว
         </p>
+
+        {pdfError && (
+          <div className="mb-4 p-3.5 rounded-2xl border border-red-200 bg-red-50/90 text-red-800 text-xs flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{pdfError}</span>
+          </div>
+        )}
+
+        <div className="glass-inset rounded-2xl p-4 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-sky-200/70">
+          <div className="text-xs text-slate-700 leading-relaxed">
+            <strong className="text-[#0F2547] block text-sm mb-0.5">
+              ดาวน์โหลดเอกสารสัญญา PDF (A4)
+            </strong>
+            บันทึกไฟล์สัญญากู้ยืมเงินเก็บไว้ที่เครื่องได้ทันที
+          </div>
+          <motion.button
+            whileTap={{ scale: 0.97 }}
+            type="button"
+            disabled={downloadingPdf}
+            onClick={() => void handleDownloadCreatedPdf()}
+            className="inline-flex items-center justify-center gap-2 px-5 min-h-[46px] glass-btn-navy text-xs sm:text-sm font-semibold rounded-2xl whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
+          >
+            <Download className="w-4 h-4" />
+            {downloadingPdf ? 'กำลังสร้าง PDF...' : 'ดาวน์โหลดไฟล์ PDF เก็บไว้ที่เครื่อง'}
+          </motion.button>
+        </div>
 
         {createdResult.inviteToken && createdResult.verificationPin ? (
           <div className="glass-inset rounded-2xl p-4 sm:p-5 mb-6 space-y-4 border border-sky-200/70">
@@ -690,7 +795,11 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
           className="p-4 rounded-2xl border border-red-200 bg-red-50/90 backdrop-blur-md text-red-800 text-xs sm:text-sm flex items-start gap-2.5 overflow-hidden"
         >
           <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-          <span className="min-w-0 flex-1 break-words">{formError}</span>
+          <div className="min-w-0 flex-1 break-words">
+            <div>{formError}</div>
+            {(formError.includes('Realtime Database') ||
+              formError.includes('database.rules.json')) && <RtdbPermissionGuide />}
+          </div>
         </motion.div>
       )}
 
@@ -736,7 +845,7 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  เลขประจำตัวประชาชน 13 หลัก * (จัดเก็บแบบเข้ารหัสแฮชและปกปิด)
+                  เลขประจำตัวประชาชน 13 หลัก *
                 </label>
                 <input
                   type="text"
@@ -758,7 +867,7 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
                     }`}
                   >
                     {validateThaiNationalId(lenderNationalId)
-                      ? `รูปแบบถูกต้อง · แสดงผลในสัญญา: ${maskThaiNationalId(lenderNationalId)}`
+                      ? `รูปแบบถูกต้อง · แสดงผลในสัญญา: ${formatThaiNationalId(lenderNationalId)}`
                       : 'เลขประจำตัวประชาชนยังไม่ครบ 13 หลัก หรือรหัสตรวจสอบไม่ถูกต้อง'}
                   </p>
                 ) : existingLenderHash.length === 64 ? (
@@ -813,9 +922,34 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
 
             {/* Borrower Card */}
             <div className="glass-panel rounded-3xl p-5 sm:p-6 space-y-4">
-              <h3 className="text-base font-bold text-[#0F2547] pb-3 border-b border-slate-200/60">
-                ข้อมูลผู้กู้ (Borrower)
-              </h3>
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200/60">
+                <h3 className="text-base font-bold text-[#0F2547]">
+                  ข้อมูลผู้กู้ (Borrower)
+                </h3>
+                {savedPeople.filter((p) => p.roleTag === 'borrower').length > 0 && (
+                  <div className="flex items-center gap-1.5">
+                    <Users className="w-3.5 h-3.5 text-[#0284C7] shrink-0" />
+                    <select
+                      aria-label="ดึงจากข้อมูลบุคคลที่บันทึกไว้"
+                      defaultValue=""
+                      onChange={(e) => {
+                        const chosen = savedPeople.find((p) => p.id === e.target.value);
+                        if (chosen) applySavedBorrower(chosen);
+                      }}
+                      className="glass-input !w-auto !py-1.5 !px-2.5 !text-xs"
+                    >
+                      <option value="">ดึงจากข้อมูลบุคคล...</option>
+                      {savedPeople
+                        .filter((p) => p.roleTag === 'borrower')
+                        .map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.fullName} ({displayPartyNationalId(p) !== '-' ? displayPartyNationalId(p) : p.phone || '-'})
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                )}
+              </div>
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">
                   ชื่อและนามสกุล *
@@ -830,7 +964,7 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  เลขประจำตัวประชาชน 13 หลัก * (ใช้ตรวจสอบตัวตนผู้กู้เมื่อเปิดลิงก์เชิญ)
+                  เลขประจำตัวประชาชน 13 หลัก * (ระบุในสัญญาและใช้ตรวจสอบตัวตนผู้กู้)
                 </label>
                 <input
                   type="text"
@@ -852,7 +986,7 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
                     }`}
                   >
                     {validateThaiNationalId(borrowerNationalId)
-                      ? `รูปแบบถูกต้อง · แสดงผลในสัญญา: ${maskThaiNationalId(borrowerNationalId)}`
+                      ? `รูปแบบถูกต้อง · แสดงผลในสัญญา: ${formatThaiNationalId(borrowerNationalId)}`
                       : 'เลขประจำตัวประชาชนยังไม่ครบ 13 หลัก หรือรหัสตรวจสอบไม่ถูกต้อง'}
                   </p>
                 ) : existingBorrowerHash.length === 64 ? (
@@ -957,7 +1091,7 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
                 รายละเอียดการกู้ยืมและเงื่อนไขการชำระคืน
               </h3>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1.5">
                     วันที่ทำสัญญา *
@@ -966,6 +1100,17 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
                     type="date"
                     value={contractDate}
                     onChange={(e) => setContractDate(e.target.value)}
+                    className="glass-input font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    เวลาที่ทำสัญญา *
+                  </label>
+                  <input
+                    type="time"
+                    value={contractTime}
+                    onChange={(e) => setContractTime(e.target.value)}
                     className="glass-input font-mono"
                   />
                 </div>
@@ -1464,7 +1609,7 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
                 <div className="text-xs text-slate-600 font-mono">
                   เลขบัตร:{' '}
                   {lenderNationalId
-                    ? maskThaiNationalId(lenderNationalId)
+                    ? formatThaiNationalId(lenderNationalId)
                     : existingLenderMasked || '-'}
                 </div>
                 <div className="text-xs text-slate-600">ที่อยู่: {lenderAddress || '-'}</div>
@@ -1476,7 +1621,7 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
                 <div className="text-xs text-slate-600 font-mono">
                   เลขบัตร:{' '}
                   {borrowerNationalId
-                    ? maskThaiNationalId(borrowerNationalId)
+                    ? formatThaiNationalId(borrowerNationalId)
                     : existingBorrowerMasked || '-'}
                 </div>
                 <div className="text-xs text-slate-600">
@@ -1487,6 +1632,12 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 p-4 glass-inset rounded-2xl text-xs">
+              <div className="col-span-2 sm:col-span-4 pb-2 border-b border-slate-200/60 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-slate-500">วันเดือนปีและเวลาที่ทำสัญญา</span>
+                <span className="font-mono font-semibold text-[#0F2547]">
+                  {formatThaiDateTime(contractDate, contractTime)} · ณ {contractLocation || '-'}
+                </span>
+              </div>
               <div>
                 <span className="text-slate-500 block">จำนวนเงินต้น</span>
                 <span className="font-mono font-bold text-sm text-[#0F2547] tabular-nums">
@@ -1561,7 +1712,11 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
             className="p-4 rounded-2xl border border-red-200 bg-red-50/95 backdrop-blur-md text-red-800 text-xs sm:text-sm flex items-start gap-2.5 shadow-sm overflow-hidden"
           >
             <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-            <span className="min-w-0 flex-1 break-words">{formError}</span>
+            <div className="min-w-0 flex-1 break-words">
+              <div>{formError}</div>
+              {(formError.includes('Realtime Database') ||
+                formError.includes('database.rules.json')) && <RtdbPermissionGuide />}
+            </div>
           </motion.div>
         )}
 

@@ -90,8 +90,8 @@
   .glass-dark {
     background: linear-gradient(
       165deg,
-      rgba(15, 37, 71, 0.9) 0%,
-      rgba(7, 19, 38, 0.94) 100%
+      rgba(15, 37, 71, 0.92) 0%,
+      rgba(7, 19, 38, 0.96) 100%
     );
     backdrop-filter: blur(24px) saturate(160%);
     -webkit-backdrop-filter: blur(24px) saturate(160%);
@@ -101,24 +101,35 @@
       inset 0 1px 0 rgba(255, 255, 255, 0.2);
   }
 
+  .glass-executive {
+    background:
+      radial-gradient(circle at 92% 14%, rgba(56, 189, 248, 0.22) 0%, transparent 42%),
+      radial-gradient(circle at 12% 90%, rgba(212, 175, 55, 0.12) 0%, transparent 46%),
+      linear-gradient(135deg, #071326 0%, #0F2547 56%, #143361 100%);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow:
+      0 24px 54px -20px rgba(7, 19, 38, 0.55),
+      inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  }
+
   .glass-header {
-    background: rgba(255, 255, 255, 0.72);
+    background: rgba(255, 255, 255, 0.84);
     backdrop-filter: blur(22px) saturate(175%);
     -webkit-backdrop-filter: blur(22px) saturate(175%);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.85);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.9);
     box-shadow:
       0 8px 24px -16px rgba(15, 37, 71, 0.16),
       inset 0 -1px 0 rgba(14, 165, 233, 0.1);
   }
 
   .glass-tabbar {
-    background: rgba(255, 255, 255, 0.8);
+    background: rgba(255, 255, 255, 0.95);
     backdrop-filter: blur(24px) saturate(180%);
     -webkit-backdrop-filter: blur(24px) saturate(180%);
-    border-top: 1px solid rgba(255, 255, 255, 0.92);
+    border-top: 1px solid rgba(203, 213, 225, 0.75);
     box-shadow:
       0 -12px 32px -14px rgba(15, 37, 71, 0.18),
-      inset 0 1px 0 rgba(255, 255, 255, 0.95);
+      inset 0 1px 0 rgba(255, 255, 255, 0.98);
   }
 
   .glass-input {
@@ -193,6 +204,82 @@
 
   .glass-btn-ghost:hover:not(:disabled) {
     background: rgba(255, 255, 255, 0.9);
+  }
+
+  .royal-wave-header {
+    background:
+      radial-gradient(circle at 88% 15%, rgba(56, 189, 248, 0.32) 0%, transparent 45%),
+      radial-gradient(circle at 12% 95%, rgba(245, 158, 11, 0.16) 0%, transparent 42%),
+      linear-gradient(135deg, #0B3B9E 0%, #1559D4 55%, #0D47B8 100%);
+    box-shadow:
+      0 14px 30px -14px rgba(13, 71, 184, 0.45),
+      inset 0 -2px 0 rgba(245, 158, 11, 0.45);
+  }
+
+  .royal-btn {
+    background: linear-gradient(180deg, #1E6BF1 0%, #0D47B8 100%);
+    color: #FFFFFF;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    box-shadow:
+      0 12px 24px -10px rgba(13, 71, 184, 0.55),
+      inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), filter 150ms ease;
+  }
+
+  .royal-btn:hover:not(:disabled) {
+    filter: brightness(1.06);
+  }
+
+  .royal-btn:active:not(:disabled) {
+    transform: scale(0.985);
+  }
+
+  .royal-outline-btn {
+    background: rgba(255, 255, 255, 0.94);
+    color: #0D47B8;
+    border: 1.5px solid #1E6BF1;
+    box-shadow: 0 8px 18px -12px rgba(13, 71, 184, 0.3);
+    transition: background-color 150ms ease, transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .royal-outline-btn:hover:not(:disabled) {
+    background: #F0F7FF;
+  }
+
+  .royal-outline-btn:active:not(:disabled) {
+    transform: scale(0.985);
+  }
+
+  .royal-range {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 8px;
+    border-radius: 9999px;
+    background: #DCE8FB;
+    outline: none;
+  }
+
+  .royal-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 24px;
+    height: 24px;
+    border-radius: 9999px;
+    background: linear-gradient(135deg, #38BDF8 0%, #0D47B8 100%);
+    border: 3px solid #FFFFFF;
+    box-shadow: 0 4px 12px rgba(13, 71, 184, 0.45);
+    cursor: pointer;
+  }
+
+  .royal-range::-moz-range-thumb {
+    width: 24px;
+    height: 24px;
+    border-radius: 9999px;
+    background: linear-gradient(135deg, #38BDF8 0%, #0D47B8 100%);
+    border: 3px solid #FFFFFF;
+    box-shadow: 0 4px 12px rgba(13, 71, 184, 0.45);
+    cursor: pointer;
   }
 }
 

@@ -4,9 +4,22 @@ import type {
   LoanContract,
   LoanInstallment,
   RepaymentType,
+  UserRole,
 } from '../types/loan';
 
 export const MONTHLY_TERM_PRESETS = [3, 6, 9, 12, 18, 24] as const;
+
+export const REGISTERED_LENDER_EMAILS = ['aon.bordin@gmail.com'] as const;
+
+export function isRegisteredLenderEmail(email?: string | null): boolean {
+  const normalized = (email || '').trim().toLowerCase();
+  if (!normalized) return false;
+  return (REGISTERED_LENDER_EMAILS as readonly string[]).includes(normalized);
+}
+
+export function resolveRoleForEmail(email?: string | null): UserRole {
+  return isRegisteredLenderEmail(email) ? 'lender' : 'borrower';
+}
 
 const THAI_DIGITS = ['ศูนย์', 'หนึ่ง', 'สอง', 'สาม', 'สี่', 'ห้า', 'หก', 'เจ็ด', 'แปด', 'เก้า'];
 const THAI_SCALES = ['', 'สิบ', 'ร้อย', 'พัน', 'หมื่น', 'แสน', 'ล้าน'];
@@ -79,6 +92,29 @@ export function validateThaiNationalId(raw: string): boolean {
   return checkDigit === parseInt(id[12], 10);
 }
 
+export function formatThaiNationalId(raw: string): string {
+  const id = normalizeThaiIdInput(raw);
+  if (id.length !== 13) return raw.trim() || '-';
+  return `${id[0]}-${id.slice(1, 5)}-${id.slice(5, 10)}-${id.slice(10, 12)}-${id[12]}`;
+}
+
+export function displayPartyNationalId(party?: {
+  nationalId?: string;
+  nationalIdMasked?: string;
+} | null): string {
+  if (!party) return '-';
+  const directDigits = normalizeThaiIdInput(party.nationalId || '');
+  if (directDigits.length === 13) {
+    return formatThaiNationalId(directDigits);
+  }
+  const maskedDigits = normalizeThaiIdInput(party.nationalIdMasked || '');
+  if (maskedDigits.length === 13) {
+    return formatThaiNationalId(maskedDigits);
+  }
+  const fallback = (party.nationalId || party.nationalIdMasked || '').trim();
+  return fallback || '-';
+}
+
 export function maskThaiNationalId(raw: string): string {
   const id = normalizeThaiIdInput(raw);
   if (id.length !== 13) return 'x-xxxx-xxxxx-xx-x';
@@ -101,6 +137,7 @@ export async function computeCanonicalDocumentHash(
     | 'lenderSnapshot'
     | 'borrowerSnapshot'
     | 'contractDate'
+    | 'contractTime'
     | 'contractLocation'
     | 'disbursementDate'
     | 'disbursementMethod'
@@ -123,6 +160,7 @@ export async function computeCanonicalDocumentHash(
     lenderSnapshot: contract.lenderSnapshot,
     borrowerSnapshot: contract.borrowerSnapshot,
     contractDate: contract.contractDate,
+    ...(contract.contractTime ? { contractTime: contract.contractTime } : {}),
     contractLocation: contract.contractLocation,
     disbursementDate: contract.disbursementDate,
     disbursementMethod: contract.disbursementMethod,
@@ -429,6 +467,19 @@ export function formatThaiDate(isoDate?: string): string {
   return `${day} ${THAI_MONTHS_SHORT[monthIdx] || match[2]} ${yearBe}`;
 }
 
+export function getCurrentTimeHHMM(): string {
+  const now = new Date();
+  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+}
+
+export function formatThaiDateTime(isoDate?: string, timeHHMM?: string): string {
+  const dateStr = formatThaiDate(isoDate);
+  if (!timeHHMM || !/^\d{2}:\d{2}$/.test(timeHHMM.trim())) {
+    return dateStr;
+  }
+  return `${dateStr} เวลา ${timeHHMM.trim()} น.`;
+}
+
 export function generateContractNumber(): string {
   const now = new Date();
   const ym = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -440,6 +491,19 @@ export function generateContractNumber(): string {
     suffix += chars[bytes[i] % chars.length];
   }
   return `LN-${ym}-${suffix}`;
+}
+
+export function generateRequestNumber(): string {
+  const now = new Date();
+  const ym = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = new Uint8Array(6);
+  crypto.getRandomValues(bytes);
+  let suffix = '';
+  for (let i = 0; i < 6; i++) {
+    suffix += chars[bytes[i] % chars.length];
+  }
+  return `REQ-${ym}-${suffix}`;
 }
 
 export function generateRandomToken(length = 28): string {
@@ -479,6 +543,19 @@ export const CONTRACT_STATUS_LABELS: Record<string, string> = {
   active: 'มีผลบังคับใช้ / อยู่ระหว่างชำระ',
   completed: 'ชำระครบถ้วนแล้ว',
   cancelled: 'ยกเลิกแล้ว',
+};
+
+export const LOAN_REQUEST_STATUS_LABELS: Record<string, string> = {
+  pending_review: 'รอผู้ให้กู้พิจารณา',
+  approved: 'อนุมัติแล้ว — รอลงนามสัญญา',
+  rejected: 'ไม่ผ่านการอนุมัติ',
+  cancelled: 'ยกเลิกคำขอแล้ว',
+};
+
+export const DISBURSEMENT_TRANSFER_LABELS: Record<string, string> = {
+  not_ready: 'รอลงนามสัญญาให้ครบถ้วน',
+  awaiting_transfer: 'ลงนามแล้ว — รอผู้ให้กู้โอนเงิน',
+  transferred: 'ผู้ให้กู้โอนเงินเรียบร้อยแล้ว',
 };
 
 export const INSTALLMENT_STATUS_LABELS: Record<string, string> = {
