@@ -1,0 +1,6 @@
+{
+  "name": "SanyaTrust — แพลตฟอร์มสัญญากู้ยืมเงินส่วนบุคคลออนไลน์",
+  "description": "ระบบจัดทำ บริหาร และลงนามสัญญากู้ยืมเงินระหว่างบุคคลอย่างถูกต้องตามกฎหมายไทย พร้อมคำนวณดอกเบี้ย เอกสาร PDF ภาษาไทย และระบบความปลอดภัยตาม PDPA",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,1816 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  Calculator,
+  CheckCircle2,
+  Clock,
+  Copy,
+  Download,
+  FileCheck2,
+  FilePenLine,
+  FileText,
+  History,
+  Link2,
+  Lock,
+  Printer,
+  Receipt,
+  ShieldCheck,
+  Upload,
+  XCircle,
+} from 'lucide-react';
+import { formatFirestoreErrorMessage } from '../lib/firebase';
+import {
+  createBorrowerInvite,
+  fetchLenderInvites,
+  getAuthIdToken,
+  proposeAmendment,
+  respondToAmendment,
+  reviewPaymentSubmission,
+  revokeInvite,
+  submitBorrowerSignature,
+  submitLenderSignatureAndLock,
+  submitPaymentWithSlip,
+  subscribeContractDetailBundle,
+  type ContractDetailBundle,
+} from '../lib/firestoreService';
+import {
+  addMonthsIso,
+  calculateEarlyPayoff,
+  computeCanonicalDocumentHash,
+  CONTRACT_STATUS_LABELS,
+  DISBURSEMENT_METHOD_LABELS,
+  formatCurrencyTHB,
+  formatThaiDate,
+  INSTALLMENT_STATUS_LABELS,
+  normalizeThaiIdInput,
+  PAYMENT_STATUS_LABELS,
+  REPAYMENT_TYPE_LABELS,
+  round2,
+  validateThaiNationalId,
+} from '../lib/thaiLegal';
+import { SignaturePad } from './SignaturePad';
+import type {
+  LoanInstallment,
+  LoanInvite,
+  LoanPayment,
+} from '../types/loan';
+
+interface ContractDetailViewProps {
+  contractId: string;
+  currentUid: string;
+  currentUserName: string;
+  onEditDraft?: (contractId: string) => void;
+  onBack: () => void;
+}
+
+async function compressImageToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 1000;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('ไม่สามารถประมวลผลรูปภาพได้'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+        if (dataUrl.length > 340000) {
+          resolve(canvas.toDataURL('image/jpeg', 0.5));
+        } else {
+          resolve(dataUrl);
+        }
+      };
+      img.onerror = () => reject(new Error('ไฟล์รูปภาพไม่ถูกต้อง'));
+      img.src = String(reader.result);
+    };
+    reader.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์ได้'));
+    reader.readAsDataURL(file);
+  });
+}
+
+export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
+  contractId,
+  currentUid,
+  currentUserName,
+  onEditDraft,
+  onBack,
+}) => {
+  const [bundle, setBundle] = useState<ContractDetailBundle | null>(null);
+  const [invites, setInvites] = useState<LoanInvite[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState<'document' | 'payments' | 'amendments' | 'audit'>('document');
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // Hash verification state
+  const [hashVerified, setHashVerified] = useState<boolean | null>(null);
+
+  // Invite creation state
+  const [newInviteInfo, setNewInviteInfo] = useState<{ token: string; pin: string } | null>(null);
+  const [inviteDays, setInviteDays] = useState(7);
+
+  // Signing states
+  const [readStartedAt] = useState<string>(() => new Date().toISOString());
+  const [checkReadFull, setCheckReadFull] = useState(false);
+  const [checkUnderstandTerms, setCheckUnderstandTerms] = useState(false);
+  const [checkIntentLegal, setCheckIntentLegal] = useState(false);
+  const [borrowerSignId, setBorrowerSignId] = useState('');
+  const [sigDataUrl, setSigDataUrl] = useState<string | null>(null);
+
+  // Payment submission state
+  const [selectedInstallmentId, setSelectedInstallmentId] = useState<string>('');
+  const [payAmount, setPayAmount] = useState<string>('');
+  const [payDate, setPayDate] = useState<string>(new Date().toISOString().slice(0, 10));
+  const [payMethod, setPayMethod] = useState<LoanPayment['paymentMethod']>('bank_transfer');
+  const [payRef, setPayRef] = useState<string>('');
+  const [slipDataUrl, setSlipDataUrl] = useState<string>('');
+  const [previewSlip, setPreviewSlip] = useState<string | null>(null);
+  const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
+  const [earlyPayoffDate, setEarlyPayoffDate] = useState<string>(
+    new Date().toISOString().slice(0, 10)
+  );
+
+  // Amendment proposal state
+  const [amendTitle, setAmendTitle] = useState('');
+  const [amendSummary, setAmendSummary] = useState('');
+  const [amendMaturity, setAmendMaturity] = useState('');
+  const [amendRate, setAmendRate] = useState('');
+  const [amendTerms, setAmendTerms] = useState('');
+
+  const refreshInvitesOnly = useCallback(async (lenderId?: string) => {
+    if (lenderId === currentUid) {
+      const invList = await fetchLenderInvites(currentUid);
+      setInvites(invList.filter((inv) => inv.contractId === contractId));
+    }
+  }, [contractId, currentUid]);
+
+  const loadData = useCallback(async () => {
+    await refreshInvitesOnly(bundle?.contract.lenderId);
+  }, [refreshInvitesOnly, bundle?.contract.lenderId]);
+
+  useEffect(() => {
+    setLoading(true);
+    setActionError(null);
+    let initialized = false;
+    const unsub = subscribeContractDetailBundle(
+      contractId,
+      (data) => {
+        setBundle(data);
+        setLoading(false);
+        if (data) {
+          void computeCanonicalDocumentHash(data.contract).then((computedHash) => {
+            setHashVerified(
+              !data.contract.documentHash || computedHash === data.contract.documentHash
+            );
+          });
+          if (!initialized) {
+            initialized = true;
+            setAmendMaturity(addMonthsIso(data.contract.maturityDate, 1));
+            setAmendRate(String(data.contract.annualInterestRate));
+            setAmendTerms(data.contract.additionalTerms || '');
+            const firstUnpaid = data.installments.find((i) => i.status !== 'paid');
+            if (firstUnpaid) {
+              setSelectedInstallmentId(firstUnpaid.id);
+              setPayAmount(String(round2(firstUnpaid.totalDue - (firstUnpaid.paidAmount || 0))));
+            }
+            if (data.contract.lenderId === currentUid) {
+              void refreshInvitesOnly(data.contract.lenderId);
+            }
+          }
+        }
+      },
+      (err: any) => {
+        setLoading(false);
+        setActionError(`ไม่สามารถซิงค์รายละเอียดสัญญาได้: ${formatFirestoreErrorMessage(err)}`);
+      }
+    );
+    return unsub;
+  }, [contractId, currentUid, refreshInvitesOnly]);
+
+  const role = useMemo(() => {
+    if (!bundle) return null;
+    if (bundle.contract.lenderId === currentUid) return 'lender' as const;
+    if (bundle.contract.borrowerId === currentUid) return 'borrower' as const;
+    return null;
+  }, [bundle, currentUid]);
+
+  const verifiedRemainingTotal = useMemo(() => {
+    if (!bundle) return 0;
+    return Math.max(0, round2(bundle.contract.totalRepayable - bundle.contract.verifiedPaidTotal));
+  }, [bundle]);
+
+  const earlyPayoffSummary = useMemo(() => {
+    if (!bundle) return null;
+    return calculateEarlyPayoff({
+      contract: bundle.contract,
+      installments: bundle.installments,
+      payoffDate: earlyPayoffDate,
+    });
+  }, [bundle, earlyPayoffDate]);
+
+  const handleDownloadContractPdf = async () => {
+    if (!bundle) return;
+    setBusy(true);
+    setActionError(null);
+    try {
+      const token = await getAuthIdToken();
+      const resp = await fetch('/api/pdf/contract', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          contract: bundle.contract,
+          installments: bundle.installments,
+          signatures: bundle.signatures,
+          verifyUrl: `${window.location.origin}/?contract=${bundle.contract.id}`,
+        }),
+      });
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({}));
+        throw new Error(err.error || 'สร้างไฟล์ PDF ไม่สำเร็จ');
+      }
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `loan-contract-${bundle.contract.contractNumber}-v${bundle.contract.version}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err: any) {
+      setActionError(err?.message || 'เกิดข้อผิดพลาดในการดาวน์โหลด PDF');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDownloadReceiptPdf = async (payment: LoanPayment) => {
+    if (!bundle) return;
+    setBusy(true);
+    setActionError(null);
+    try {
+      const token = await getAuthIdToken();
+      const resp = await fetch('/api/pdf/receipt', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          contract: bundle.contract,
+          payment,
+          remainingTotal: verifiedRemainingTotal,
+        }),
+      });
+      if (!resp.ok) {
+        throw new Error('ไม่สามารถสร้างใบรับเงิน PDF ได้');
+      }
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `receipt-${payment.receiptNumber || payment.id}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err: any) {
+      setActionError(err?.message || 'ดาวน์โหลดใบรับเงินไม่สำเร็จ');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateInvite = async () => {
+    if (!bundle) return;
+    setActionError(null);
+    setActionSuccess(null);
+    if (!/^[a-f0-9]{64}$/.test(bundle.contract.borrowerSnapshot.nationalIdHash || '')) {
+      setActionError('ข้อมูลผู้กู้และเลขประจำตัวประชาชน 13 หลักยังไม่ครบถ้วน กรุณากด "แก้ไขแบบร่างต่อ" เพื่อกรอกข้อมูลให้ครบก่อนสร้างลิงก์เชิญ');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await createBorrowerInvite({
+        contractId: bundle.contract.id,
+        contractNumber: bundle.contract.contractNumber,
+        lenderUid: currentUid,
+        lenderDisplayName: bundle.contract.lenderSnapshot.fullName,
+        borrowerDisplayName: bundle.contract.borrowerSnapshot.fullName,
+        borrowerNationalIdHash: bundle.contract.borrowerSnapshot.nationalIdHash,
+        principalAmount: bundle.contract.principalAmount,
+        annualInterestRate: bundle.contract.annualInterestRate,
+        contractDate: bundle.contract.contractDate,
+        expiresInDays: inviteDays,
+      });
+      setNewInviteInfo({ token: res.inviteToken, pin: res.verificationPin });
+      setActionSuccess('สร้างลิงก์เชิญใหม่และรหัสยืนยัน 6 หลักเรียบร้อยแล้ว');
+      await loadData();
+    } catch (err: any) {
+      setActionError(`สร้างลิงก์เชิญไม่สำเร็จ: ${formatFirestoreErrorMessage(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRevokeInvite = async (inviteId: string) => {
+    if (!bundle) return;
+    setBusy(true);
+    try {
+      await revokeInvite(
+        inviteId,
+        bundle.contract.id,
+        currentUid,
+        bundle.contract.lenderSnapshot.fullName
+      );
+      setActionSuccess('เพิกถอนลิงก์เชิญเรียบร้อยแล้ว');
+      await loadData();
+    } catch (err: any) {
+      setActionError(`เพิกถอนลิงก์ไม่สำเร็จ: ${formatFirestoreErrorMessage(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleBorrowerSign = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!bundle) return;
+    setActionError(null);
+    if (!checkReadFull || !checkUnderstandTerms || !checkIntentLegal) {
+      setActionError('กรุณาติ๊กยืนยันการอ่านและยอมรับเงื่อนไขครบทั้ง 3 ข้อ');
+      return;
+    }
+    if (!validateThaiNationalId(borrowerSignId)) {
+      setActionError('กรุณากรอกเลขประจำตัวประชาชน 13 หลักให้ถูกต้องเพื่อยืนยันตัวตนก่อนลงนาม');
+      return;
+    }
+    if (!sigDataUrl) {
+      setActionError('กรุณาวาดลายมือชื่ออิเล็กทรอนิกส์ในช่องลงนาม');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      await submitBorrowerSignature({
+        contract: bundle.contract,
+        borrowerUid: currentUid,
+        borrowerName: bundle.contract.borrowerSnapshot.fullName,
+        rawNationalId: borrowerSignId,
+        readStartedAt,
+        signatureDataUrl: sigDataUrl,
+      });
+      setActionSuccess('ผู้กู้ลงลายมือชื่ออิเล็กทรอนิกส์สำเร็จ กำลังรอผู้ให้กู้ลงนามและล็อกเอกสาร');
+      setSigDataUrl(null);
+      await loadData();
+    } catch (err: any) {
+      setActionError(`ลงนามไม่สำเร็จ: ${formatFirestoreErrorMessage(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleLenderSignAndLock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!bundle) return;
+    setActionError(null);
+    if (!sigDataUrl) {
+      setActionError('กรุณาวาดลายมือชื่ออิเล็กทรอนิกส์ของผู้ให้กู้');
+      return;
+    }
+    setBusy(true);
+    try {
+      const finalHash = await submitLenderSignatureAndLock({
+        contract: bundle.contract,
+        lenderUid: currentUid,
+        lenderName: bundle.contract.lenderSnapshot.fullName,
+        signatureDataUrl: sigDataUrl,
+      });
+      setActionSuccess(
+        `ลงนามครบทั้งสองฝ่ายและล็อกสัญญา v${bundle.contract.version}.0 เรียบร้อยแล้ว (Hash: ${finalHash.slice(0, 12)}...)`
+      );
+      setSigDataUrl(null);
+      await loadData();
+    } catch (err: any) {
+      setActionError(`ลงนามและล็อกสัญญาไม่สำเร็จ: ${formatFirestoreErrorMessage(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSlipUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const compressed = await compressImageToDataUrl(file);
+      setSlipDataUrl(compressed);
+    } catch (err: any) {
+      setActionError(err?.message || 'ไม่สามารถอ่านไฟล์สลิปได้');
+    }
+  };
+
+  const handlePaymentSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!bundle) return;
+    setActionError(null);
+    const inst = bundle.installments.find((i) => i.id === selectedInstallmentId);
+    if (!inst) {
+      setActionError('กรุณาเลือกงวดที่ต้องการแจ้งชำระเงิน');
+      return;
+    }
+    const amt = round2(parseFloat(payAmount) || 0);
+    if (amt <= 0) {
+      setActionError('ยอดชำระเงินต้องมากกว่า 0 บาท');
+      return;
+    }
+    if (payMethod !== 'cash' && !slipDataUrl) {
+      setActionError('กรุณาแนบรูปภาพสลิปการโอนเงินเป็นหลักฐาน');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      await submitPaymentWithSlip({
+        contract: bundle.contract,
+        installment: inst,
+        actorUid: currentUid,
+        actorRole: role || 'borrower',
+        actorName: currentUserName,
+        amount: amt,
+        paymentDate: payDate,
+        paymentMethod: payMethod,
+        referenceNo: payRef,
+        slipDataUrl,
+      });
+      setActionSuccess('ส่งหลักฐานการชำระเงินเรียบร้อยแล้ว ยอดคงเหลือจะอัปเดตเมื่อผู้ให้กู้ตรวจสอบและยืนยัน');
+      setSlipDataUrl('');
+      setPayRef('');
+      await loadData();
+    } catch (err: any) {
+      setActionError(`บันทึกรายการชำระเงินไม่สำเร็จ: ${formatFirestoreErrorMessage(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleReviewPayment = async (
+    payment: LoanPayment,
+    decision: 'approved' | 'rejected'
+  ) => {
+    if (!bundle) return;
+    const inst = bundle.installments.find((i) => i.id === payment.installmentId);
+    if (!inst) return;
+    setBusy(true);
+    setActionError(null);
+    try {
+      await reviewPaymentSubmission({
+        contract: bundle.contract,
+        installment: inst,
+        payment,
+        allPayments: bundle.payments,
+        allInstallments: bundle.installments,
+        lenderUid: currentUid,
+        lenderName: bundle.contract.lenderSnapshot.fullName,
+        decision,
+        reviewerNote: reviewNotes[payment.id] || '',
+      });
+      setActionSuccess(
+        decision === 'approved'
+          ? 'ยืนยันรับชำระเงินและออกเลขที่ใบรับเงินเรียบร้อยแล้ว'
+          : 'ปฏิเสธหลักฐานการชำระเงินเรียบร้อยแล้ว'
+      );
+      await loadData();
+    } catch (err: any) {
+      setActionError(`อัปเดตผลการตรวจสอบไม่สำเร็จ: ${formatFirestoreErrorMessage(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleProposeAmendment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!bundle) return;
+    setActionError(null);
+    const rate = parseFloat(amendRate);
+    if (Number.isNaN(rate) || rate < 0 || rate > 15) {
+      setActionError('อัตราดอกเบี้ยใหม่ต้องอยู่ระหว่าง 0% ถึง 15% ต่อปีตามกฎหมายไทย');
+      return;
+    }
+    if (!amendTitle.trim() || !amendSummary.trim()) {
+      setActionError('กรุณากรอกหัวข้อและสรุปรายละเอียดการแก้ไขเพิ่มเติม');
+      return;
+    }
+    setBusy(true);
+    try {
+      await proposeAmendment({
+        contract: bundle.contract,
+        lenderUid: currentUid,
+        lenderName: bundle.contract.lenderSnapshot.fullName,
+        amendmentNumber: bundle.amendments.length + 1,
+        title: amendTitle,
+        summary: amendSummary,
+        newMaturityDate: amendMaturity,
+        newInterestRate: rate,
+        newAdditionalTerms: amendTerms,
+      });
+      setAmendTitle('');
+      setAmendSummary('');
+      setActionSuccess('ส่งข้อเสนอเอกสารแก้ไขเพิ่มเติมสัญญาให้ผู้กู้พิจารณาแล้ว');
+      await loadData();
+    } catch (err: any) {
+      setActionError(`เสนอเอกสารแก้ไขไม่สำเร็จ: ${formatFirestoreErrorMessage(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRespondAmendment = async (
+    amendment: ContractDetailBundle['amendments'][number],
+    actorRole: 'borrower' | 'lender',
+    accept: boolean
+  ) => {
+    if (!bundle) return;
+    setBusy(true);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      await respondToAmendment({
+        contract: bundle.contract,
+        amendment,
+        actorUid: currentUid,
+        actorRole,
+        actorName: currentUserName,
+        accept,
+      });
+      setActionSuccess(
+        accept
+          ? 'บันทึกการยอมรับเอกสารแก้ไขเพิ่มเติมเรียบร้อยแล้ว'
+          : 'บันทึกการปฏิเสธเอกสารแก้ไขเพิ่มเติมเรียบร้อยแล้ว'
+      );
+      await loadData();
+    } catch (err: any) {
+      setActionError(`ดำเนินการแก้ไขสัญญาไม่สำเร็จ: ${formatFirestoreErrorMessage(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="glass-panel rounded-3xl p-10 text-center">
+        <div className="w-8 h-8 border-2 border-[#0284C7] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+        <p className="text-sm text-slate-600">กำลังโหลดข้อมูลสัญญาและหลักฐาน...</p>
+      </div>
+    );
+  }
+
+  if (!bundle || !role) {
+    return (
+      <div className="glass-panel rounded-3xl p-6 sm:p-8">
+        <div className="flex items-center gap-2 text-red-700 mb-2">
+          <AlertCircle className="w-5 h-5" />
+          <h3 className="text-base font-bold">ไม่พบสัญญาหรือไม่มีสิทธิ์เข้าถึง</h3>
+        </div>
+        <p className="text-sm text-slate-600 mb-4">
+          ระบบอนุญาตให้เข้าถึงข้อมูลสัญญาเฉพาะผู้ให้กู้และผู้กู้ที่ยืนยันตัวตนแล้วเท่านั้น
+        </p>
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex items-center gap-2 px-4 min-h-[44px] glass-btn-ghost rounded-2xl text-sm font-medium cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          กลับหน้าหลัก
+        </button>
+      </div>
+    );
+  }
+
+  const { contract, installments, signatures, payments, amendments, auditLogs } = bundle;
+  const borrowerSig = signatures.find((s) => s.signerRole === 'borrower');
+  const lenderSig = signatures.find((s) => s.signerRole === 'lender');
+
+  return (
+    <div className="space-y-5">
+      {/* Top Header Strip */}
+      <div className="no-print glass-panel rounded-3xl p-4 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="space-y-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex items-center gap-1 min-h-[36px] text-[#0284C7] hover:underline font-semibold cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              รายการสัญญา
+            </button>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono">v{contract.version}.0</span>
+            <span aria-hidden="true">·</span>
+            <span>{role === 'lender' ? 'มุมมองผู้ให้กู้' : 'มุมมองผู้กู้'}</span>
+            {contract.isLocked && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
+                  <Lock className="w-3 h-3" />
+                  ล็อกเวอร์ชันแล้ว
+                </span>
+              </>
+            )}
+          </div>
+          <h2 className="text-lg sm:text-xl font-bold text-[#0F2547] font-mono break-all">
+            {contract.contractNumber}
+          </h2>
+          <p className="text-xs text-slate-600">
+            สถานะ: <strong className="text-[#0F2547]">{CONTRACT_STATUS_LABELS[contract.status]}</strong>
+            {' · '}ยอดคงเหลือที่ยืนยันแล้ว:{' '}
+            <strong className="font-mono tabular-nums text-[#0F2547]">
+              {formatCurrencyTHB(verifiedRemainingTotal)} บาท
+            </strong>
+          </p>
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5">
+          {role === 'lender' && contract.status === 'draft' && !contract.isLocked && onEditDraft && (
+            <button
+              type="button"
+              onClick={() => onEditDraft(contract.id)}
+              className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] glass-btn-ghost text-[#0284C7] text-xs font-semibold rounded-2xl transition-all whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <FilePenLine className="w-4 h-4" />
+              แก้ไขแบบร่างต่อ
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] glass-btn-ghost text-xs font-semibold rounded-2xl transition-all whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Printer className="w-4 h-4" />
+            พิมพ์หน้า A4
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleDownloadContractPdf}
+            className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] glass-btn-navy text-xs font-semibold rounded-2xl transition-all whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
+          >
+            <Download className="w-4 h-4" />
+            ดาวน์โหลดสัญญา PDF (A4)
+          </button>
+        </div>
+      </div>
+
+      {/* Navigation Tabs */}
+      <div className="no-print flex items-center gap-1 p-1 glass-card rounded-2xl w-full sm:w-fit overflow-x-auto max-w-full">
+        {(
+          [
+            { id: 'document', label: 'เอกสารสัญญาและลงนาม', icon: FileText },
+            { id: 'payments', label: `ตารางชำระและสลิป (${payments.length})`, icon: Receipt },
+            { id: 'amendments', label: `แก้ไขเพิ่มเติม (${amendments.length})`, icon: FilePenLine },
+            { id: 'audit', label: `ประวัติและหลักฐาน (${auditLogs.length})`, icon: History },
+          ] as const
+        ).map((t) => {
+          const Icon = t.icon;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setActiveTab(t.id)}
+              className={`inline-flex items-center gap-1.5 px-3.5 min-h-[40px] text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                activeTab === t.id
+                  ? 'bg-white text-[#0F2547] shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {actionError && (
+        <div className="no-print p-4 rounded-2xl border border-red-200 bg-red-50/90 backdrop-blur-md text-red-800 text-xs flex items-start gap-2 overflow-hidden">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span className="min-w-0 flex-1 break-words">{actionError}</span>
+        </div>
+      )}
+      {actionSuccess && (
+        <div className="no-print p-4 rounded-2xl border border-emerald-200 bg-emerald-50/90 backdrop-blur-md text-emerald-800 text-xs flex items-start gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>{actionSuccess}</span>
+        </div>
+      )}
+
+      {/* TAB 1: DOCUMENT & SIGNING */}
+      {activeTab === 'document' && (
+        <div className="space-y-5">
+          {/* Lender Invite Box if borrower not yet bound */}
+          {role === 'lender' && !contract.borrowerId && !contract.isLocked && (
+            <div className="no-print glass-panel rounded-3xl p-5 sm:p-6 space-y-4">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-2xl glass-inset flex items-center justify-center shrink-0">
+                    <Link2 className="w-5 h-5 text-[#0284C7]" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-[#0F2547]">
+                      เชิญผู้กู้เข้าตรวจสอบและลงนามสัญญา
+                    </h3>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      ผู้กู้ต้องเข้าสู่ระบบ ยืนยันเลขบัตรประชาชน และกรอกรหัส 6 หลักจึงจะเปิดอ่านสัญญาได้
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={inviteDays}
+                    onChange={(e) => setInviteDays(parseInt(e.target.value, 10))}
+                    className="glass-input !w-auto min-w-[130px]"
+                  >
+                    <option value={3}>หมดอายุ 3 วัน</option>
+                    <option value={7}>หมดอายุ 7 วัน</option>
+                    <option value={14}>หมดอายุ 14 วัน</option>
+                    <option value={30}>หมดอายุ 30 วัน</option>
+                  </select>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleCreateInvite}
+                    className="px-4 min-h-[44px] glass-btn-primary text-xs font-semibold rounded-2xl transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    สร้างลิงก์เชิญใหม่
+                  </button>
+                </div>
+              </div>
+
+              {newInviteInfo && (
+                <div className="p-4 rounded-2xl glass-inset space-y-2.5 text-xs">
+                  <div className="font-semibold text-[#0F2547]">ข้อมูลสำหรับส่งให้ผู้กู้:</div>
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                    <code className="flex-1 px-3 py-2.5 bg-white/85 border border-slate-200 rounded-xl font-mono text-[11px] break-all">
+                      {`${window.location.origin}/?invite=${newInviteInfo.token}`}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void navigator.clipboard.writeText(
+                          `${window.location.origin}/?invite=${newInviteInfo.token}`
+                        )
+                      }
+                      className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] glass-btn-navy rounded-xl text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      คัดลอกลิงก์
+                    </button>
+                  </div>
+                  <div>
+                    รหัสยืนยัน 6 หลัก:{' '}
+                    <span className="font-mono font-bold text-sm text-[#0F2547] tracking-widest">
+                      {newInviteInfo.pin}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {invites.length > 0 && (
+                <div className="pt-3 border-t border-slate-200/60 space-y-2">
+                  <div className="text-xs font-semibold text-slate-600">ประวัติลิงก์เชิญของสัญญานี้:</div>
+                  {invites.map((inv) => (
+                    <div
+                      key={inv.id}
+                      className="flex flex-wrap items-center justify-between gap-2 text-xs p-3 glass-inset rounded-2xl"
+                    >
+                      <div className="font-mono text-slate-700">
+                        {inv.id.slice(0, 10)}... · หมดอายุ {formatThaiDate(inv.expiresAt.slice(0, 10))} ·{' '}
+                        {inv.status === 'active'
+                          ? 'ใช้งานได้'
+                          : inv.status === 'used'
+                            ? 'ผู้กู้ยืนยันแล้ว'
+                            : 'เพิกถอนแล้ว'}
+                      </div>
+                      {inv.status === 'active' && (
+                        <div className="flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void navigator.clipboard.writeText(
+                                `${window.location.origin}/?invite=${inv.id}`
+                              )
+                            }
+                            className="min-h-[36px] text-[#0284C7] font-semibold hover:underline cursor-pointer"
+                          >
+                            คัดลอกลิงก์
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRevokeInvite(inv.id)}
+                            className="min-h-[36px] text-red-600 font-semibold hover:underline cursor-pointer"
+                          >
+                            เพิกถอน
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Official Thai A4 Document Preview */}
+          <div className="print-only-sheet glass-panel rounded-3xl p-5 sm:p-10 max-w-4xl mx-auto space-y-6 text-sm text-slate-800 leading-relaxed">
+            <div className="border-b-2 border-[#0F2547] pb-4 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+              <div>
+                <h1 className="text-2xl font-bold text-[#0F2547]">สัญญากู้ยืมเงินส่วนบุคคล</h1>
+                <p className="text-xs text-slate-500 mt-1 font-mono">
+                  เลขที่สัญญา: {contract.contractNumber} · เวอร์ชัน: v{contract.version}.0 ·{' '}
+                  {contract.isLocked ? 'ล็อกเอกสารแล้ว' : 'อยู่ระหว่างดำเนินการ'}
+                </p>
+              </div>
+              <div className="text-left sm:text-right text-xs text-slate-600">
+                <div>ทำขึ้น ณ {contract.contractLocation}</div>
+                <div className="font-mono">วันที่ {formatThaiDate(contract.contractDate)}</div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50 p-4 rounded-lg border border-slate-200/80 text-xs">
+              <div className="space-y-1">
+                <div className="font-semibold text-[#0F2547]">ฝ่ายผู้ให้กู้ (Lender)</div>
+                <div className="font-medium text-slate-900">{contract.lenderSnapshot.fullName}</div>
+                <div className="font-mono text-slate-600">
+                  เลขประจำตัวประชาชน: {contract.lenderSnapshot.nationalIdMasked}
+                </div>
+                <div className="text-slate-600">ที่อยู่: {contract.lenderSnapshot.registeredAddress}</div>
+                <div className="font-mono text-slate-600">
+                  โทร: {contract.lenderSnapshot.phone}
+                  {contract.lenderSnapshot.email ? ` · ${contract.lenderSnapshot.email}` : ''}
+                </div>
+              </div>
+              <div className="space-y-1">
+                <div className="font-semibold text-[#0F2547]">ฝ่ายผู้กู้ (Borrower)</div>
+                <div className="font-medium text-slate-900">{contract.borrowerSnapshot.fullName}</div>
+                <div className="font-mono text-slate-600">
+                  เลขประจำตัวประชาชน: {contract.borrowerSnapshot.nationalIdMasked}
+                </div>
+                <div className="text-slate-600">
+                  ที่อยู่ตามเอกสาร: {contract.borrowerSnapshot.registeredAddress}
+                </div>
+                <div className="text-slate-600">
+                  ที่อยู่ปัจจุบัน: {contract.borrowerSnapshot.currentAddress || contract.borrowerSnapshot.registeredAddress}
+                </div>
+                <div className="font-mono text-slate-600">
+                  โทร: {contract.borrowerSnapshot.phone}
+                  {contract.borrowerSnapshot.email ? ` · ${contract.borrowerSnapshot.email}` : ''}
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              <div>
+                <h3 className="font-semibold text-[#0F2547] mb-1">
+                  ข้อ 1. จำนวนเงินกู้และการส่งมอบเงิน
+                </h3>
+                <p>
+                  ผู้กู้ตกลงกู้ยืมเงินจากผู้ให้กู้เป็นจำนวนเงินต้นทั้งสิ้น{' '}
+                  <strong className="font-mono tabular-nums">
+                    {formatCurrencyTHB(contract.principalAmount)} บาท
+                  </strong>{' '}
+                  ({contract.principalThaiText}) โดยผู้ให้กู้ได้ส่งมอบเงินกู้ให้แก่ผู้กู้ในวันที่{' '}
+                  {formatThaiDate(contract.disbursementDate)} ด้วยวิธี{' '}
+                  {DISBURSEMENT_METHOD_LABELS[contract.disbursementMethod]}
+                </p>
+              </div>
+
+              <div>
+                <h3 className="font-semibold text-[#0F2547] mb-1">
+                  ข้อ 2. อัตราดอกเบี้ยและวิธีคำนวณอย่างโปร่งใส
+                </h3>
+                <p>
+                  คู่สัญญาตกลงคิดดอกเบี้ยในอัตราร้อยละ{' '}
+                  <strong className="font-mono tabular-nums">
+                    {contract.annualInterestRate.toFixed(2)} ต่อปี
+                  </strong>{' '}
+                  (ไม่เกินอัตราสูงสุดร้อยละ 15 ต่อปี ตาม ป.พ.พ. มาตรา 654 และ พ.ร.บ.ห้ามเรียกดอกเบี้ยเกินอัตรา พ.ศ. 2560)
+                  โดยคำนวณแบบดอกเบี้ยธรรมดาไม่ทบต้น และไม่มีค่าธรรมเนียมแฝง ระยะเวลากู้รวม{' '}
+                  {contract.durationDays} วัน ดอกเบี้ยรวม{' '}
+                  <strong className="font-mono tabular-nums">
+                    {formatCurrencyTHB(contract.totalInterest)} บาท
+                  </strong>{' '}
+                  รวมยอดชำระทั้งสิ้น{' '}
+                  <strong className="font-mono tabular-nums">
+                    {formatCurrencyTHB(contract.totalRepayable)} บาท
+                  </strong>
+                </p>
+              </div>
+
+              <div>
+                <h3 className="font-semibold text-[#0F2547] mb-1">
+                  ข้อ 3. วิธีการชำระคืนและตารางกำหนดชำระ
+                </h3>
+                <p className="mb-3">
+                  รูปแบบการชำระคืน: {REPAYMENT_TYPE_LABELS[contract.repaymentType]}{' '}
+                  {contract.repaymentType === 'monthly' && installments.length > 0
+                    ? `(จำนวน ${installments.length} งวด ค่างวดปกติงวดละ ${formatCurrencyTHB(installments[0].totalDue)} บาท) `
+                    : ''}
+                  เริ่มชำระวันที่ {formatThaiDate(contract.repaymentStartDate)} และครบกำหนดชำระทั้งหมดภายในวันที่{' '}
+                  {formatThaiDate(contract.maturityDate)}
+                </p>
+                <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                  <table className="w-full text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                      <tr>
+                        <th className="py-2 px-3 text-left">งวด</th>
+                        <th className="py-2 px-3 text-left">วันครบกำหนด</th>
+                        <th className="py-2 px-3 text-right">เงินต้น (บาท)</th>
+                        <th className="py-2 px-3 text-right">ดอกเบี้ย (บาท)</th>
+                        <th className="py-2 px-3 text-right">ยอดชำระ (บาท)</th>
+                        <th className="py-2 px-3 text-right">ชำระยืนยันแล้ว</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {installments.map((inst) => (
+                        <tr key={inst.id}>
+                          <td className="py-2 px-3 font-mono">{inst.installmentNumber}</td>
+                          <td className="py-2 px-3 font-mono">{formatThaiDate(inst.dueDate)}</td>
+                          <td className="py-2 px-3 text-right font-mono tabular-nums">
+                            {formatCurrencyTHB(inst.principalDue)}
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono tabular-nums">
+                            {formatCurrencyTHB(inst.interestDue)}
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono font-semibold tabular-nums">
+                            {formatCurrencyTHB(inst.totalDue)}
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono tabular-nums text-emerald-700">
+                            {formatCurrencyTHB(inst.paidAmount || 0)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div>
+                <h3 className="font-semibold text-[#0F2547] mb-1">
+                  ข้อ 4. การผิดนัดชำระหนี้และการปิดบัญชีก่อนกำหนด (ลดต้นลดดอก)
+                </h3>
+                <p>
+                  กรณีผู้กู้ผิดนัดไม่ชำระหนี้ตามกำหนด ผู้ให้กู้มีสิทธิทวงถามโดยสุจริตตามกฎหมายว่าด้วยการทวงถามหนี้ และคิดดอกเบี้ยผิดนัดตามที่กฎหมายกำหนดโดยไม่ทบต้น ทั้งนี้ผู้กู้มีสิทธิชำระคืนเงินต้นทั้งหมดหรือบางส่วนเพื่อปิดบัญชีก่อนครบกำหนดได้ตลอดเวลาโดยไม่เสียค่าปรับ และคำนวณยอดปิดบัญชีแบบลดต้นลดดอกตามเงินต้นคงเหลือและจำนวนวันที่ใช้เงินต้นจริงเท่านั้น
+                </p>
+              </div>
+
+              <div>
+                <h3 className="font-semibold text-[#0F2547] mb-1">
+                  ข้อ 5. การแก้ไขสัญญาและการระงับข้อพิพาท
+                </h3>
+                <p>
+                  เมื่อทั้งสองฝ่ายลงนามแล้วระบบจะล็อกเวอร์ชันเอกสาร การแก้ไขเปลี่ยนแปลงต้องจัดทำเป็นเอกสารแก้ไขเพิ่มเติม (Addendum) และลงนามยอมรับทั้งสองฝ่าย การตีความและการระงับข้อพิพาทให้อยู่ภายใต้กฎหมายไทย
+                </p>
+              </div>
+
+              {contract.additionalTerms && (
+                <div>
+                  <h3 className="font-semibold text-[#0F2547] mb-1">ข้อ 6. เงื่อนไขเพิ่มเติม</h3>
+                  <p className="whitespace-pre-line">{contract.additionalTerms}</p>
+                </div>
+              )}
+
+              {contract.witnessName && (
+                <div className="text-xs text-slate-600 pt-2">
+                  <strong>พยานรับรอง:</strong> {contract.witnessName}
+                  {contract.witnessRelation ? ` (${contract.witnessRelation})` : ''}
+                </div>
+              )}
+            </div>
+
+            {/* Signature Display Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-slate-200">
+              <div className="border border-slate-200 rounded-lg p-4 space-y-2">
+                <div className="text-xs font-semibold text-[#0F2547]">ลายมือชื่อผู้กู้ (Borrower)</div>
+                <div className="text-xs text-slate-700">{contract.borrowerSnapshot.fullName}</div>
+                {borrowerSig ? (
+                  <>
+                    <img
+                      src={borrowerSig.signatureDataUrl}
+                      alt="ลายมือชื่อผู้กู้"
+                      className="h-20 object-contain border border-slate-100 rounded bg-white p-1"
+                    />
+                    <div className="text-[11px] text-slate-500 space-y-0.5">
+                      <div>วิธีพิสูจน์ตัวตน: {borrowerSig.authMethod}</div>
+                      <div className="font-mono">เวลาลงนาม: {borrowerSig.readConfirmedAt}</div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="h-20 flex items-center justify-center bg-slate-50 rounded text-xs text-slate-400">
+                    รอผู้กู้ลงลายมือชื่ออิเล็กทรอนิกส์
+                  </div>
+                )}
+              </div>
+
+              <div className="border border-slate-200 rounded-lg p-4 space-y-2">
+                <div className="text-xs font-semibold text-[#0F2547]">ลายมือชื่อผู้ให้กู้ (Lender)</div>
+                <div className="text-xs text-slate-700">{contract.lenderSnapshot.fullName}</div>
+                {lenderSig ? (
+                  <>
+                    <img
+                      src={lenderSig.signatureDataUrl}
+                      alt="ลายมือชื่อผู้ให้กู้"
+                      className="h-20 object-contain border border-slate-100 rounded bg-white p-1"
+                    />
+                    <div className="text-[11px] text-slate-500 space-y-0.5">
+                      <div>วิธีพิสูจน์ตัวตน: {lenderSig.authMethod}</div>
+                      <div className="font-mono">เวลาลงนาม: {lenderSig.readConfirmedAt}</div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="h-20 flex items-center justify-center bg-slate-50 rounded text-xs text-slate-400">
+                    รอผู้ให้กู้ลงลายมือชื่อและล็อกเอกสาร
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Integrity & Legal Footer */}
+            <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono break-all">
+                  Document Hash (SHA-256): {contract.documentHash || '-'}
+                </span>
+                {hashVerified !== null && (
+                  <span
+                    className={`inline-flex items-center gap-1 font-medium ${
+                      hashVerified ? 'text-emerald-700' : 'text-red-700'
+                    }`}
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    {hashVerified
+                      ? 'แฮชเอกสารตรงกัน (ไม่พบการแก้ไขปลอมแปลง)'
+                      : 'คำเตือน: ค่าแฮชเอกสารไม่ตรงกับต้นฉบับ'}
+                  </span>
+                )}
+              </div>
+              <div>
+                อากรแสตมป์โดยประมาณ: {formatCurrencyTHB(contract.stampDutyAmount)} บาท (ตามประมวลรัษฎากร)
+              </div>
+              <div className="text-slate-500">
+                คำเตือนทางกฎหมาย: ร่างสัญญาอิเล็กทรอนิกส์นี้ใช้สำหรับการกู้ยืมส่วนบุคคลเป็นครั้งคราว ควรให้ผู้เชี่ยวชาญด้านกฎหมายตรวจสอบก่อนนำไปใช้จริง และลายมือชื่ออิเล็กทรอนิกส์แต่ละประเภทมีน้ำหนักทางกฎหมายขึ้นอยู่กับความน่าเชื่อถือของกระบวนการพิสูจน์ตัวตนตาม พ.ร.บ.ธุรกรรมทางอิเล็กทรอนิกส์ พ.ศ. 2544
+              </div>
+            </div>
+          </div>
+
+          {/* Interactive Signing Box for Borrower */}
+          {role === 'borrower' && contract.status === 'pending_borrower' && !borrowerSig && (
+            <form
+              onSubmit={handleBorrowerSign}
+              className="no-print max-w-4xl mx-auto glass-panel rounded-3xl p-5 sm:p-6 space-y-5"
+            >
+              <div className="flex items-center gap-2.5 text-[#0F2547]">
+                <FileCheck2 className="w-5 h-5 text-[#0284C7] shrink-0" />
+                <h3 className="text-base font-bold">
+                  ขั้นตอนที่ 5–6: ยืนยันความเข้าใจและลงลายมือชื่ออิเล็กทรอนิกส์ (ผู้กู้)
+                </h3>
+              </div>
+
+              <div className="space-y-3 text-xs text-slate-700">
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={checkReadFull}
+                    onChange={(e) => setCheckReadFull(e.target.checked)}
+                    className="mt-0.5 w-5 h-5 rounded border-slate-300 text-[#0284C7] shrink-0"
+                  />
+                  <span>
+                    ข้าพเจ้าได้อ่านข้อความในสัญญากู้ยืมเงินฉบับเต็ม (ข้อ 1–6) และตารางกำหนดชำระครบถ้วนแล้ว
+                  </span>
+                </label>
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={checkUnderstandTerms}
+                    onChange={(e) => setCheckUnderstandTerms(e.target.checked)}
+                    className="mt-0.5 w-5 h-5 rounded border-slate-300 text-[#0284C7] shrink-0"
+                  />
+                  <span>
+                    ข้าพเจ้าเข้าใจจำนวนเงินต้น ({formatCurrencyTHB(contract.principalAmount)} บาท) อัตราดอกเบี้ย ({contract.annualInterestRate}% ต่อปี) และวันครบกำหนดชำระทุกประการ
+                  </span>
+                </label>
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={checkIntentLegal}
+                    onChange={(e) => setCheckIntentLegal(e.target.checked)}
+                    className="mt-0.5 w-5 h-5 rounded border-slate-300 text-[#0284C7] shrink-0"
+                  />
+                  <span>
+                    ข้าพเจ้าแสดงเจตนาลงลายมือชื่ออิเล็กทรอนิกส์เพื่อผูกพันตามสัญญานี้โดยสมัครใจ และยินยอมให้ระบบบันทึกเวลา วิธีพิสูจน์ตัวตน และค่า Document Hash เป็นหลักฐาน
+                  </span>
+                </label>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  ยืนยันเลขประจำตัวประชาชน 13 หลักอีกครั้งก่อนลงนาม *
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={13}
+                  required
+                  value={borrowerSignId}
+                  onChange={(e) => setBorrowerSignId(normalizeThaiIdInput(e.target.value))}
+                  placeholder="กรอกเลขบัตรประชาชน 13 หลัก"
+                  className="glass-input sm:!w-80 font-mono tabular-nums"
+                />
+              </div>
+
+              <SignaturePad
+                signerName={contract.borrowerSnapshot.fullName}
+                onChange={setSigDataUrl}
+              />
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full sm:w-auto px-6 min-h-[48px] glass-btn-primary text-sm font-semibold rounded-2xl transition-all disabled:opacity-50 cursor-pointer"
+              >
+                {busy ? 'กำลังบันทึกหลักฐานการลงนาม...' : 'ยืนยันเจตนาและลงลายมือชื่อผู้กู้'}
+              </button>
+            </form>
+          )}
+
+          {/* Interactive Signing Box for Lender */}
+          {role === 'lender' && contract.status === 'pending_lender' && !lenderSig && (
+            <form
+              onSubmit={handleLenderSignAndLock}
+              className="no-print max-w-4xl mx-auto glass-panel rounded-3xl p-5 sm:p-6 space-y-5"
+            >
+              <div className="flex items-center gap-2.5 text-[#0F2547]">
+                <Lock className="w-5 h-5 text-[#0284C7] shrink-0" />
+                <h3 className="text-base font-bold">
+                  ขั้นตอนที่ 7–8: ผู้ให้กู้ลงลายมือชื่ออิเล็กทรอนิกส์และล็อกเอกสาร v{contract.version}.0
+                </h3>
+              </div>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                ผู้กู้ได้ยืนยันตัวตนและลงลายมือชื่ออิเล็กทรอนิกส์แล้ว เมื่อท่านลงนามในขั้นตอนนี้ ระบบจะล็อกเอกสารสัญญาฉบับสมบูรณ์และสร้างค่า Document Hash เพื่อป้องกันการแก้ไขโดยตรง
+              </p>
+
+              <SignaturePad
+                signerName={contract.lenderSnapshot.fullName}
+                onChange={setSigDataUrl}
+              />
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full sm:w-auto px-6 min-h-[48px] glass-btn-navy text-sm font-semibold rounded-2xl transition-all disabled:opacity-50 cursor-pointer"
+              >
+                {busy ? 'กำลังล็อกเอกสารสัญญา...' : 'ลงลายมือชื่อผู้ให้กู้และล็อกสัญญาสมบูรณ์'}
+              </button>
+            </form>
+          )}
+        </div>
+      )}
+
+      {/* TAB 2: PAYMENTS & INSTALLMENTS */}
+      {activeTab === 'payments' && (
+        <div className="space-y-5">
+          {/* Verified Balance Summary */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div className="glass-card rounded-2xl p-4">
+              <div className="text-xs text-slate-500">ยอดเงินต้นและดอกเบี้ยรวม</div>
+              <div className="text-base sm:text-lg font-bold font-mono tabular-nums text-[#0F2547] mt-1">
+                {formatCurrencyTHB(contract.totalRepayable)} ฿
+              </div>
+            </div>
+            <div className="glass-card rounded-2xl p-4">
+              <div className="text-xs text-slate-500">ชำระแล้ว (ยืนยันสลิปแล้ว)</div>
+              <div className="text-base sm:text-lg font-bold font-mono tabular-nums text-emerald-700 mt-1">
+                {formatCurrencyTHB(contract.verifiedPaidTotal)} ฿
+              </div>
+            </div>
+            <div className="glass-card rounded-2xl p-4">
+              <div className="text-xs text-slate-500">ยอดคงเหลือจริงตามหลักฐาน</div>
+              <div className="text-base sm:text-lg font-bold font-mono tabular-nums text-[#0284C7] mt-1">
+                {formatCurrencyTHB(verifiedRemainingTotal)} ฿
+              </div>
+            </div>
+            <div className="glass-card rounded-2xl p-4">
+              <div className="text-xs text-slate-500">รายการรอผู้ให้กู้ตรวจสอบ</div>
+              <div className="text-base sm:text-lg font-bold font-mono tabular-nums text-amber-700 mt-1">
+                {payments.filter((p) => p.status === 'pending_verification').length} รายการ
+              </div>
+            </div>
+          </div>
+
+          {/* Reducing-Balance Early Payoff Calculator */}
+          {contract.status === 'active' && earlyPayoffSummary && (
+            <div className="glass-panel rounded-3xl p-5 sm:p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200/60">
+                <div className="flex items-start gap-2.5">
+                  <div className="w-9 h-9 rounded-xl glass-inset flex items-center justify-center shrink-0">
+                    <Calculator className="w-4 h-4 text-[#0284C7]" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm sm:text-base font-bold text-[#0F2547]">
+                      คำนวณยอดปิดบัญชีก่อนกำหนด (ลดต้นลดดอก)
+                    </h3>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      คำนวณเฉพาะเงินต้นคงเหลือ + ดอกเบี้ยตามจำนวนวันใช้งานจริง ไม่มีค่าปรับปิดบัญชีก่อนกำหนด
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <label className="text-xs text-slate-600 whitespace-nowrap">วันที่ต้องการปิดบัญชี:</label>
+                  <input
+                    type="date"
+                    value={earlyPayoffDate}
+                    onChange={(e) => setEarlyPayoffDate(e.target.value)}
+                    className="glass-input !w-auto font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                <div className="p-3.5 glass-inset rounded-2xl">
+                  <div className="text-slate-500">เงินต้นคงเหลือ</div>
+                  <div className="text-base font-bold font-mono tabular-nums text-[#0F2547] mt-0.5">
+                    {formatCurrencyTHB(earlyPayoffSummary.remainingPrincipal)} ฿
+                  </div>
+                </div>
+                <div className="p-3.5 glass-inset rounded-2xl">
+                  <div className="text-slate-500">
+                    ดอกเบี้ยถึงวันที่เลือก ({earlyPayoffSummary.elapsedDays} วัน)
+                  </div>
+                  <div className="text-base font-bold font-mono tabular-nums text-[#0F2547] mt-0.5">
+                    {formatCurrencyTHB(earlyPayoffSummary.accruedInterest)} ฿
+                  </div>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-gradient-to-br from-sky-50/90 to-white/80 border border-sky-200/80">
+                  <div className="text-sky-900 font-semibold">ยอดปิดบัญชีสุทธิ</div>
+                  <div className="text-base font-bold font-mono tabular-nums text-[#0284C7] mt-0.5">
+                    {formatCurrencyTHB(earlyPayoffSummary.earlyPayoffTotal)} ฿
+                  </div>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-emerald-50/80 border border-emerald-200/80">
+                  <div className="text-emerald-900 font-semibold">ประหยัดดอกเบี้ยได้</div>
+                  <div className="text-base font-bold font-mono tabular-nums text-emerald-700 mt-0.5">
+                    {formatCurrencyTHB(earlyPayoffSummary.interestSaved)} ฿
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-slate-600">
+                <span>
+                  นับดอกเบี้ยตั้งแต่วันที่ {formatThaiDate(earlyPayoffSummary.interestStartDate)} ถึง{' '}
+                  {formatThaiDate(earlyPayoffSummary.payoffDate)} (ยอดผ่อนตามตารางที่เหลือ{' '}
+                  {formatCurrencyTHB(earlyPayoffSummary.scheduledRemainingTotal)} ฿)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextUnpaid = installments.find((i) => i.status !== 'paid');
+                    if (nextUnpaid) setSelectedInstallmentId(nextUnpaid.id);
+                    setPayAmount(String(earlyPayoffSummary.earlyPayoffTotal));
+                    setPayDate(earlyPayoffDate);
+                    setActionSuccess(
+                      `กรอกยอดปิดบัญชีก่อนกำหนด (${formatCurrencyTHB(earlyPayoffSummary.earlyPayoffTotal)} บาท) ลงในแบบฟอร์มชำระเงินด้านล่างแล้ว`
+                    );
+                  }}
+                  className="px-3.5 min-h-[38px] glass-btn-ghost text-[#0284C7] font-semibold rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  ใช้ยอดปิดบัญชีนี้ในฟอร์มชำระ
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Installments Table */}
+          <div className="glass-panel rounded-3xl p-4 sm:p-6">
+            <h3 className="text-base font-bold text-[#0F2547] mb-4">ตารางกำหนดชำระเงินแต่ละงวด</h3>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs min-w-[540px]">
+                <thead>
+                  <tr className="border-b border-slate-200/70 text-slate-500">
+                    <th className="py-2.5 px-3 text-left font-medium">งวดที่</th>
+                    <th className="py-2.5 px-3 text-left font-medium">วันครบกำหนด</th>
+                    <th className="py-2.5 px-3 text-right font-medium">เงินต้น</th>
+                    <th className="py-2.5 px-3 text-right font-medium">ดอกเบี้ย</th>
+                    <th className="py-2.5 px-3 text-right font-medium">ยอดต้องชำระ</th>
+                    <th className="py-2.5 px-3 text-right font-medium">ยืนยันชำระแล้ว</th>
+                    <th className="py-2.5 px-3 text-left font-medium">สถานะ</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200/50">
+                  {installments.map((inst: LoanInstallment) => {
+                    const isOverdue =
+                      inst.status !== 'paid' &&
+                      inst.dueDate < new Date().toISOString().slice(0, 10);
+                    return (
+                      <tr key={inst.id} className="hover:bg-white/45">
+                        <td className="py-2.5 px-3 font-mono">{inst.installmentNumber}</td>
+                        <td className="py-2.5 px-3 font-mono">{formatThaiDate(inst.dueDate)}</td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                          {formatCurrencyTHB(inst.principalDue)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums">
+                          {formatCurrencyTHB(inst.interestDue)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono font-semibold tabular-nums">
+                          {formatCurrencyTHB(inst.totalDue)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums text-emerald-700">
+                          {formatCurrencyTHB(inst.paidAmount || 0)}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <span
+                            className={`text-xs font-semibold ${
+                              inst.status === 'paid'
+                                ? 'text-emerald-700'
+                                : inst.status === 'pending_verification'
+                                  ? 'text-amber-700'
+                                  : isOverdue
+                                    ? 'text-red-700'
+                                    : 'text-slate-600'
+                            }`}
+                          >
+                            {isOverdue && inst.status === 'unpaid'
+                              ? 'เกินกำหนดชำระ'
+                              : INSTALLMENT_STATUS_LABELS[inst.status]}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Submit Payment Form */}
+          {contract.status === 'active' && (
+            <form
+              onSubmit={handlePaymentSubmit}
+              className="glass-panel rounded-3xl p-5 sm:p-6 space-y-4"
+            >
+              <div className="flex items-center gap-2 text-[#0F2547] pb-2 border-b border-slate-200/60">
+                <Upload className="w-4 h-4 text-[#0284C7]" />
+                <h3 className="text-base font-bold">
+                  บันทึกการชำระเงินและแนบสลิปโอนเงิน
+                </h3>
+              </div>
+              <p className="text-xs text-slate-600">
+                หมายเหตุ: ระบบจะยังไม่ตัดยอดหนี้คงเหลือจนกว่าผู้ให้กู้จะตรวจสอบหลักฐานสลิปและกดยืนยันรับชำระ
+              </p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    เลือกงวดที่ชำระ *
+                  </label>
+                  <select
+                    value={selectedInstallmentId}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      setSelectedInstallmentId(id);
+                      const found = installments.find((i) => i.id === id);
+                      if (found) {
+                        setPayAmount(String(round2(found.totalDue - (found.paidAmount || 0))));
+                      }
+                    }}
+                    className="glass-input"
+                  >
+                    {installments
+                      .filter((i) => i.status !== 'paid')
+                      .map((i) => (
+                        <option key={i.id} value={i.id}>
+                          งวดที่ {i.installmentNumber} ({formatThaiDate(i.dueDate)}) —{' '}
+                          {formatCurrencyTHB(i.totalDue - (i.paidAmount || 0))} ฿
+                        </option>
+                      ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    ยอดที่โอนชำระ (บาท) *
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    step="0.01"
+                    required
+                    value={payAmount}
+                    onChange={(e) => setPayAmount(e.target.value)}
+                    className="glass-input font-mono tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    วันที่ชำระเงิน *
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={payDate}
+                    onChange={(e) => setPayDate(e.target.value)}
+                    className="glass-input font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    ช่องทางชำระ *
+                  </label>
+                  <select
+                    value={payMethod}
+                    onChange={(e) =>
+                      setPayMethod(e.target.value as LoanPayment['paymentMethod'])
+                    }
+                    className="glass-input"
+                  >
+                    <option value="bank_transfer">โอนเงินผ่านธนาคาร</option>
+                    <option value="promptpay">พร้อมเพย์ (PromptPay)</option>
+                    <option value="cash">เงินสด</option>
+                    <option value="other">อื่นๆ</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    เลขอ้างอิงสลิป (ถ้ามี)
+                  </label>
+                  <input
+                    type="text"
+                    value={payRef}
+                    onChange={(e) => setPayRef(e.target.value)}
+                    placeholder="เช่น Ref 20261215XXXX"
+                    className="glass-input font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    แนบภาพสลิปการโอนเงิน (JPG / PNG)
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleSlipUpload}
+                    className="w-full text-xs text-slate-600 file:mr-3 file:min-h-[40px] file:px-3.5 file:rounded-xl file:border file:border-white/85 file:text-xs file:font-semibold file:bg-white/80 file:text-[#0F2547] hover:file:bg-white cursor-pointer"
+                  />
+                  {slipDataUrl && (
+                    <p className="text-[11px] text-emerald-700 mt-1.5 font-medium">
+                      แนบสลิปและสร้างค่าแฮชหลักฐานเรียบร้อยแล้ว
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full sm:w-auto px-5 min-h-[46px] glass-btn-primary text-xs sm:text-sm font-semibold rounded-2xl transition-all disabled:opacity-50 cursor-pointer"
+              >
+                {busy ? 'กำลังส่งหลักฐาน...' : 'ส่งหลักฐานการชำระเงินเพื่อรอตรวจสอบ'}
+              </button>
+            </form>
+          )}
+
+          {/* Payment History & Lender Verification Queue */}
+          <div className="glass-panel rounded-3xl p-4 sm:p-6 space-y-4">
+            <h3 className="text-base font-bold text-[#0F2547]">
+              ประวัติการแจ้งชำระและตรวจสอบหลักฐาน
+            </h3>
+
+            {payments.length === 0 ? (
+              <p className="text-xs text-slate-500 py-6 text-center">
+                ยังไม่มีประวัติการส่งหลักฐานชำระเงินในสัญญานี้
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {payments.map((p) => (
+                  <div
+                    key={p.id}
+                    className="p-4 glass-inset rounded-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="font-semibold text-[#0F2547]">
+                          งวดที่ {p.installmentNumber}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono font-bold text-[#0F2547] tabular-nums">
+                          {formatCurrencyTHB(p.amount)} บาท
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono text-slate-600">
+                          โอนวันที่ {formatThaiDate(p.paymentDate)}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span
+                          className={`font-semibold ${
+                            p.status === 'approved'
+                              ? 'text-emerald-700'
+                              : p.status === 'rejected'
+                                ? 'text-red-700'
+                                : 'text-amber-700'
+                          }`}
+                        >
+                          {PAYMENT_STATUS_LABELS[p.status]}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 font-mono">
+                        {p.referenceNo ? `อ้างอิง: ${p.referenceNo} · ` : ''}
+                        {p.receiptNumber ? `เลขที่ใบรับเงิน: ${p.receiptNumber} · ` : ''}
+                        {p.reviewerNote ? `หมายเหตุ: ${p.reviewerNote}` : ''}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {p.slipDataUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewSlip(p.slipDataUrl || null)}
+                          className="px-3.5 min-h-[40px] glass-btn-ghost rounded-xl text-xs font-semibold cursor-pointer"
+                        >
+                          ดูสลิปโอนเงิน
+                        </button>
+                      )}
+
+                      {p.status === 'approved' && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleDownloadReceiptPdf(p)}
+                          className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] glass-btn-navy rounded-xl text-xs font-semibold cursor-pointer"
+                        >
+                          <Receipt className="w-3.5 h-3.5" />
+                          ดาวน์โหลดใบรับเงิน PDF
+                        </button>
+                      )}
+
+                      {role === 'lender' && p.status === 'pending_verification' && (
+                        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                          <input
+                            type="text"
+                            placeholder="หมายเหตุการตรวจ (ถ้ามี)"
+                            value={reviewNotes[p.id] || ''}
+                            onChange={(e) =>
+                              setReviewNotes((prev) => ({ ...prev, [p.id]: e.target.value }))
+                            }
+                            className="glass-input !min-h-[40px] sm:!w-44"
+                          />
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleReviewPayment(p, 'approved')}
+                            className="inline-flex items-center gap-1 px-3.5 min-h-[40px] bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-xl cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            ยืนยันรับชำระ
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleReviewPayment(p, 'rejected')}
+                            className="inline-flex items-center gap-1 px-3.5 min-h-[40px] bg-red-600 hover:bg-red-700 text-white text-xs font-semibold rounded-xl cursor-pointer"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                            ปฏิเสธ
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: AMENDMENTS (FOR LOCKED CONTRACTS) */}
+      {activeTab === 'amendments' && (
+        <div className="space-y-5">
+          <div className="glass-panel rounded-3xl p-5 sm:p-6 space-y-4">
+            <h3 className="text-base font-bold text-[#0F2547]">
+              เอกสารแก้ไขเพิ่มเติมสัญญา (Contract Addendum)
+            </h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              เพื่อความมั่นคงของหลักฐานตาม พ.ร.บ.ธุรกรรมทางอิเล็กทรอนิกส์ สัญญาที่ลงนามและล็อกเวอร์ชันแล้วจะไม่สามารถแก้ไขต้นฉบับโดยตรงได้ หากต้องการเปลี่ยนแปลงเงื่อนไข ต้องจัดทำเอกสารแก้ไขเพิ่มเติมและให้ทั้งสองฝ่ายยอมรับ
+            </p>
+
+            {role === 'lender' && contract.isLocked && contract.status === 'active' && (
+              <form
+                onSubmit={handleProposeAmendment}
+                className="p-4 glass-inset rounded-2xl space-y-4"
+              >
+                <div className="text-xs font-bold text-[#0F2547]">
+                  สร้างข้อเสนอแก้ไขเพิ่มเติม (เป็นเวอร์ชัน v{contract.version + 1}.0)
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <input
+                    type="text"
+                    required
+                    value={amendTitle}
+                    onChange={(e) => setAmendTitle(e.target.value)}
+                    placeholder="หัวข้อ เช่น ขยายวันครบกำหนดชำระ"
+                    className="sm:col-span-2 glass-input"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    max={15}
+                    step="0.1"
+                    required
+                    value={amendRate}
+                    onChange={(e) => setAmendRate(e.target.value)}
+                    placeholder="อัตราดอกเบี้ยใหม่ (<=15%)"
+                    className="glass-input font-mono"
+                  />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] text-slate-600 mb-1">
+                      วันครบกำหนดชำระใหม่
+                    </label>
+                    <input
+                      type="date"
+                      value={amendMaturity}
+                      onChange={(e) => setAmendMaturity(e.target.value)}
+                      className="glass-input font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-600 mb-1">
+                      สรุปเหตุผลและรายละเอียดการแก้ไข *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={amendSummary}
+                      onChange={(e) => setAmendSummary(e.target.value)}
+                      placeholder="อธิบายข้อตกลงที่เปลี่ยนแปลง"
+                      className="glass-input"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full sm:w-auto px-5 min-h-[44px] glass-btn-navy text-xs font-semibold rounded-2xl cursor-pointer"
+                >
+                  ส่งข้อเสนอแก้ไขให้ผู้กู้พิจารณา
+                </button>
+              </form>
+            )}
+
+            {amendments.length === 0 ? (
+              <p className="text-xs text-slate-500 py-4">ยังไม่มีเอกสารแก้ไขเพิ่มเติม</p>
+            ) : (
+              <div className="space-y-3">
+                {amendments.map((am) => (
+                  <div
+                    key={am.id}
+                    className="p-4 glass-inset rounded-2xl space-y-2 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-[#0F2547]">
+                        เอกสารแก้ไขฉบับที่ {am.amendmentNumber} (v{am.baseVersion}.0 → v{am.newVersion}.0): {am.title}
+                      </span>
+                      <span className="font-semibold text-[#0284C7]">
+                        {am.status === 'approved'
+                          ? 'อนุมัติและมีผลบังคับใช้แล้ว'
+                          : am.status === 'rejected'
+                            ? 'ถูกปฏิเสธ'
+                            : am.status === 'pending_borrower'
+                              ? 'รอผู้กู้ยอมรับ'
+                              : 'รอผู้ให้กู้ยืนยันขั้นสุดท้าย'}
+                      </span>
+                    </div>
+                    <p className="text-slate-600">{am.summary}</p>
+                    <div className="font-mono text-[11px] text-slate-500">
+                      ดอกเบี้ยใหม่: {am.newInterestRate}%/ปี · วันครบกำหนดใหม่:{' '}
+                      {formatThaiDate(am.newMaturityDate)} · Hash: {am.amendmentHash.slice(0, 14)}...
+                    </div>
+
+                    {role === 'borrower' && am.status === 'pending_borrower' && (
+                      <div className="flex flex-wrap items-center gap-2 pt-2">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleRespondAmendment(am, 'borrower', true)}
+                          className="px-4 min-h-[40px] bg-emerald-700 text-white rounded-xl font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          ผู้กู้ยอมรับการแก้ไข
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleRespondAmendment(am, 'borrower', false)}
+                          className="px-4 min-h-[40px] bg-red-600 text-white rounded-xl font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          ปฏิเสธ
+                        </button>
+                      </div>
+                    )}
+
+                    {role === 'lender' && am.status === 'pending_lender' && (
+                      <div className="flex items-center gap-2 pt-2">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleRespondAmendment(am, 'lender', true)}
+                          className="px-4 min-h-[40px] glass-btn-navy rounded-xl font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          ยืนยันและอัปเดตสัญญาเป็น v{am.newVersion}.0
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: AUDIT LOG */}
+      {activeTab === 'audit' && (
+        <div className="glass-panel rounded-3xl p-5 sm:p-6 space-y-4">
+          <div className="flex items-center gap-2 text-[#0F2547]">
+            <Clock className="w-5 h-5 text-[#0284C7]" />
+            <h3 className="text-base font-bold">
+              บันทึกกิจกรรมและหลักฐานอิเล็กทรอนิกส์ (Audit Log)
+            </h3>
+          </div>
+          <p className="text-xs text-slate-600">
+            บันทึกกิจกรรมทั้งหมดถูกจัดเก็บแบบ Append-Only ไม่สามารถแก้ไขหรือลบย้อนหลังได้
+          </p>
+          <div className="divide-y divide-slate-200/60">
+            {auditLogs.map((log) => (
+              <div
+                key={log.id}
+                className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+              >
+                <div>
+                  <span className="font-semibold text-[#0F2547]">{log.action}</span>
+                  <span className="mx-2 text-slate-400">·</span>
+                  <span className="text-slate-700">{log.details}</span>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    ผู้ดำเนินการ: {log.actorName} (
+                    {log.actorRole === 'lender' ? 'ผู้ให้กู้' : log.actorRole === 'borrower' ? 'ผู้กู้' : 'ระบบ'})
+                    {log.documentHash ? ` · Hash: ${log.documentHash.slice(0, 16)}...` : ''}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Slip Image Lightbox */}
+      {previewSlip && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-md flex items-center justify-center p-4"
+          onClick={() => setPreviewSlip(null)}
+        >
+          <div
+            className="glass-panel rounded-3xl max-w-lg w-full p-4 sm:p-5 space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h4 className="text-sm font-bold text-[#0F2547]">หลักฐานสลิปการโอนเงิน</h4>
+              <button
+                type="button"
+                onClick={() => setPreviewSlip(null)}
+                className="px-3 min-h-[38px] glass-btn-ghost rounded-xl text-xs font-semibold cursor-pointer"
+              >
+                ปิดหน้าต่าง
+              </button>
+            </div>
+            <img
+              src={previewSlip}
+              alt="สลิปการโอนเงิน"
+              className="w-full max-h-[70vh] object-contain rounded-2xl border border-white/80 bg-white"
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

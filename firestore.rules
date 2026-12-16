@@ -1,0 +1,797 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Helper Primitives
+    // ---------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isNonEmptyString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isSha256(val) {
+      return val is string && val.size() == 64 && val.matches('^[a-f0-9]{64}$');
+    }
+
+    function isIsoDate(val) {
+      return val is string && val.size() == 10 && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function getContract(contractId) {
+      return get(/databases/$(database)/documents/contracts/$(contractId)).data;
+    }
+
+    function isContractParty(contractId) {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/contracts/$(contractId))
+        && (getContract(contractId).lenderId == request.auth.uid || getContract(contractId).borrowerId == request.auth.uid);
+    }
+
+    // ---------------------------------------------------------
+    // Entity Validation Blueprints (Pillar 2)
+    // ---------------------------------------------------------
+    function isValidUserPublicProfile(data, userId) {
+      return data.keys().hasAll([
+        'uid', 'displayName', 'rolePreference', 'pdpaAccepted',
+        'sessionTimeoutMinutes', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'displayName', 'rolePreference', 'pdpaAccepted',
+        'pdpaAcceptedAt', 'sessionTimeoutMinutes', 'createdAt', 'updatedAt'
+      ])
+      && data.uid == userId
+      && data.uid == request.auth.uid
+      && isNonEmptyString(data.displayName, 1, 120)
+      && data.rolePreference in ['lender', 'borrower']
+      && data.pdpaAccepted is bool
+      && (!('pdpaAcceptedAt' in data) || isOptionalString(data.pdpaAcceptedAt, 40))
+      && data.sessionTimeoutMinutes is number
+      && data.sessionTimeoutMinutes >= 5
+      && data.sessionTimeoutMinutes <= 120
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivatePII(data, userId) {
+      return data.keys().hasAll([
+        'uid', 'fullName', 'nationalIdMasked', 'nationalIdHash',
+        'registeredAddress', 'phone', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'fullName', 'nationalIdMasked', 'nationalIdHash',
+        'registeredAddress', 'currentAddress', 'phone', 'email', 'updatedAt'
+      ])
+      && data.uid == userId
+      && data.uid == request.auth.uid
+      && isNonEmptyString(data.fullName, 1, 150)
+      && isNonEmptyString(data.nationalIdMasked, 13, 20)
+      && isSha256(data.nationalIdHash)
+      && isNonEmptyString(data.registeredAddress, 1, 500)
+      && (!('currentAddress' in data) || isOptionalString(data.currentAddress, 500))
+      && isNonEmptyString(data.phone, 8, 20)
+      && (!('email' in data) || isOptionalString(data.email, 150))
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidPartySnapshot(snap, requireCurrentAddress, allowPartialDraft) {
+      return snap is map
+        && (allowPartialDraft ? isOptionalString(snap.fullName, 150) : isNonEmptyString(snap.fullName, 1, 150))
+        && (allowPartialDraft ? isOptionalString(snap.nationalIdMasked, 20) : isNonEmptyString(snap.nationalIdMasked, 13, 20))
+        && (allowPartialDraft ? isOptionalString(snap.nationalIdHash, 64) : isSha256(snap.nationalIdHash))
+        && (allowPartialDraft ? isOptionalString(snap.registeredAddress, 500) : isNonEmptyString(snap.registeredAddress, 1, 500))
+        && (allowPartialDraft ? isOptionalString(snap.phone, 20) : isNonEmptyString(snap.phone, 8, 20))
+        && isOptionalString(snap.email, 150)
+        && (!requireCurrentAddress || isOptionalString(snap.currentAddress, 500));
+    }
+
+    function isValidLoanContract(data) {
+      let isDraft = data.status == 'draft';
+      return data.keys().hasAll([
+        'contractNumber', 'lenderId', 'borrowerId', 'activeInviteId',
+        'lenderSnapshot', 'borrowerSnapshot', 'contractDate', 'contractLocation',
+        'disbursementDate', 'disbursementMethod', 'repaymentStartDate', 'maturityDate',
+        'repaymentType', 'principalAmount', 'principalThaiText', 'annualInterestRate',
+        'durationDays', 'totalInterest', 'totalRepayable', 'stampDutyAmount',
+        'verifiedPaidPrincipal', 'verifiedPaidInterest', 'verifiedPaidTotal',
+        'status', 'version', 'isLocked', 'documentHash', 'borrowerAcceptedTerms',
+        'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'contractNumber', 'lenderId', 'borrowerId', 'activeInviteId',
+        'lenderSnapshot', 'borrowerSnapshot', 'witnessName', 'witnessRelation',
+        'contractDate', 'contractLocation', 'disbursementDate', 'disbursementMethod',
+        'repaymentStartDate', 'maturityDate', 'repaymentType', 'principalAmount',
+        'principalThaiText', 'annualInterestRate', 'durationDays', 'totalInterest',
+        'totalRepayable', 'stampDutyAmount', 'verifiedPaidPrincipal',
+        'verifiedPaidInterest', 'verifiedPaidTotal', 'additionalTerms', 'status',
+        'version', 'isLocked', 'documentHash', 'borrowerReadAt',
+        'borrowerAcceptedTerms', 'borrowerSignedAt', 'lenderSignedAt',
+        'createdAt', 'updatedAt'
+      ])
+      && isNonEmptyString(data.contractNumber, 10, 30)
+      && data.contractNumber.matches('^LN-[0-9]{6}-[A-Z0-9]{4,8}$')
+      && isValidId(data.lenderId)
+      && isOptionalString(data.borrowerId, 128)
+      && isOptionalString(data.activeInviteId, 128)
+      && isValidPartySnapshot(data.lenderSnapshot, false, isDraft)
+      && isValidPartySnapshot(data.borrowerSnapshot, true, isDraft)
+      && (!('witnessName' in data) || isOptionalString(data.witnessName, 150))
+      && (!('witnessRelation' in data) || isOptionalString(data.witnessRelation, 100))
+      && isIsoDate(data.contractDate)
+      && (isDraft ? isOptionalString(data.contractLocation, 200) : isNonEmptyString(data.contractLocation, 1, 200))
+      && isIsoDate(data.disbursementDate)
+      && data.disbursementMethod in ['bank_transfer', 'promptpay', 'cash', 'cheque']
+      && isIsoDate(data.repaymentStartDate)
+      && isIsoDate(data.maturityDate)
+      && data.repaymentType in ['lump_sum', 'monthly', 'custom']
+      && data.principalAmount is number && (isDraft ? data.principalAmount >= 0 : data.principalAmount > 0) && data.principalAmount <= 100000000
+      && isNonEmptyString(data.principalThaiText, 1, 300)
+      && data.annualInterestRate is number && data.annualInterestRate >= 0 && data.annualInterestRate <= 15
+      && data.durationDays is number && (isDraft ? data.durationDays >= 0 : data.durationDays > 0) && data.durationDays <= 36500
+      && data.totalInterest is number && data.totalInterest >= 0
+      && data.totalRepayable is number && data.totalRepayable >= data.principalAmount
+      && data.stampDutyAmount is number && data.stampDutyAmount >= 0
+      && data.verifiedPaidPrincipal is number && data.verifiedPaidPrincipal >= 0
+      && data.verifiedPaidInterest is number && data.verifiedPaidInterest >= 0
+      && data.verifiedPaidTotal is number && data.verifiedPaidTotal >= 0
+      && (!('additionalTerms' in data) || isOptionalString(data.additionalTerms, 3000))
+      && data.status in ['draft', 'pending_borrower', 'pending_lender', 'active', 'completed', 'cancelled']
+      && data.version is number && data.version >= 1 && data.version <= 100
+      && data.isLocked is bool
+      && isOptionalString(data.documentHash, 64)
+      && (!('borrowerReadAt' in data) || isOptionalString(data.borrowerReadAt, 40))
+      && data.borrowerAcceptedTerms is bool
+      && (!('borrowerSignedAt' in data) || isOptionalString(data.borrowerSignedAt, 40))
+      && (!('lenderSignedAt' in data) || isOptionalString(data.lenderSignedAt, 40))
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidLoanInvite(data) {
+      return data.keys().hasAll([
+        'contractId', 'lenderId', 'contractNumber', 'lenderDisplayName',
+        'borrowerDisplayName', 'principalAmount', 'annualInterestRate',
+        'borrowerNationalIdHash', 'verificationCodeHash', 'claimedByUid',
+        'expiresAt', 'status', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'contractId', 'lenderId', 'contractNumber', 'lenderDisplayName',
+        'borrowerDisplayName', 'principalAmount', 'annualInterestRate',
+        'borrowerNationalIdHash', 'verificationCodeHash', 'verifiedNationalIdHash',
+        'verifiedCodeHash', 'claimedByUid', 'expiresAt', 'status',
+        'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.contractId)
+      && isValidId(data.lenderId)
+      && isNonEmptyString(data.contractNumber, 10, 30)
+      && isNonEmptyString(data.lenderDisplayName, 1, 150)
+      && isNonEmptyString(data.borrowerDisplayName, 1, 150)
+      && data.principalAmount is number && data.principalAmount > 0
+      && data.annualInterestRate is number && data.annualInterestRate >= 0 && data.annualInterestRate <= 15
+      && isSha256(data.borrowerNationalIdHash)
+      && isSha256(data.verificationCodeHash)
+      && (!('verifiedNationalIdHash' in data) || isOptionalString(data.verifiedNationalIdHash, 64))
+      && (!('verifiedCodeHash' in data) || isOptionalString(data.verifiedCodeHash, 64))
+      && isOptionalString(data.claimedByUid, 128)
+      && isNonEmptyString(data.expiresAt, 10, 40)
+      && data.status in ['active', 'used', 'revoked']
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidInstallment(data, contractId) {
+      return data.keys().hasAll([
+        'contractId', 'lenderId', 'borrowerId', 'installmentNumber',
+        'dueDate', 'principalDue', 'interestDue', 'totalDue', 'paidAmount',
+        'status', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'contractId', 'lenderId', 'borrowerId', 'installmentNumber',
+        'dueDate', 'principalDue', 'interestDue', 'totalDue', 'paidAmount',
+        'status', 'updatedAt'
+      ])
+      && data.contractId == contractId
+      && isValidId(data.lenderId)
+      && isOptionalString(data.borrowerId, 128)
+      && data.installmentNumber is number && data.installmentNumber >= 1 && data.installmentNumber <= 600
+      && isIsoDate(data.dueDate)
+      && data.principalDue is number && data.principalDue >= 0
+      && data.interestDue is number && data.interestDue >= 0
+      && data.totalDue is number && data.totalDue >= 0
+      && data.paidAmount is number && data.paidAmount >= 0
+      && data.status in ['unpaid', 'pending_verification', 'paid', 'partial', 'overdue']
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidSignature(data, contractId) {
+      return data.keys().hasAll([
+        'contractId', 'signerUid', 'signerRole', 'signerName', 'authMethod',
+        'nationalIdHash', 'intentDeclaration', 'readStartedAt', 'readConfirmedAt',
+        'signatureDataUrl', 'documentVersion', 'documentHash', 'signedAt'
+      ])
+      && data.keys().hasOnly([
+        'contractId', 'signerUid', 'signerRole', 'signerName', 'authMethod',
+        'nationalIdHash', 'intentDeclaration', 'readStartedAt', 'readConfirmedAt',
+        'signatureDataUrl', 'documentVersion', 'documentHash', 'signedAt'
+      ])
+      && data.contractId == contractId
+      && data.signerUid == request.auth.uid
+      && data.signerRole in ['lender', 'borrower']
+      && isNonEmptyString(data.signerName, 1, 150)
+      && isNonEmptyString(data.authMethod, 1, 120)
+      && isSha256(data.nationalIdHash)
+      && isNonEmptyString(data.intentDeclaration, 1, 500)
+      && isNonEmptyString(data.readStartedAt, 10, 40)
+      && isNonEmptyString(data.readConfirmedAt, 10, 40)
+      && isNonEmptyString(data.signatureDataUrl, 10, 160000)
+      && data.documentVersion is number && data.documentVersion >= 1
+      && isSha256(data.documentHash)
+      && data.signedAt is timestamp;
+    }
+
+    function isValidPayment(data, contractId) {
+      return data.keys().hasAll([
+        'contractId', 'installmentId', 'installmentNumber', 'submittedByUid',
+        'lenderId', 'borrowerId', 'amount', 'paymentDate', 'paymentMethod',
+        'status', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'contractId', 'installmentId', 'installmentNumber', 'submittedByUid',
+        'lenderId', 'borrowerId', 'amount', 'paymentDate', 'paymentMethod',
+        'referenceNo', 'slipDataUrl', 'slipHash', 'status', 'reviewerNote',
+        'receiptNumber', 'reviewedAt', 'createdAt', 'updatedAt'
+      ])
+      && data.contractId == contractId
+      && isValidId(data.installmentId)
+      && data.installmentNumber is number && data.installmentNumber >= 1
+      && isValidId(data.submittedByUid)
+      && isValidId(data.lenderId)
+      && isValidId(data.borrowerId)
+      && data.amount is number && data.amount > 0 && data.amount <= 100000000
+      && isIsoDate(data.paymentDate)
+      && data.paymentMethod in ['bank_transfer', 'promptpay', 'cash', 'other']
+      && (!('referenceNo' in data) || isOptionalString(data.referenceNo, 100))
+      && (!('slipDataUrl' in data) || isOptionalString(data.slipDataUrl, 350000))
+      && (!('slipHash' in data) || isOptionalString(data.slipHash, 64))
+      && data.status in ['pending_verification', 'approved', 'rejected']
+      && (!('reviewerNote' in data) || isOptionalString(data.reviewerNote, 500))
+      && (!('receiptNumber' in data) || isOptionalString(data.receiptNumber, 50))
+      && (!('reviewedAt' in data) || isOptionalString(data.reviewedAt, 40))
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidAmendment(data, contractId) {
+      return data.keys().hasAll([
+        'contractId', 'amendmentNumber', 'baseVersion', 'newVersion',
+        'title', 'summary', 'newInterestRate', 'proposedByUid',
+        'lenderAccepted', 'borrowerAccepted', 'amendmentHash', 'status',
+        'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'contractId', 'amendmentNumber', 'baseVersion', 'newVersion',
+        'title', 'summary', 'newMaturityDate', 'newInterestRate',
+        'newAdditionalTerms', 'proposedByUid', 'lenderAccepted',
+        'borrowerAccepted', 'lenderSignedAt', 'borrowerSignedAt',
+        'amendmentHash', 'status', 'createdAt', 'updatedAt'
+      ])
+      && data.contractId == contractId
+      && data.amendmentNumber is number && data.amendmentNumber >= 1
+      && data.baseVersion is number && data.baseVersion >= 1
+      && data.newVersion == data.baseVersion + 1
+      && isNonEmptyString(data.title, 1, 200)
+      && isNonEmptyString(data.summary, 1, 2000)
+      && (!('newMaturityDate' in data) || isOptionalString(data.newMaturityDate, 10))
+      && data.newInterestRate is number && data.newInterestRate >= 0 && data.newInterestRate <= 15
+      && (!('newAdditionalTerms' in data) || isOptionalString(data.newAdditionalTerms, 2000))
+      && isValidId(data.proposedByUid)
+      && data.lenderAccepted is bool
+      && data.borrowerAccepted is bool
+      && (!('lenderSignedAt' in data) || isOptionalString(data.lenderSignedAt, 40))
+      && (!('borrowerSignedAt' in data) || isOptionalString(data.borrowerSignedAt, 40))
+      && isSha256(data.amendmentHash)
+      && data.status in ['pending_borrower', 'pending_lender', 'approved', 'rejected']
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data, contractId) {
+      return data.keys().hasAll([
+        'contractId', 'actorUid', 'actorRole', 'actorName', 'action', 'details', 'timestamp'
+      ])
+      && data.keys().hasOnly([
+        'contractId', 'actorUid', 'actorRole', 'actorName', 'action', 'details', 'documentHash', 'timestamp'
+      ])
+      && data.contractId == contractId
+      && data.actorUid == request.auth.uid
+      && data.actorRole in ['lender', 'borrower', 'system']
+      && isNonEmptyString(data.actorName, 1, 120)
+      && isNonEmptyString(data.action, 1, 80)
+      && isNonEmptyString(data.details, 1, 500)
+      && (!('documentHash' in data) || isOptionalString(data.documentHash, 64))
+      && data.timestamp is timestamp;
+    }
+
+    function isValidPdpaRequest(data) {
+      return data.keys().hasAll(['uid', 'requestType', 'reason', 'status', 'createdAt'])
+      && data.keys().hasOnly(['uid', 'requestType', 'reason', 'status', 'createdAt'])
+      && data.uid == request.auth.uid
+      && data.requestType in ['access_export', 'rectification', 'erasure', 'restriction']
+      && isNonEmptyString(data.reason, 1, 1000)
+      && data.status in ['submitted', 'completed']
+      && data.createdAt is timestamp;
+    }
+
+    function isValidUserContractRecord(data, userId) {
+      return data.keys().hasAll([
+        'uid', 'contractId', 'contractNumber', 'role', 'counterpartyName',
+        'contractDate', 'contractYear', 'contractMonth', 'contractDay',
+        'principalAmount', 'status', 'isDraft', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'contractId', 'contractNumber', 'role', 'counterpartyName',
+        'contractDate', 'contractYear', 'contractMonth', 'contractDay',
+        'principalAmount', 'status', 'isDraft', 'updatedAt'
+      ])
+      && data.uid == userId
+      && data.uid == request.auth.uid
+      && isValidId(data.contractId)
+      && isNonEmptyString(data.contractNumber, 10, 30)
+      && data.role in ['lender', 'borrower']
+      && isOptionalString(data.counterpartyName, 150)
+      && isIsoDate(data.contractDate)
+      && data.contractYear is number && data.contractYear >= 2000 && data.contractYear <= 2200
+      && data.contractMonth is number && data.contractMonth >= 1 && data.contractMonth <= 12
+      && data.contractDay is number && data.contractDay >= 1 && data.contractDay <= 31
+      && data.principalAmount is number && data.principalAmount >= 0 && data.principalAmount <= 100000000
+      && data.status in ['draft', 'pending_borrower', 'pending_lender', 'active', 'completed', 'cancelled']
+      && data.isDraft is bool
+      && data.updatedAt is timestamp;
+    }
+
+    // ---------------------------------------------------------
+    // Connection Diagnostic
+    // ---------------------------------------------------------
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    // ---------------------------------------------------------
+    // Users & Isolated PII (Pillar 6)
+    // ---------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserPublicProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserPublicProfile(incoming(), userId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'rolePreference', 'pdpaAccepted', 'pdpaAcceptedAt',
+          'sessionTimeoutMinutes', 'updatedAt'
+        ]);
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /private/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && docId == 'pii';
+        allow list: if false;
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && docId == 'pii'
+          && isValidUserPrivatePII(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && docId == 'pii'
+          && isValidUserPrivatePII(incoming(), userId)
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'fullName', 'nationalIdMasked', 'nationalIdHash',
+            'registeredAddress', 'currentAddress', 'phone', 'email', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(userId) && docId == 'pii';
+      }
+
+      match /contractRecords/{contractId} {
+        allow get, list: if isOwner(userId) && isValidId(userId);
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(contractId)
+          && isValidUserContractRecord(incoming(), userId)
+          && incoming().contractId == contractId
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(contractId)
+          && isValidUserContractRecord(incoming(), userId)
+          && incoming().contractId == contractId
+          && incoming().updatedAt == request.time;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(contractId);
+      }
+    }
+
+    // ---------------------------------------------------------
+    // Invites (Capability Token + Credential Hash Match)
+    // ---------------------------------------------------------
+    match /invites/{inviteId} {
+      allow get: if isVerifiedUser() && isValidId(inviteId);
+      allow list: if isVerifiedUser() && existing().lenderId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(inviteId)
+        && isValidLoanInvite(incoming())
+        && incoming().lenderId == request.auth.uid
+        && incoming().claimedByUid == ''
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/contracts/$(incoming().contractId))
+        && getContract(incoming().contractId).lenderId == request.auth.uid;
+
+      allow update: if isVerifiedUser()
+        && isValidId(inviteId)
+        && isValidLoanInvite(incoming())
+        && incoming().contractId == existing().contractId
+        && incoming().lenderId == existing().lenderId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action A: Lender revokes invite
+          (
+            existing().lenderId == request.auth.uid
+            && existing().status == 'active'
+            && incoming().status == 'revoked'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+          ||
+          // Action B: Borrower claims invite with matching National ID hash & 6-digit PIN hash
+          (
+            existing().status == 'active'
+            && existing().claimedByUid == ''
+            && incoming().status == 'used'
+            && incoming().claimedByUid == request.auth.uid
+            && incoming().verifiedNationalIdHash == existing().borrowerNationalIdHash
+            && incoming().verifiedCodeHash == existing().verificationCodeHash
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'claimedByUid', 'verifiedNationalIdHash', 'verifiedCodeHash', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Loan Contracts & Subcollections (Master Gate)
+    // ---------------------------------------------------------
+    match /contracts/{contractId} {
+      allow get: if isVerifiedUser()
+        && isValidId(contractId)
+        && (existing().lenderId == request.auth.uid || existing().borrowerId == request.auth.uid);
+
+      allow list: if isVerifiedUser()
+        && (existing().lenderId == request.auth.uid || existing().borrowerId == request.auth.uid);
+
+      allow create: if isVerifiedUser()
+        && isValidId(contractId)
+        && isValidLoanContract(incoming())
+        && incoming().lenderId == request.auth.uid
+        && incoming().borrowerId == ''
+        && incoming().isLocked == false
+        && incoming().version == 1
+        && incoming().verifiedPaidPrincipal == 0
+        && incoming().verifiedPaidInterest == 0
+        && incoming().verifiedPaidTotal == 0
+        && incoming().borrowerAcceptedTerms == false
+        && incoming().status in ['draft', 'pending_borrower']
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(contractId)
+        && isValidLoanContract(incoming())
+        && incoming().lenderId == existing().lenderId
+        && incoming().contractNumber == existing().contractNumber
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Lender edits unlocked contract or attaches invite
+          (
+            existing().lenderId == request.auth.uid
+            && existing().isLocked == false
+            && existing().status in ['draft', 'pending_borrower']
+            && incoming().status in ['draft', 'pending_borrower', 'cancelled']
+            && incoming().borrowerId == existing().borrowerId
+            && incoming().isLocked == false
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'activeInviteId', 'lenderSnapshot', 'borrowerSnapshot',
+              'witnessName', 'witnessRelation', 'contractDate', 'contractLocation',
+              'disbursementDate', 'disbursementMethod', 'repaymentStartDate', 'maturityDate',
+              'repaymentType', 'principalAmount', 'principalThaiText', 'annualInterestRate',
+              'durationDays', 'totalInterest', 'totalRepayable', 'stampDutyAmount',
+              'additionalTerms', 'status', 'documentHash', 'updatedAt'
+            ])
+          )
+          ||
+          // Action 2: Borrower binds self via atomic invite claim (Pillar 7)
+          (
+            existing().borrowerId == ''
+            && existing().isLocked == false
+            && existing().activeInviteId != ''
+            && incoming().borrowerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['borrowerId', 'updatedAt'])
+            && getAfter(/databases/$(database)/documents/invites/$(existing().activeInviteId)).data.claimedByUid == request.auth.uid
+            && getAfter(/databases/$(database)/documents/invites/$(existing().activeInviteId)).data.contractId == contractId
+          )
+          ||
+          // Action 3: Borrower reads, accepts terms, and signs atomically
+          (
+            existing().borrowerId == request.auth.uid
+            && existing().isLocked == false
+            && existing().status == 'pending_borrower'
+            && incoming().status == 'pending_lender'
+            && incoming().borrowerAcceptedTerms == true
+            && incoming().isLocked == false
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'borrowerReadAt', 'borrowerAcceptedTerms', 'borrowerSignedAt', 'status', 'updatedAt'
+            ])
+            && existsAfter(/databases/$(database)/documents/contracts/$(contractId)/signatures/borrower)
+          )
+          ||
+          // Action 4: Lender signs and locks contract v1.0 atomically
+          (
+            existing().lenderId == request.auth.uid
+            && existing().isLocked == false
+            && existing().status == 'pending_lender'
+            && incoming().status == 'active'
+            && incoming().isLocked == true
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'lenderSignedAt', 'documentHash', 'isLocked', 'status', 'updatedAt'
+            ])
+            && existsAfter(/databases/$(database)/documents/contracts/$(contractId)/signatures/lender)
+          )
+          ||
+          // Action 5: Lender records verified payment totals on active locked contract
+          (
+            existing().lenderId == request.auth.uid
+            && existing().isLocked == true
+            && existing().status == 'active'
+            && incoming().isLocked == true
+            && incoming().status in ['active', 'completed']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'verifiedPaidPrincipal', 'verifiedPaidInterest', 'verifiedPaidTotal', 'status', 'updatedAt'
+            ])
+          )
+          ||
+          // Action 6: Lender applies approved addendum to locked active contract
+          (
+            existing().lenderId == request.auth.uid
+            && existing().isLocked == true
+            && existing().status == 'active'
+            && incoming().isLocked == true
+            && incoming().version == existing().version + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'version', 'maturityDate', 'annualInterestRate', 'totalInterest',
+              'totalRepayable', 'additionalTerms', 'documentHash', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(contractId)
+        && existing().lenderId == request.auth.uid
+        && existing().status == 'draft'
+        && existing().isLocked == false;
+
+      // Subcollection: Installments
+      match /installments/{installmentId} {
+        allow get: if isValidId(contractId) && isValidId(installmentId) && isContractParty(contractId);
+        allow list: if isValidId(contractId) && isContractParty(contractId);
+        allow create: if isValidId(contractId)
+          && isValidId(installmentId)
+          && isContractParty(contractId)
+          && getContract(contractId).lenderId == request.auth.uid
+          && isValidInstallment(incoming(), contractId)
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(contractId)
+          && isValidId(installmentId)
+          && isContractParty(contractId)
+          && isValidInstallment(incoming(), contractId)
+          && incoming().contractId == existing().contractId
+          && incoming().lenderId == existing().lenderId
+          && incoming().installmentNumber == existing().installmentNumber
+          && incoming().updatedAt == request.time
+          && (
+            // Lender updates payment status/paidAmount or binds borrowerId
+            (
+              getContract(contractId).lenderId == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'borrowerId', 'dueDate', 'principalDue', 'interestDue', 'totalDue',
+                'paidAmount', 'status', 'updatedAt'
+              ])
+            )
+            ||
+            // Borrower claims borrowerId or marks installment pending_verification when submitting payment
+            (
+              getContract(contractId).borrowerId == request.auth.uid
+              && incoming().paidAmount == existing().paidAmount
+              && (
+                (
+                  existing().borrowerId == ''
+                  && incoming().borrowerId == request.auth.uid
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['borrowerId', 'updatedAt'])
+                )
+                ||
+                (
+                  existing().status in ['unpaid', 'partial', 'overdue']
+                  && incoming().status == 'pending_verification'
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+                )
+              )
+            )
+          );
+        allow delete: if isValidId(contractId)
+          && isValidId(installmentId)
+          && isContractParty(contractId)
+          && getContract(contractId).lenderId == request.auth.uid
+          && getContract(contractId).isLocked == false;
+      }
+
+      // Subcollection: Signatures (Immutable Evidence)
+      match /signatures/{signatureId} {
+        allow get: if isValidId(contractId) && isValidId(signatureId) && isContractParty(contractId);
+        allow list: if isValidId(contractId) && isContractParty(contractId);
+        allow create: if isValidId(contractId)
+          && signatureId in ['borrower', 'lender']
+          && isContractParty(contractId)
+          && isValidSignature(incoming(), contractId)
+          && incoming().signedAt == request.time
+          && (
+            (signatureId == 'borrower' && incoming().signerRole == 'borrower' && getContract(contractId).borrowerId == request.auth.uid)
+            ||
+            (signatureId == 'lender' && incoming().signerRole == 'lender' && getContract(contractId).lenderId == request.auth.uid)
+          );
+        allow update, delete: if false;
+      }
+
+      // Subcollection: Payments
+      match /payments/{paymentId} {
+        allow get: if isValidId(contractId) && isValidId(paymentId) && isContractParty(contractId);
+        allow list: if isValidId(contractId) && isContractParty(contractId);
+        allow create: if isValidId(contractId)
+          && isValidId(paymentId)
+          && isContractParty(contractId)
+          && getContract(contractId).status == 'active'
+          && isValidPayment(incoming(), contractId)
+          && incoming().submittedByUid == request.auth.uid
+          && incoming().lenderId == getContract(contractId).lenderId
+          && incoming().borrowerId == getContract(contractId).borrowerId
+          && incoming().status == 'pending_verification'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(contractId)
+          && isValidId(paymentId)
+          && isContractParty(contractId)
+          && getContract(contractId).lenderId == request.auth.uid
+          && existing().status == 'pending_verification'
+          && isValidPayment(incoming(), contractId)
+          && incoming().contractId == existing().contractId
+          && incoming().submittedByUid == existing().submittedByUid
+          && incoming().amount == existing().amount
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().status in ['approved', 'rejected']
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'reviewerNote', 'receiptNumber', 'reviewedAt', 'updatedAt'
+          ]);
+        allow delete: if false;
+      }
+
+      // Subcollection: Amendments
+      match /amendments/{amendmentId} {
+        allow get: if isValidId(contractId) && isValidId(amendmentId) && isContractParty(contractId);
+        allow list: if isValidId(contractId) && isContractParty(contractId);
+        allow create: if isValidId(contractId)
+          && isValidId(amendmentId)
+          && isContractParty(contractId)
+          && getContract(contractId).lenderId == request.auth.uid
+          && getContract(contractId).isLocked == true
+          && isValidAmendment(incoming(), contractId)
+          && incoming().proposedByUid == request.auth.uid
+          && incoming().status == 'pending_borrower'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(contractId)
+          && isValidId(amendmentId)
+          && isContractParty(contractId)
+          && isValidAmendment(incoming(), contractId)
+          && incoming().contractId == existing().contractId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && existing().status in ['pending_borrower', 'pending_lender']
+          && (
+            (
+              getContract(contractId).borrowerId == request.auth.uid
+              && existing().status == 'pending_borrower'
+              && incoming().status in ['pending_lender', 'rejected']
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'borrowerAccepted', 'borrowerSignedAt', 'status', 'updatedAt'
+              ])
+            )
+            ||
+            (
+              getContract(contractId).lenderId == request.auth.uid
+              && existing().status == 'pending_lender'
+              && incoming().status in ['approved', 'rejected']
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'lenderAccepted', 'lenderSignedAt', 'status', 'updatedAt'
+              ])
+            )
+          );
+        allow delete: if false;
+      }
+
+      // Subcollection: Audit Logs (Append-Only)
+      match /auditLogs/{logId} {
+        allow get: if isValidId(contractId) && isValidId(logId) && isContractParty(contractId);
+        allow list: if isValidId(contractId) && isContractParty(contractId);
+        allow create: if isValidId(contractId)
+          && isValidId(logId)
+          && isContractParty(contractId)
+          && isValidAuditLog(incoming(), contractId)
+          && incoming().timestamp == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    // ---------------------------------------------------------
+    // PDPA Data Subject Rights Requests
+    // ---------------------------------------------------------
+    match /pdpaRequests/{requestId} {
+      allow get: if isVerifiedUser() && isValidId(requestId) && existing().uid == request.auth.uid;
+      allow list: if isVerifiedUser() && existing().uid == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidPdpaRequest(incoming())
+        && incoming().status == 'submitted'
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

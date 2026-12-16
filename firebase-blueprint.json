@@ -1,0 +1,306 @@
+{
+  "entities": {
+    "UserPublicProfile": {
+      "title": "UserPublicProfile",
+      "description": "Public account preferences and PDPA consent status without PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "rolePreference": { "type": "string", "enum": ["lender", "borrower"] },
+        "pdpaAccepted": { "type": "boolean" },
+        "pdpaAcceptedAt": { "type": "string", "maxLength": 40 },
+        "sessionTimeoutMinutes": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "rolePreference", "pdpaAccepted", "sessionTimeoutMinutes", "createdAt", "updatedAt"]
+    },
+    "UserPrivatePII": {
+      "title": "UserPrivatePII",
+      "description": "Isolated personally identifiable information accessible strictly by owner.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "nationalIdMasked": { "type": "string", "minLength": 13, "maxLength": 20 },
+        "nationalIdHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "registeredAddress": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "currentAddress": { "type": "string", "maxLength": 500 },
+        "phone": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "email": { "type": "string", "maxLength": 150 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "nationalIdMasked", "nationalIdHash", "registeredAddress", "phone", "updatedAt"]
+    },
+    "LoanContract": {
+      "title": "LoanContract",
+      "description": "Personal loan agreement document with Thai legal compliance checks and version lock.",
+      "type": "object",
+      "properties": {
+        "contractNumber": { "type": "string", "minLength": 10, "maxLength": 30, "pattern": "^LN-[0-9]{6}-[A-Z0-9]{4,8}$" },
+        "lenderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "borrowerId": { "type": "string", "maxLength": 128 },
+        "activeInviteId": { "type": "string", "maxLength": 128 },
+        "lenderSnapshot": { "type": "object" },
+        "borrowerSnapshot": { "type": "object" },
+        "witnessName": { "type": "string", "maxLength": 150 },
+        "witnessRelation": { "type": "string", "maxLength": 100 },
+        "contractDate": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "contractLocation": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "disbursementDate": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "disbursementMethod": { "type": "string", "enum": ["bank_transfer", "promptpay", "cash", "cheque"] },
+        "repaymentStartDate": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "maturityDate": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "repaymentType": { "type": "string", "enum": ["lump_sum", "monthly", "custom"] },
+        "principalAmount": { "type": "number" },
+        "principalThaiText": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "annualInterestRate": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "totalInterest": { "type": "number" },
+        "totalRepayable": { "type": "number" },
+        "stampDutyAmount": { "type": "number" },
+        "verifiedPaidPrincipal": { "type": "number" },
+        "verifiedPaidInterest": { "type": "number" },
+        "verifiedPaidTotal": { "type": "number" },
+        "additionalTerms": { "type": "string", "maxLength": 3000 },
+        "status": { "type": "string", "enum": ["draft", "pending_borrower", "pending_lender", "active", "completed", "cancelled"] },
+        "version": { "type": "number" },
+        "isLocked": { "type": "boolean" },
+        "documentHash": { "type": "string", "maxLength": 64 },
+        "borrowerReadAt": { "type": "string", "maxLength": 40 },
+        "borrowerAcceptedTerms": { "type": "boolean" },
+        "borrowerSignedAt": { "type": "string", "maxLength": 40 },
+        "lenderSignedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "contractNumber", "lenderId", "borrowerId", "activeInviteId",
+        "lenderSnapshot", "borrowerSnapshot", "contractDate", "contractLocation",
+        "disbursementDate", "disbursementMethod", "repaymentStartDate", "maturityDate",
+        "repaymentType", "principalAmount", "principalThaiText", "annualInterestRate",
+        "durationDays", "totalInterest", "totalRepayable", "stampDutyAmount",
+        "verifiedPaidPrincipal", "verifiedPaidInterest", "verifiedPaidTotal",
+        "status", "version", "isLocked", "documentHash", "borrowerAcceptedTerms",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "LoanInvite": {
+      "title": "LoanInvite",
+      "description": "Time-limited borrower invite token with hashed national ID and 6-digit verification code.",
+      "type": "object",
+      "properties": {
+        "contractId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lenderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "contractNumber": { "type": "string", "minLength": 10, "maxLength": 30 },
+        "lenderDisplayName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "borrowerDisplayName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "principalAmount": { "type": "number" },
+        "annualInterestRate": { "type": "number" },
+        "borrowerNationalIdHash": { "type": "string", "minLength": 64, "maxLength": 64 },
+        "verificationCodeHash": { "type": "string", "minLength": 64, "maxLength": 64 },
+        "verifiedNationalIdHash": { "type": "string", "maxLength": 64 },
+        "verifiedCodeHash": { "type": "string", "maxLength": 64 },
+        "claimedByUid": { "type": "string", "maxLength": 128 },
+        "expiresAt": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "status": { "type": "string", "enum": ["active", "used", "revoked"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "contractId", "lenderId", "contractNumber", "lenderDisplayName", "borrowerDisplayName",
+        "principalAmount", "annualInterestRate", "borrowerNationalIdHash", "verificationCodeHash",
+        "claimedByUid", "expiresAt", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "LoanInstallment": {
+      "title": "LoanInstallment",
+      "description": "Individual installment schedule entry under a loan contract.",
+      "type": "object",
+      "properties": {
+        "contractId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "lenderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "borrowerId": { "type": "string", "maxLength": 128 },
+        "installmentNumber": { "type": "number" },
+        "dueDate": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "principalDue": { "type": "number" },
+        "interestDue": { "type": "number" },
+        "totalDue": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["unpaid", "pending_verification", "paid", "partial", "overdue"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["contractId", "lenderId", "borrowerId", "installmentNumber", "dueDate", "principalDue", "interestDue", "totalDue", "paidAmount", "status", "updatedAt"]
+    },
+    "ContractSignature": {
+      "title": "ContractSignature",
+      "description": "Immutable electronic signature evidence record.",
+      "type": "object",
+      "properties": {
+        "contractId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "signerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "signerRole": { "type": "string", "enum": ["lender", "borrower"] },
+        "signerName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "authMethod": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "nationalIdHash": { "type": "string", "minLength": 64, "maxLength": 64 },
+        "intentDeclaration": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "readStartedAt": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "readConfirmedAt": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "signatureDataUrl": { "type": "string", "minLength": 10, "maxLength": 160000 },
+        "documentVersion": { "type": "number" },
+        "documentHash": { "type": "string", "minLength": 64, "maxLength": 64 },
+        "signedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["contractId", "signerUid", "signerRole", "signerName", "authMethod", "nationalIdHash", "intentDeclaration", "readStartedAt", "readConfirmedAt", "signatureDataUrl", "documentVersion", "documentHash", "signedAt"]
+    },
+    "LoanPayment": {
+      "title": "LoanPayment",
+      "description": "Submitted installment payment with transfer slip requiring lender verification.",
+      "type": "object",
+      "properties": {
+        "contractId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "installmentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "installmentNumber": { "type": "number" },
+        "submittedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "lenderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "borrowerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "amount": { "type": "number" },
+        "paymentDate": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "paymentMethod": { "type": "string", "enum": ["bank_transfer", "promptpay", "cash", "other"] },
+        "referenceNo": { "type": "string", "maxLength": 100 },
+        "slipDataUrl": { "type": "string", "maxLength": 350000 },
+        "slipHash": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["pending_verification", "approved", "rejected"] },
+        "reviewerNote": { "type": "string", "maxLength": 500 },
+        "receiptNumber": { "type": "string", "maxLength": 50 },
+        "reviewedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["contractId", "installmentId", "installmentNumber", "submittedByUid", "lenderId", "borrowerId", "amount", "paymentDate", "paymentMethod", "status", "createdAt", "updatedAt"]
+    },
+    "ContractAmendment": {
+      "title": "ContractAmendment",
+      "description": "Addendum document for locked contracts requiring dual acceptance.",
+      "type": "object",
+      "properties": {
+        "contractId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "amendmentNumber": { "type": "number" },
+        "baseVersion": { "type": "number" },
+        "newVersion": { "type": "number" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "newMaturityDate": { "type": "string", "maxLength": 10 },
+        "newInterestRate": { "type": "number" },
+        "newAdditionalTerms": { "type": "string", "maxLength": 2000 },
+        "proposedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "lenderAccepted": { "type": "boolean" },
+        "borrowerAccepted": { "type": "boolean" },
+        "lenderSignedAt": { "type": "string", "maxLength": 40 },
+        "borrowerSignedAt": { "type": "string", "maxLength": 40 },
+        "amendmentHash": { "type": "string", "minLength": 64, "maxLength": 64 },
+        "status": { "type": "string", "enum": ["pending_borrower", "pending_lender", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["contractId", "amendmentNumber", "baseVersion", "newVersion", "title", "summary", "newInterestRate", "proposedByUid", "lenderAccepted", "borrowerAccepted", "amendmentHash", "status", "createdAt", "updatedAt"]
+    },
+    "AuditLogEntry": {
+      "title": "AuditLogEntry",
+      "description": "Append-only contract audit trail entry.",
+      "type": "object",
+      "properties": {
+        "contractId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorRole": { "type": "string", "enum": ["lender", "borrower", "system"] },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "details": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "documentHash": { "type": "string", "maxLength": 64 },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["contractId", "actorUid", "actorRole", "actorName", "action", "details", "timestamp"]
+    },
+    "PdpaRequest": {
+      "title": "PdpaRequest",
+      "description": "PDPA Data Subject Rights request log.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "requestType": { "type": "string", "enum": ["access_export", "rectification", "erasure", "restriction"] },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["submitted", "completed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "requestType", "reason", "status", "createdAt"]
+    },
+    "UserContractRecord": {
+      "title": "UserContractRecord",
+      "description": "Per-person per-contract realtime index organized by year, month, and day.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "contractId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "contractNumber": { "type": "string", "minLength": 10, "maxLength": 30 },
+        "role": { "type": "string", "enum": ["lender", "borrower"] },
+        "counterpartyName": { "type": "string", "maxLength": 150 },
+        "contractDate": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "contractYear": { "type": "number" },
+        "contractMonth": { "type": "number" },
+        "contractDay": { "type": "number" },
+        "principalAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "pending_borrower", "pending_lender", "active", "completed", "cancelled"] },
+        "isDraft": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "contractId", "contractNumber", "role", "counterpartyName", "contractDate", "contractYear", "contractMonth", "contractDay", "principalAmount", "status", "isDraft", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublicProfile" },
+      "description": "User profile preferences and PDPA consent metadata."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivatePII" },
+      "description": "Isolated PII document owned solely by the user."
+    },
+    "/users/{userId}/contractRecords/{contractId}": {
+      "schema": { "$ref": "#/entities/UserContractRecord" },
+      "description": "Per-person realtime index organized by contract and year/month/day."
+    },
+    "/invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/LoanInvite" },
+      "description": "Secret capability-token borrower invites with hashed verification credentials."
+    },
+    "/contracts/{contractId}": {
+      "schema": { "$ref": "#/entities/LoanContract" },
+      "description": "Loan agreements accessible exclusively by lender and verified borrower."
+    },
+    "/contracts/{contractId}/installments/{installmentId}": {
+      "schema": { "$ref": "#/entities/LoanInstallment" },
+      "description": "Installment payment schedules governed by parent contract."
+    },
+    "/contracts/{contractId}/signatures/{signatureId}": {
+      "schema": { "$ref": "#/entities/ContractSignature" },
+      "description": "Immutable e-signature evidence records."
+    },
+    "/contracts/{contractId}/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/LoanPayment" },
+      "description": "Installment payment submissions and lender-verified receipts."
+    },
+    "/contracts/{contractId}/amendments/{amendmentId}": {
+      "schema": { "$ref": "#/entities/ContractAmendment" },
+      "description": "Formal contract addendums for locked contracts."
+    },
+    "/contracts/{contractId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogEntry" },
+      "description": "Immutable append-only activity log per contract."
+    },
+    "/pdpaRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/PdpaRequest" },
+      "description": "PDPA data subject rights requests submitted by authenticated users."
+    }
+  }
+}

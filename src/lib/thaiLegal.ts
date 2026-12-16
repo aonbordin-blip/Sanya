@@ -1,0 +1,496 @@
+import type {
+  CustomInstallmentDraft,
+  LoanCalculationResult,
+  LoanContract,
+  LoanInstallment,
+  RepaymentType,
+} from '../types/loan';
+
+export const MONTHLY_TERM_PRESETS = [3, 6, 9, 12, 18, 24] as const;
+
+const THAI_DIGITS = ['ศูนย์', 'หนึ่ง', 'สอง', 'สาม', 'สี่', 'ห้า', 'หก', 'เจ็ด', 'แปด', 'เก้า'];
+const THAI_SCALES = ['', 'สิบ', 'ร้อย', 'พัน', 'หมื่น', 'แสน', 'ล้าน'];
+
+function convertIntegerGroupToThai(numStr: string): string {
+  if (!numStr || /^0+$/.test(numStr)) return '';
+  let result = '';
+  const len = numStr.length;
+  for (let i = 0; i < len; i++) {
+    const digit = parseInt(numStr[i], 10);
+    const posFromRight = len - 1 - i;
+    const scaleIndex = posFromRight % 6;
+
+    if (posFromRight > 0 && scaleIndex === 0 && result.length > 0 && digit === 0) {
+      result += 'ล้าน';
+      continue;
+    }
+
+    if (digit === 0) continue;
+
+    if (scaleIndex === 1 && digit === 1) {
+      result += 'สิบ';
+    } else if (scaleIndex === 1 && digit === 2) {
+      result += 'ยี่สิบ';
+    } else if (scaleIndex === 0 && digit === 1 && len > 1 && numStr[i - 1] !== '0') {
+      result += 'เอ็ด';
+    } else {
+      result += THAI_DIGITS[digit] + THAI_SCALES[scaleIndex];
+    }
+
+    if (posFromRight > 0 && scaleIndex === 0) {
+      result += 'ล้าน';
+    }
+  }
+  return result;
+}
+
+export function numberToThaiBahtText(amount: number): string {
+  if (!Number.isFinite(amount) || amount < 0) return 'ศูนย์บาทถ้วน';
+  if (amount === 0) return 'ศูนย์บาทถ้วน';
+
+  const fixed = amount.toFixed(2);
+  const [intPart, decPart] = fixed.split('.');
+  const bahtText = intPart === '0' ? '' : convertIntegerGroupToThai(intPart);
+  const satangVal = parseInt(decPart, 10);
+
+  if (satangVal === 0) {
+    return `${bahtText || 'ศูนย์'}บาทถ้วน`;
+  }
+  const satangText = convertIntegerGroupToThai(String(satangVal));
+  if (!bahtText) {
+    return `${satangText}สตางค์`;
+  }
+  return `${bahtText}บาท${satangText}สตางค์`;
+}
+
+export function normalizeThaiIdInput(raw: string): string {
+  return raw.replace(/\D/g, '').slice(0, 13);
+}
+
+export function validateThaiNationalId(raw: string): boolean {
+  const id = normalizeThaiIdInput(raw);
+  if (id.length !== 13) return false;
+  if (/^(\d)\1{12}$/.test(id)) return false;
+  let sum = 0;
+  for (let i = 0; i < 12; i++) {
+    sum += parseInt(id[i], 10) * (13 - i);
+  }
+  const checkDigit = (11 - (sum % 11)) % 10;
+  return checkDigit === parseInt(id[12], 10);
+}
+
+export function maskThaiNationalId(raw: string): string {
+  const id = normalizeThaiIdInput(raw);
+  if (id.length !== 13) return 'x-xxxx-xxxxx-xx-x';
+  return `${id[0]}-xxxx-xxxxx-${id.slice(10, 12)}-${id[12]}`;
+}
+
+export async function sha256Hex(input: string): Promise<string> {
+  const data = new TextEncoder().encode(input);
+  const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+  const hashArray = Array.from(new Uint8Array(hashBuffer));
+  return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export async function computeCanonicalDocumentHash(
+  contract: Pick<
+    LoanContract,
+    | 'contractNumber'
+    | 'lenderId'
+    | 'borrowerId'
+    | 'lenderSnapshot'
+    | 'borrowerSnapshot'
+    | 'contractDate'
+    | 'contractLocation'
+    | 'disbursementDate'
+    | 'disbursementMethod'
+    | 'repaymentStartDate'
+    | 'maturityDate'
+    | 'repaymentType'
+    | 'principalAmount'
+    | 'annualInterestRate'
+    | 'durationDays'
+    | 'totalInterest'
+    | 'totalRepayable'
+    | 'additionalTerms'
+    | 'version'
+  >
+): Promise<string> {
+  const canonical = JSON.stringify({
+    contractNumber: contract.contractNumber,
+    lenderId: contract.lenderId,
+    borrowerId: contract.borrowerId,
+    lenderSnapshot: contract.lenderSnapshot,
+    borrowerSnapshot: contract.borrowerSnapshot,
+    contractDate: contract.contractDate,
+    contractLocation: contract.contractLocation,
+    disbursementDate: contract.disbursementDate,
+    disbursementMethod: contract.disbursementMethod,
+    repaymentStartDate: contract.repaymentStartDate,
+    maturityDate: contract.maturityDate,
+    repaymentType: contract.repaymentType,
+    principalAmount: Number(contract.principalAmount.toFixed(2)),
+    annualInterestRate: Number(contract.annualInterestRate.toFixed(2)),
+    durationDays: contract.durationDays,
+    totalInterest: Number(contract.totalInterest.toFixed(2)),
+    totalRepayable: Number(contract.totalRepayable.toFixed(2)),
+    additionalTerms: contract.additionalTerms || '',
+    version: contract.version,
+  });
+  return sha256Hex(canonical);
+}
+
+export function calculateStampDuty(principalAmount: number): number {
+  if (!Number.isFinite(principalAmount) || principalAmount <= 0) return 0;
+  // ประมวลรัษฎากร บัญชีอัตราอากรแสตมป์ ตราสารกู้ยืมเงิน: 1 บาท ต่อทุก 2,000 บาท หรือเศษของ 2,000 บาท (สูงสุด 10,000 บาท)
+  const duty = Math.ceil(principalAmount / 2000) * 1;
+  return Math.min(duty, 10000);
+}
+
+export function diffDaysBetween(startIso: string, endIso: string): number {
+  const start = new Date(`${startIso}T00:00:00Z`);
+  const end = new Date(`${endIso}T00:00:00Z`);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return 0;
+  return Math.round((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24));
+}
+
+export function addMonthsIso(startIso: string, monthsToAdd: number): string {
+  const d = new Date(`${startIso}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return startIso;
+  const day = d.getUTCDate();
+  d.setUTCMonth(d.getUTCMonth() + monthsToAdd);
+  if (d.getUTCDate() !== day) {
+    d.setUTCDate(0);
+  }
+  return d.toISOString().slice(0, 10);
+}
+
+export function round2(val: number): number {
+  return Math.round((val + Number.EPSILON) * 100) / 100;
+}
+
+export interface CalculateLoanInput {
+  principalAmount: number;
+  annualInterestRate: number;
+  repaymentStartDate: string;
+  maturityDate: string;
+  disbursementDate: string;
+  repaymentType: RepaymentType;
+  monthlyInstallmentCount: number;
+  customInstallments: CustomInstallmentDraft[];
+  hasHiddenFeeAttempt?: boolean;
+  hasCompoundingAttempt?: boolean;
+  activeLenderContractsCount?: number;
+}
+
+export function calculateLoanSchedule(input: CalculateLoanInput): LoanCalculationResult {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+
+  const principal = round2(Number(input.principalAmount) || 0);
+  const rate = round2(Number(input.annualInterestRate) || 0);
+  const stampDuty = calculateStampDuty(principal);
+
+  if (principal <= 0) {
+    errors.push('จำนวนเงินต้นต้องมากกว่า 0 บาท');
+  }
+  if (principal > 100000000) {
+    errors.push('จำนวนเงินกู้ส่วนบุคคลเกินขอบเขตที่ระบบรองรับ (100,000,000 บาท)');
+  }
+  if (rate < 0) {
+    errors.push('อัตราดอกเบี้ยต้องไม่ติดลบ');
+  }
+  if (rate > 15) {
+    errors.push(
+      'อัตราดอกเบี้ยเกินอัตราสูงสุดตามกฎหมายไทย (ป.พ.พ. มาตรา 654 และ พ.ร.บ.ห้ามเรียกดอกเบี้ยเกินอัตรา พ.ศ. 2560 กำหนดไม่เกินร้อยละ 15 ต่อปี)'
+    );
+  }
+  if (input.hasCompoundingAttempt) {
+    errors.push('ไม่อนุญาตให้คิดดอกเบี้ยทบต้นโดยอัตโนมัติ (ขัดต่อหลักเกณฑ์ ป.พ.พ. มาตรา 655)');
+  }
+  if (input.hasHiddenFeeAttempt) {
+    errors.push('ห้ามกำหนดค่าธรรมเนียมแฝงเพื่อหลีกเลี่ยงเพดานดอกเบี้ยตามกฎหมาย');
+  }
+
+  const durationDays = diffDaysBetween(input.disbursementDate, input.maturityDate);
+  if (durationDays <= 0) {
+    errors.push('วันครบกำหนดชำระต้องอยู่หลังวันที่ส่งมอบเงินอย่างน้อย 1 วัน');
+  }
+
+  if (principal > 2000) {
+    warnings.push(
+      'กู้ยืมเกิน 2,000 บาท: ต้องมีหลักฐานเป็นหนังสือลงลายมือชื่อผู้กู้ตาม ป.พ.พ. มาตรา 653 จึงจะฟ้องร้องบังคับคดีได้'
+    );
+  }
+
+  if ((input.activeLenderContractsCount || 0) >= 5) {
+    warnings.push(
+      'ตรวจพบจำนวนสัญญาที่กำลังดำเนินการหลายรายการ: โปรดตรวจสอบว่าการให้กู้ยืมนี้เป็นการให้กู้ยืมส่วนบุคคลเป็นครั้งคราว ไม่ใช่การประกอบธุรกิจสินเชื่อที่ต้องขออนุญาตตามกฎหมาย'
+    );
+  }
+
+  const schedule: LoanCalculationResult['schedule'] = [];
+  let totalInterest = 0;
+  let fixedMonthlyInstallment: number | undefined;
+  let formulaDescription = '';
+
+  if (input.repaymentType === 'lump_sum') {
+    const safeDays = Math.max(durationDays, 1);
+    totalInterest = round2(principal * (rate / 100) * (safeDays / 365));
+    const totalDue = round2(principal + totalInterest);
+    schedule.push({
+      installmentNumber: 1,
+      dueDate: input.maturityDate,
+      principalDue: principal,
+      interestDue: totalInterest,
+      totalDue,
+      remainingPrincipalAfter: 0,
+    });
+    formulaDescription = `ดอกเบี้ยแบบธรรมดา (Simple Interest) = เงินต้น ${principal.toLocaleString('th-TH', { minimumFractionDigits: 2 })} × อัตราดอกเบี้ย ${rate}% × (${safeDays} / 365 วัน) = ${totalInterest.toLocaleString('th-TH', { minimumFractionDigits: 2 })} บาท (ปิดบัญชีก่อนกำหนดคิดแบบลดต้นลดดอก ไม่มีค่าปรับ)`;
+  } else if (input.repaymentType === 'monthly') {
+    const months = Math.max(1, Math.min(360, Math.floor(input.monthlyInstallmentCount || 1)));
+    const monthlyRate = rate / 100 / 12;
+
+    if (principal <= 0) {
+      fixedMonthlyInstallment = 0;
+    } else if (monthlyRate === 0) {
+      fixedMonthlyInstallment = round2(principal / months);
+    } else {
+      const factor = Math.pow(1 + monthlyRate, months);
+      fixedMonthlyInstallment = round2((principal * monthlyRate * factor) / (factor - 1));
+    }
+
+    let remaining = principal;
+
+    for (let i = 1; i <= months; i++) {
+      const isLast = i === months;
+      // ดอกเบี้ยลดต้นลดดอกแบบธรรมดาไม่ทบต้น (เงินต้นคงเหลือ × อัตราต่อปี ÷ 12)
+      const iDue = round2(remaining * monthlyRate);
+      const pDue = isLast
+        ? round2(remaining)
+        : Math.min(remaining, round2(Math.max(0, (fixedMonthlyInstallment || 0) - iDue)));
+      const rowTotal = round2(pDue + iDue);
+      remaining = round2(Math.max(0, remaining - pDue));
+      totalInterest = round2(totalInterest + iDue);
+      const dueDate = addMonthsIso(input.repaymentStartDate, i - 1);
+      schedule.push({
+        installmentNumber: i,
+        dueDate,
+        principalDue: pDue,
+        interestDue: iDue,
+        totalDue: rowTotal,
+        remainingPrincipalAfter: remaining,
+      });
+    }
+    formulaDescription = `ค่างวดคงที่รายเดือน (ลดต้นลดดอก ไม่ทบต้น) จำนวน ${months} งวด: ค่างวดปกติงวดละ ${(fixedMonthlyInstallment || 0).toLocaleString('th-TH', { minimumFractionDigits: 2 })} บาท (งวดสุดท้ายปรับยอดตามเงินต้นคงเหลือจริง) และหากปิดบัญชีก่อนกำหนดจะคิดเฉพาะเงินต้นคงเหลือ + ดอกเบี้ยตามวันใช้งานจริงแบบลดต้นลดดอก`;
+  } else {
+    const drafts = input.customInstallments || [];
+    if (drafts.length === 0) {
+      errors.push('กรุณาเพิ่มรายการงวดชำระอย่างน้อย 1 งวด');
+    } else {
+      let sumPrincipal = 0;
+      let prevDate = input.disbursementDate;
+      let remaining = principal;
+
+      for (let i = 0; i < drafts.length; i++) {
+        const item = drafts[i];
+        const pDue = round2(Number(item.principalDue) || 0);
+        if (pDue <= 0) {
+          errors.push(`งวดที่ ${i + 1}: จำนวนเงินต้นต้องมากกว่า 0 บาท`);
+        }
+        const periodDays = diffDaysBetween(prevDate, item.dueDate);
+        if (periodDays <= 0) {
+          errors.push(`งวดที่ ${i + 1}: วันครบกำหนดต้องเรียงลำดับถัดจากงวดก่อนหน้า`);
+        }
+        const safePeriodDays = Math.max(periodDays, 0);
+        const iDue = round2(remaining * (rate / 100) * (safePeriodDays / 365));
+        remaining = round2(Math.max(0, remaining - pDue));
+        sumPrincipal = round2(sumPrincipal + pDue);
+        totalInterest = round2(totalInterest + iDue);
+        prevDate = item.dueDate;
+
+        schedule.push({
+          installmentNumber: i + 1,
+          dueDate: item.dueDate,
+          principalDue: pDue,
+          interestDue: iDue,
+          totalDue: round2(pDue + iDue),
+          remainingPrincipalAfter: remaining,
+        });
+      }
+
+      if (Math.abs(sumPrincipal - principal) > 0.05) {
+        errors.push(
+          `ผลรวมเงินต้นทุกงวด (${sumPrincipal.toLocaleString('th-TH', { minimumFractionDigits: 2 })} บาท) ต้องเท่ากับจำนวนเงินกู้ทั้งหมด (${principal.toLocaleString('th-TH', { minimumFractionDigits: 2 })} บาท)`
+        );
+      }
+      formulaDescription = `ชำระคืนตามงวดที่ตกลงกัน (${drafts.length} งวด): คำนวณดอกเบี้ยแบบธรรมดาไม่ทบต้นจากเงินต้นคงเหลือ × ${rate}% × (จำนวนวันในแต่ละงวด ÷ 365)`;
+    }
+  }
+
+  return {
+    principalAmount: principal,
+    principalThaiText: numberToThaiBahtText(principal),
+    annualInterestRate: rate,
+    durationDays: Math.max(durationDays, 0),
+    totalInterest: round2(totalInterest),
+    totalRepayable: round2(principal + totalInterest),
+    fixedMonthlyInstallment,
+    stampDutyAmount: stampDuty,
+    formulaDescription,
+    legalPassed: errors.length === 0,
+    legalErrors: errors,
+    legalWarnings: warnings,
+    schedule,
+  };
+}
+
+export interface EarlyPayoffSummary {
+  remainingPrincipal: number;
+  interestStartDate: string;
+  payoffDate: string;
+  elapsedDays: number;
+  accruedInterest: number;
+  earlyPayoffTotal: number;
+  scheduledRemainingTotal: number;
+  interestSaved: number;
+}
+
+export function calculateEarlyPayoff(params: {
+  contract: Pick<
+    LoanContract,
+    | 'principalAmount'
+    | 'verifiedPaidPrincipal'
+    | 'verifiedPaidTotal'
+    | 'annualInterestRate'
+    | 'disbursementDate'
+    | 'totalRepayable'
+  >;
+  installments: Array<Pick<LoanInstallment, 'installmentNumber' | 'dueDate' | 'status'>>;
+  payoffDate: string;
+}): EarlyPayoffSummary {
+  const remainingPrincipal = round2(
+    Math.max(0, (params.contract.principalAmount || 0) - (params.contract.verifiedPaidPrincipal || 0))
+  );
+
+  const paidDueDates = params.installments
+    .filter((i) => i.status === 'paid' && i.dueDate)
+    .sort((a, b) => a.installmentNumber - b.installmentNumber)
+    .map((i) => i.dueDate);
+
+  const interestStartDate =
+    paidDueDates.length > 0
+      ? paidDueDates[paidDueDates.length - 1]
+      : params.contract.disbursementDate;
+
+  const elapsedDays = Math.max(0, diffDaysBetween(interestStartDate, params.payoffDate));
+  const rate = Math.max(0, params.contract.annualInterestRate || 0);
+  const accruedInterest =
+    remainingPrincipal > 0
+      ? round2(remainingPrincipal * (rate / 100) * (elapsedDays / 365))
+      : 0;
+  const earlyPayoffTotal = round2(remainingPrincipal + accruedInterest);
+  const scheduledRemainingTotal = round2(
+    Math.max(0, (params.contract.totalRepayable || 0) - (params.contract.verifiedPaidTotal || 0))
+  );
+  const interestSaved = round2(Math.max(0, scheduledRemainingTotal - earlyPayoffTotal));
+
+  return {
+    remainingPrincipal,
+    interestStartDate,
+    payoffDate: params.payoffDate,
+    elapsedDays,
+    accruedInterest,
+    earlyPayoffTotal,
+    scheduledRemainingTotal,
+    interestSaved,
+  };
+}
+
+export function formatCurrencyTHB(amount: number): string {
+  return (Number(amount) || 0).toLocaleString('th-TH', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+const THAI_MONTHS_SHORT = [
+  'ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.',
+  'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.',
+];
+
+export function formatThaiDate(isoDate?: string): string {
+  if (!isoDate) return '-';
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate);
+  if (!match) return isoDate;
+  const yearBe = parseInt(match[1], 10) + 543;
+  const monthIdx = parseInt(match[2], 10) - 1;
+  const day = parseInt(match[3], 10);
+  return `${day} ${THAI_MONTHS_SHORT[monthIdx] || match[2]} ${yearBe}`;
+}
+
+export function generateContractNumber(): string {
+  const now = new Date();
+  const ym = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = new Uint8Array(6);
+  crypto.getRandomValues(bytes);
+  let suffix = '';
+  for (let i = 0; i < 6; i++) {
+    suffix += chars[bytes[i] % chars.length];
+  }
+  return `LN-${ym}-${suffix}`;
+}
+
+export function generateRandomToken(length = 28): string {
+  const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-';
+  const bytes = new Uint8Array(length);
+  crypto.getRandomValues(bytes);
+  let out = '';
+  for (let i = 0; i < length; i++) {
+    out += chars[bytes[i] % chars.length];
+  }
+  return out;
+}
+
+export function generateSixDigitPin(): string {
+  const bytes = new Uint32Array(1);
+  crypto.getRandomValues(bytes);
+  return String(bytes[0] % 1000000).padStart(6, '0');
+}
+
+export const DISBURSEMENT_METHOD_LABELS: Record<string, string> = {
+  bank_transfer: 'โอนเงินผ่านบัญชีธนาคาร',
+  promptpay: 'โอนเงินผ่านพร้อมเพย์ (PromptPay)',
+  cash: 'ส่งมอบเงินสดพร้อมหลักฐานรับเงิน',
+  cheque: 'สั่งจ่ายเช็คธนาคาร',
+};
+
+export const REPAYMENT_TYPE_LABELS: Record<string, string> = {
+  lump_sum: 'ชำระคืนเงินต้นพร้อมดอกเบี้ยครั้งเดียว',
+  monthly: 'ผ่อนชำระเป็นรายเดือน (ค่างวดคงที่ / ปิดก่อนกำหนดลดต้นลดดอก)',
+  custom: 'ชำระคืนตามงวดที่ตกลงกัน',
+};
+
+export const CONTRACT_STATUS_LABELS: Record<string, string> = {
+  draft: 'ฉบับร่าง',
+  pending_borrower: 'รอผู้กู้ยืนยันและลงนาม',
+  pending_lender: 'รอผู้ให้กู้ลงนามล็อกสัญญา',
+  active: 'มีผลบังคับใช้ / อยู่ระหว่างชำระ',
+  completed: 'ชำระครบถ้วนแล้ว',
+  cancelled: 'ยกเลิกแล้ว',
+};
+
+export const INSTALLMENT_STATUS_LABELS: Record<string, string> = {
+  unpaid: 'ยังไม่ชำระ',
+  pending_verification: 'รอผู้ให้กู้ตรวจสอบ',
+  paid: 'ชำระแล้ว (ยืนยันแล้ว)',
+  partial: 'ชำระบางส่วน',
+  overdue: 'เกินกำหนดชำระ',
+};
+
+export const PAYMENT_STATUS_LABELS: Record<string, string> = {
+  pending_verification: 'รอตรวจสอบสลิป',
+  approved: 'ยืนยันรับชำระแล้ว',
+  rejected: 'ปฏิเสธหลักฐาน',
+};
