@@ -11,7 +11,7 @@ interface MarqueeTextProps {
 /**
  * Renders single-line text normally when it fits its container.
  * When text exceeds the container width (scrollWidth > clientWidth),
- * automatically activates a smooth left-to-right marquee loop.
+ * automatically activates a smooth right-to-left marquee loop.
  */
 export const MarqueeText: React.FC<MarqueeTextProps> = ({
   text,
@@ -62,7 +62,9 @@ export const MarqueeText: React.FC<MarqueeTextProps> = ({
     <span
       ref={containerRef}
       title={safeText}
-      className={`sanya-marquee-wrap align-bottom ${className}`}
+      className={`sanya-marquee-wrap align-bottom ${
+        isOverflowing ? 'sanya-marquee-active' : ''
+      } ${className}`}
     >
       {/* Hidden measurement probe so detection works accurately in both states */}
       <span

@@ -443,8 +443,11 @@ export async function ensureUserAccountInRtdb(params: {
     params.authoritativeRole || resolveRoleForEmail(params.email);
 
   try {
-    // Lock single-lender system config on initial bootstrap lender login
-    if (assignedRole === 'lender' && params.bootstrapAsPrimaryLender) {
+    // Lock single-lender system config on initial bootstrap lender login (or backfill RTDB if only Firestore existed)
+    if (
+      assignedRole === 'lender' &&
+      (params.bootstrapAsPrimaryLender || isRegisteredLenderEmail(params.email))
+    ) {
       try {
         const cfgSnap = await rtdbGet(ref(activeRtdb, 'system/lenderConfig'));
         if (!cfgSnap.exists()) {
@@ -4681,6 +4684,57 @@ async function deleteFirestoreContractWithSubcollections(contractId: string): Pr
   await deleteDoc(doc(db, 'contracts', contractId));
 }
 
+async function rtdbPathExists(path: string): Promise<boolean> {
+  if (!rtdb) return false;
+  try {
+    const snap = await rtdbGet(ref(rtdb, path));
+    return snap.exists();
+  } catch {
+    return false;
+  }
+}
+
+async function applySafeRtdbDeletions(
+  updates: Record<string, null>,
+  criticalPrefixes: string[]
+): Promise<void> {
+  if (!rtdb) return;
+  const entries = Object.entries(updates);
+  if (entries.length === 0) return;
+
+  try {
+    await rtdbUpdate(ref(rtdb), updates);
+    return;
+  } catch (batchErr) {
+    let firstCriticalError: { path: string; err: unknown } | null = null;
+    for (const [path] of entries) {
+      try {
+        await rtdbSet(ref(rtdb, path), null);
+      } catch (singleErr) {
+        const isCritical = criticalPrefixes.some(
+          (prefix) => path === prefix || path.startsWith(`${prefix}/`)
+        );
+        if (isCritical && !firstCriticalError) {
+          firstCriticalError = { path, err: singleErr };
+        } else {
+          console.warn(`RTDB cleanup skipped for path ${path}:`, singleErr);
+        }
+      }
+    }
+    if (firstCriticalError) {
+      handleFirestoreError(
+        firstCriticalError.err,
+        OperationType.DELETE,
+        firstCriticalError.path
+      );
+    }
+    if (entries.length > 0 && !firstCriticalError) {
+      return;
+    }
+    throw batchErr;
+  }
+}
+
 export async function deleteBorrowerByLender(
   lenderUid: string,
   params: {
@@ -4701,7 +4755,7 @@ export async function deleteBorrowerByLender(
   if (rtdb) {
     const updates: Record<string, null> = {};
 
-    if (params.borrowerUid) {
+    if (params.borrowerUid && (await rtdbPathExists(`borrowers/${params.borrowerUid}`))) {
       updates[`borrowers/${params.borrowerUid}`] = null;
     }
 
@@ -4722,22 +4776,33 @@ export async function deleteBorrowerByLender(
     for (const c of targetContracts) {
       if (c.lenderId !== lenderUid) continue;
       const d = parseDateParts(c.contractDate);
-      updates[`สัญญา/${c.id}`] = null;
-      updates[`แบบร่าง/${lenderUid}/${c.id}`] = null;
-      updates[`สัญญาตามผู้ใช้/${lenderUid}/${c.id}`] = null;
-      updates[`วันเดือนปี/${lenderUid}/${d.yearStr}/${d.monthStr}/${d.dayStr}/${c.id}`] = null;
-      if (c.borrowerId) {
+
+      if (c.status !== 'draft' && (await rtdbPathExists(`สัญญา/${c.id}`))) {
+        updates[`สัญญา/${c.id}`] = null;
+      }
+      if (await rtdbPathExists(`แบบร่าง/${lenderUid}/${c.id}`)) {
+        updates[`แบบร่าง/${lenderUid}/${c.id}`] = null;
+      }
+      if (await rtdbPathExists(`สัญญาตามผู้ใช้/${lenderUid}/${c.id}`)) {
+        updates[`สัญญาตามผู้ใช้/${lenderUid}/${c.id}`] = null;
+      }
+      if (
+        await rtdbPathExists(
+          `วันเดือนปี/${lenderUid}/${d.yearStr}/${d.monthStr}/${d.dayStr}/${c.id}`
+        )
+      ) {
+        updates[`วันเดือนปี/${lenderUid}/${d.yearStr}/${d.monthStr}/${d.dayStr}/${c.id}`] = null;
+      }
+      if (c.borrowerId && (await rtdbPathExists(`สัญญาตามผู้ใช้/${c.borrowerId}/${c.id}`))) {
         updates[`สัญญาตามผู้ใช้/${c.borrowerId}/${c.id}`] = null;
       }
-      if (c.activeInviteId) {
+      if (c.activeInviteId && (await rtdbPathExists(`invites/${c.activeInviteId}`))) {
         updates[`invites/${c.activeInviteId}`] = null;
       }
       deletedContracts += 1;
     }
 
-    if (Object.keys(updates).length > 0) {
-      await rtdbUpdate(ref(rtdb), updates);
-    }
+    await applySafeRtdbDeletions(updates, ['borrowers', 'สัญญา', 'แบบร่าง', 'ข้อมูลบุคคล']);
   }
 
   await runFirestoreMirror(async () => {
@@ -4749,7 +4814,7 @@ export async function deleteBorrowerByLender(
       await deleteFirestoreContractWithSubcollections(c.id);
       await deleteDoc(doc(db, 'users', lenderUid, 'contractRecords', c.id));
       if (c.borrowerId) {
-        await deleteDoc(doc(db, 'users', c.borrowerId, 'contractRecords', c.id));
+        await deleteDoc(doc(db, 'users', borrowerIdOrEmpty(c.borrowerId), 'contractRecords', c.id));
       }
       if (c.activeInviteId) {
         await deleteDoc(doc(db, 'invites', c.activeInviteId));
@@ -4758,6 +4823,10 @@ export async function deleteBorrowerByLender(
   });
 
   return { deletedContracts };
+}
+
+function borrowerIdOrEmpty(id: string): string {
+  return id.trim();
 }
 
 export async function verifyAdminWipeCode(code: string): Promise<boolean> {
@@ -4814,6 +4883,11 @@ export async function clearAllSystemDataByLender(params: {
   const contractIdsToDelete = new Set<string>(
     params.contracts.filter((c) => c.lenderId === params.lenderUid).map((c) => c.id)
   );
+  const draftIdsToDelete = new Set<string>(
+    params.contracts
+      .filter((c) => c.lenderId === params.lenderUid && c.status === 'draft')
+      .map((c) => c.id)
+  );
   const borrowerUidsToDelete = new Set<string>();
   const inviteIdsToDelete = new Set<string>();
 
@@ -4821,81 +4895,127 @@ export async function clearAllSystemDataByLender(params: {
     const updates: Record<string, null> = {};
 
     // 1. User contract records & drafts & date index & notifications & directory (never touch profile/privatePii or system/lenderConfig)
-    const userContractsSnap = await rtdbGet(ref(rtdb, `สัญญาตามผู้ใช้/${params.lenderUid}`));
+    const [userContractsSnap, draftsSnap, dateSnap, notifSnap, dirSnap] = await Promise.all([
+      rtdbGet(ref(rtdb, `สัญญาตามผู้ใช้/${params.lenderUid}`)),
+      rtdbGet(ref(rtdb, `แบบร่าง/${params.lenderUid}`)),
+      rtdbGet(ref(rtdb, `วันเดือนปี/${params.lenderUid}`)),
+      rtdbGet(ref(rtdb, `การแจ้งเตือน/${params.lenderUid}`)),
+      rtdbGet(ref(rtdb, `ข้อมูลบุคคล/${params.lenderUid}/directory`)),
+    ]);
+
     if (userContractsSnap.exists()) {
-      const raw = userContractsSnap.val() as Record<string, unknown>;
-      for (const cid of Object.keys(raw)) {
+      const raw = userContractsSnap.val() as Record<string, { isDraft?: boolean }>;
+      for (const [cid, rec] of Object.entries(raw)) {
         contractIdsToDelete.add(cid);
+        if (rec?.isDraft) {
+          draftIdsToDelete.add(cid);
+        }
+      }
+      updates[`สัญญาตามผู้ใช้/${params.lenderUid}`] = null;
+    }
+
+    if (draftsSnap.exists()) {
+      const rawDrafts = draftsSnap.val() as Record<string, unknown>;
+      for (const draftId of Object.keys(rawDrafts)) {
+        draftIdsToDelete.add(draftId);
+        contractIdsToDelete.add(draftId);
+        updates[`แบบร่าง/${params.lenderUid}/${draftId}`] = null;
       }
     }
 
-    updates[`แบบร่าง/${params.lenderUid}`] = null;
-    updates[`วันเดือนปี/${params.lenderUid}`] = null;
-    updates[`สัญญาตามผู้ใช้/${params.lenderUid}`] = null;
-    updates[`การแจ้งเตือน/${params.lenderUid}`] = null;
+    if (dateSnap.exists()) {
+      updates[`วันเดือนปี/${params.lenderUid}`] = null;
+    }
+    if (notifSnap.exists()) {
+      updates[`การแจ้งเตือน/${params.lenderUid}`] = null;
+    }
 
-    // Preserve self_owner in directory if present, delete all other directory entries
-    const dirSnap = await rtdbGet(ref(rtdb, `ข้อมูลบุคคล/${params.lenderUid}/directory`));
+    // Preserve self_owner and self_account in directory if present, delete all other directory entries
     if (dirSnap.exists()) {
       const rawDir = dirSnap.val() as Record<string, PersonDirectoryEntry>;
       for (const entryId of Object.keys(rawDir)) {
-        if (entryId !== 'self_owner') {
+        if (entryId !== 'self_owner' && entryId !== 'self_account') {
           updates[`ข้อมูลบุคคล/${params.lenderUid}/directory/${entryId}`] = null;
         }
       }
     }
 
-    // 2. Contracts & borrower references
+    // 2. Contracts & borrower references (only target existing nodes in สัญญา/{cid})
     for (const c of params.contracts) {
       if (c.lenderId !== params.lenderUid) continue;
-      if (c.borrowerId) {
+      if (c.borrowerId && (await rtdbPathExists(`สัญญาตามผู้ใช้/${c.borrowerId}/${c.id}`))) {
         updates[`สัญญาตามผู้ใช้/${c.borrowerId}/${c.id}`] = null;
-      }
-      if (c.activeInviteId) {
-        inviteIdsToDelete.add(c.activeInviteId);
       }
     }
 
     for (const cid of contractIdsToDelete) {
-      updates[`สัญญา/${cid}`] = null;
-      deletedContracts += 1;
-    }
-
-    // 3. Borrowers registry
-    const borrowersSnap = await rtdbGet(ref(rtdb, 'borrowers'));
-    if (borrowersSnap.exists()) {
-      const rawBorrowers = borrowersSnap.val() as Record<string, BorrowerRegistryRecord>;
-      for (const buid of Object.keys(rawBorrowers)) {
-        borrowerUidsToDelete.add(buid);
-        deletedBorrowers += 1;
+      if (await rtdbPathExists(`สัญญา/${cid}`)) {
+        updates[`สัญญา/${cid}`] = null;
+        deletedContracts += 1;
+      } else if (draftIdsToDelete.has(cid)) {
+        deletedContracts += 1;
       }
-      updates['borrowers'] = null;
     }
 
-    // 4. Invites owned by lender
-    const invitesSnap = await rtdbGet(ref(rtdb, 'invites'));
-    if (invitesSnap.exists()) {
-      const rawInvites = invitesSnap.val() as Record<string, LoanInvite>;
-      for (const [invId, inv] of Object.entries(rawInvites)) {
-        if (inv && inv.lenderId === params.lenderUid) {
-          inviteIdsToDelete.add(invId);
+    // 3. Borrowers registry (delete per child UID for maximum rules compatibility)
+    try {
+      const borrowersSnap = await rtdbGet(ref(rtdb, 'borrowers'));
+      if (borrowersSnap.exists()) {
+        const rawBorrowers = borrowersSnap.val() as Record<string, BorrowerRegistryRecord>;
+        for (const buid of Object.keys(rawBorrowers)) {
+          borrowerUidsToDelete.add(buid);
+          updates[`borrowers/${buid}`] = null;
+          deletedBorrowers += 1;
+        }
+      }
+    } catch {
+      // If root borrowers read is restricted, fall back to contracts' borrowerIds
+      for (const c of params.contracts) {
+        if (c.borrowerId && (await rtdbPathExists(`borrowers/${c.borrowerId}`))) {
+          borrowerUidsToDelete.add(c.borrowerId);
+          updates[`borrowers/${c.borrowerId}`] = null;
+          deletedBorrowers += 1;
         }
       }
     }
-    for (const invId of inviteIdsToDelete) {
-      updates[`invites/${invId}`] = null;
-      deletedInvites += 1;
+
+    // 4. Invites owned by lender (only delete existing invite IDs)
+    try {
+      const invitesSnap = await rtdbGet(ref(rtdb, 'invites'));
+      if (invitesSnap.exists()) {
+        const rawInvites = invitesSnap.val() as Record<string, LoanInvite>;
+        for (const [invId, inv] of Object.entries(rawInvites)) {
+          if (inv && inv.lenderId === params.lenderUid) {
+            inviteIdsToDelete.add(invId);
+            updates[`invites/${invId}`] = null;
+            deletedInvites += 1;
+          }
+        }
+      }
+    } catch {
+      for (const c of params.contracts) {
+        if (c.activeInviteId && (await rtdbPathExists(`invites/${c.activeInviteId}`))) {
+          inviteIdsToDelete.add(c.activeInviteId);
+          updates[`invites/${c.activeInviteId}`] = null;
+          deletedInvites += 1;
+        }
+      }
     }
 
-    // 5. Loan requests
-    const reqSnap = await rtdbGet(ref(rtdb, 'คำขอกู้'));
-    if (reqSnap.exists()) {
-      updates['คำขอกู้'] = null;
+    // 5. Loan requests (delete per child request ID)
+    try {
+      const reqSnap = await rtdbGet(ref(rtdb, 'คำขอกู้'));
+      if (reqSnap.exists()) {
+        const rawReqs = reqSnap.val() as Record<string, unknown>;
+        for (const reqId of Object.keys(rawReqs)) {
+          updates[`คำขอกู้/${reqId}`] = null;
+        }
+      }
+    } catch {
+      // Ignore if unreadable
     }
 
-    if (Object.keys(updates).length > 0) {
-      await rtdbUpdate(ref(rtdb), updates);
-    }
+    await applySafeRtdbDeletions(updates, ['สัญญา', 'แบบร่าง', 'borrowers']);
   }
 
   await runFirestoreMirror(async () => {

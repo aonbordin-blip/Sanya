@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -29,6 +30,7 @@ import type {
   LoanInstallment,
   LoanPayment,
 } from '../../types/loan';
+import { MarqueeText } from '../MarqueeText';
 
 interface BorrowerDashboardViewProps {
   uid: string;
@@ -178,18 +180,23 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
   return (
     <div className="space-y-5">
       {/* Hero Greeting Card */}
-      <section className="bg-gradient-to-br from-[#062B59] via-[#0B4383] to-[#0866D8] text-white rounded-3xl p-5 sm:p-6 shadow-md border border-white/10">
+      <motion.section
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+        className="sanya-hero-shimmer bg-gradient-to-br from-[#062B59] via-[#0B4383] to-[#0866D8] text-white rounded-3xl p-4 sm:p-6 shadow-md border border-white/10"
+      >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1 min-w-0">
+          <div className="space-y-1 min-w-0 flex-1">
             <div className="flex items-center gap-2 text-xs text-sky-200 font-semibold">
               <ShieldCheck className="w-4 h-4 text-[#E8B94F] shrink-0" />
               <span>พื้นที่ผู้กู้ (Borrower Portal) · รหัส {borrowerCode}</span>
             </div>
-            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight truncate">
-              สวัสดีคุณ {displayName}
+            <h1 className="text-lg sm:text-2xl font-extrabold tracking-tight">
+              <MarqueeText text={`สวัสดีคุณ ${displayName}`} />
             </h1>
             <p className="text-xs text-sky-100/90 leading-relaxed">
-              ตรวจสอบสัญญากู้ยืม ตารางค่างวด และส่งหลักฐานการชำระเงินถึงผู้ให้กู้โดยตรง
+              <MarqueeText text="ตรวจสอบสัญญากู้ยืม ตารางค่างวด และส่งหลักฐานการชำระเงินถึงผู้ให้กู้โดยตรง" />
             </p>
           </div>
 
@@ -215,7 +222,7 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
             </button>
           )}
         </div>
-      </section>
+      </motion.section>
 
       {/* Pending Signature Banner */}
       {pendingSignatureContracts.length > 0 && (
@@ -248,88 +255,114 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
         </section>
       )}
 
-      {/* KPI Grid (Strict Real Data) */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-1.5">
-          <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
-            <span>สัญญาที่มีผล</span>
-            <FileText className="w-4 h-4 text-[#0866D8]" />
+      {/* KPI Grid (Compact 2x2 / 4-col Real Data) */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+        <motion.button
+          type="button"
+          onClick={onGoContracts}
+          whileHover={{ y: -2 }}
+          whileTap={{ scale: 0.985 }}
+          className="bg-white rounded-2xl border border-slate-200 hover:border-[#0866D8]/35 p-3.5 sm:p-4 text-left space-y-1 min-w-0 cursor-pointer sanya-card-interactive"
+        >
+          <div className="flex items-center justify-between text-[11px] sm:text-xs text-slate-500 font-semibold gap-1">
+            <span className="truncate">สัญญาที่มีผล</span>
+            <FileText className="w-4 h-4 text-[#0866D8] shrink-0" />
           </div>
-          <div className="text-2xl font-extrabold text-[#062B59] tabular-nums">
-            {activeContracts.length} <span className="text-xs font-semibold text-slate-500">สัญญา</span>
+          <div className="text-lg sm:text-2xl font-extrabold text-[#062B59] font-mono tabular-nums truncate">
+            {activeContracts.length} <span className="text-[11px] font-sans font-semibold text-slate-500">สัญญา</span>
           </div>
-          <div className="text-[11px] text-slate-500">
-            ทั้งหมด {ownContracts.length} สัญญาในระบบ
+          <div className="text-[10px] sm:text-[11px] text-slate-500">
+            <MarqueeText text={`ทั้งหมด ${ownContracts.length} สัญญาในระบบ`} />
           </div>
-        </div>
+        </motion.button>
 
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-1.5">
-          <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
-            <span>เงินต้นคงเหลือ</span>
-            <Wallet className="w-4 h-4 text-[#0D9488]" />
+        <motion.button
+          type="button"
+          onClick={onGoSchedule}
+          whileHover={{ y: -2 }}
+          whileTap={{ scale: 0.985 }}
+          className="bg-gradient-to-br from-[#EAF4FF] to-[#F5F9FF] rounded-2xl border border-[#0866D8]/25 hover:border-[#0866D8]/50 p-3.5 sm:p-4 text-left space-y-1 min-w-0 cursor-pointer sanya-card-interactive"
+        >
+          <div className="flex items-center justify-between text-[11px] sm:text-xs text-[#062B59] font-semibold gap-1">
+            <span className="truncate">เงินต้นคงเหลือ</span>
+            <Wallet className="w-4 h-4 text-[#0866D8] shrink-0" />
           </div>
-          <div className="text-2xl font-extrabold text-[#062B59] tabular-nums">
-            {formatCurrencyTHB(remainingPrincipal)} <span className="text-xs font-semibold text-slate-500">฿</span>
+          <div className="text-lg sm:text-2xl font-extrabold text-[#0866D8] font-mono tabular-nums truncate">
+            {formatCurrencyTHB(remainingPrincipal)} <span className="text-[11px] font-sans font-semibold">฿</span>
           </div>
-          <div className="text-[11px] text-slate-500">
-            เฉพาะสัญญาที่กำลังผ่อนชำระ
+          <div className="text-[10px] sm:text-[11px] text-[#062B59]/75">
+            <MarqueeText text="เฉพาะสัญญาที่กำลังผ่อนชำระ" />
           </div>
-        </div>
+        </motion.button>
 
-        <div
-          className={`rounded-2xl border p-4 space-y-1.5 ${
+        <motion.button
+          type="button"
+          onClick={onGoSchedule}
+          whileHover={{ y: -2 }}
+          whileTap={{ scale: 0.985 }}
+          className={`rounded-2xl border p-3.5 sm:p-4 text-left space-y-1 min-w-0 cursor-pointer sanya-card-interactive ${
             nextInstallment?.overdue
-              ? 'bg-red-50/70 border-red-200'
-              : 'bg-white border-slate-200'
+              ? 'bg-red-50/70 border-red-200 hover:border-red-300'
+              : 'bg-white border-slate-200 hover:border-[#0866D8]/35'
           }`}
         >
-          <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
-            <span>งวดถัดไปที่ต้องชำระ</span>
+          <div className="flex items-center justify-between text-[11px] sm:text-xs text-slate-500 font-semibold gap-1">
+            <span className="truncate">งวดถัดไป</span>
             <Calendar
-              className={`w-4 h-4 ${
+              className={`w-4 h-4 shrink-0 ${
                 nextInstallment?.overdue ? 'text-red-600' : 'text-[#0866D8]'
               }`}
             />
           </div>
           {nextInstallment ? (
             <>
-              <div className="text-2xl font-extrabold text-[#062B59] tabular-nums">
+              <div className="text-lg sm:text-2xl font-extrabold text-[#062B59] font-mono tabular-nums truncate">
                 {formatCurrencyTHB(nextInstallment.remainingDue)}{' '}
-                <span className="text-xs font-semibold text-slate-500">฿</span>
+                <span className="text-[11px] font-sans font-semibold text-slate-500">฿</span>
               </div>
               <div
-                className={`text-[11px] font-semibold ${
+                className={`text-[10px] sm:text-[11px] font-semibold ${
                   nextInstallment.overdue ? 'text-red-700' : 'text-slate-600'
                 }`}
               >
-                งวดที่ {nextInstallment.inst.installmentNumber} · ครบกำหนด{' '}
-                {formatThaiDate(nextInstallment.inst.dueDate)}
-                {nextInstallment.overdue ? ' (เกินกำหนด)' : ''}
+                <MarqueeText
+                  text={`งวดที่ ${nextInstallment.inst.installmentNumber} · ครบกำหนด ${formatThaiDate(
+                    nextInstallment.inst.dueDate
+                  )}${nextInstallment.overdue ? ' (เกินกำหนด)' : ''}`}
+                />
               </div>
             </>
           ) : (
             <>
-              <div className="text-lg font-extrabold text-emerald-700">ไม่มีงวดค้างชำระ</div>
-              <div className="text-[11px] text-slate-500">
-                ไม่พบงวดค้างชำระในขณะนี้
+              <div className="text-base sm:text-lg font-extrabold text-emerald-700 truncate">
+                ไม่มีงวดค้างชำระ
+              </div>
+              <div className="text-[10px] sm:text-[11px] text-slate-500">
+                <MarqueeText text="ไม่พบงวดค้างชำระในขณะนี้" />
               </div>
             </>
           )}
-        </div>
+        </motion.button>
 
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-1.5">
-          <div className="flex items-center justify-between text-xs text-slate-500 font-semibold">
-            <span>รอตรวจสอบสลิป</span>
-            <Clock className="w-4 h-4 text-amber-600" />
+        <motion.button
+          type="button"
+          onClick={onGoPaymentHistory}
+          whileHover={{ y: -2 }}
+          whileTap={{ scale: 0.985 }}
+          className="bg-white rounded-2xl border border-slate-200 hover:border-amber-300 p-3.5 sm:p-4 text-left space-y-1 min-w-0 cursor-pointer sanya-card-interactive"
+        >
+          <div className="flex items-center justify-between text-[11px] sm:text-xs text-slate-500 font-semibold gap-1">
+            <span className="truncate">รอตรวจสอบสลิป</span>
+            <Clock className="w-4 h-4 text-amber-600 shrink-0" />
           </div>
-          <div className="text-2xl font-extrabold text-[#062B59] tabular-nums">
+          <div className="text-lg sm:text-2xl font-extrabold text-[#062B59] font-mono tabular-nums truncate">
             {pendingVerificationStats.count}{' '}
-            <span className="text-xs font-semibold text-slate-500">รายการ</span>
+            <span className="text-[11px] font-sans font-semibold text-slate-500">รายการ</span>
           </div>
-          <div className="text-[11px] text-slate-500 tabular-nums">
-            ยอดรวม {formatCurrencyTHB(pendingVerificationStats.total)} บาท
+          <div className="text-[10px] sm:text-[11px] text-slate-500 tabular-nums">
+            <MarqueeText text={`ยอดรวม ${formatCurrencyTHB(pendingVerificationStats.total)} บาท`} />
           </div>
-        </div>
+        </motion.button>
       </section>
 
       {/* Quick Actions */}
@@ -340,7 +373,7 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
             {pdfError}
           </div>
         )}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
           <button
             type="button"
             disabled={!primaryActionContract}

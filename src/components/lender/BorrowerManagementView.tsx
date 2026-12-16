@@ -45,6 +45,7 @@ import type {
   PersonDirectoryEntry,
 } from '../../types/loan';
 import { MarqueeText } from '../MarqueeText';
+import { RtdbPermissionGuide } from '../RtdbPermissionGuide';
 
 export interface UnifiedBorrowerProfile {
   key: string;
@@ -732,9 +733,13 @@ export const BorrowerManagementView: React.FC<BorrowerManagementViewProps> = ({
             </div>
 
             {deleteModalError && (
-              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{deleteModalError}</span>
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 space-y-2">
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{deleteModalError}</span>
+                </div>
+                {(deleteModalError.includes('Realtime Database') ||
+                  deleteModalError.includes('PERMISSION_DENIED')) && <RtdbPermissionGuide />}
               </div>
             )}
 

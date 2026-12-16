@@ -259,12 +259,21 @@
   padding-top: env(safe-area-inset-top);
 }
 
-@keyframes sanya-marquee-ltr {
-  0% {
-    transform: translate3d(-50%, 0, 0);
+@keyframes sanya-marquee-rtl {
+  0%, 10% {
+    transform: translate3d(0%, 0, 0);
   }
   100% {
-    transform: translate3d(0%, 0, 0);
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes sanya-hero-sheen {
+  0% {
+    transform: translate3d(-120%, 0, 0) skewX(-18deg);
+  }
+  100% {
+    transform: translate3d(220%, 0, 0) skewX(-18deg);
   }
 }
 
@@ -277,12 +286,17 @@
   white-space: nowrap;
 }
 
+.sanya-marquee-active {
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 3%, #000 96%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 3%, #000 96%, transparent 100%);
+}
+
 .sanya-marquee-track {
   display: inline-flex;
   align-items: center;
   width: max-content;
   will-change: transform;
-  animation: sanya-marquee-ltr var(--marquee-duration, 12s) linear infinite;
+  animation: sanya-marquee-rtl var(--marquee-duration, 12s) linear infinite;
 }
 
 .sanya-marquee-wrap:hover .sanya-marquee-track,
@@ -290,9 +304,50 @@
   animation-play-state: paused;
 }
 
+.sanya-hero-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.sanya-hero-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 45%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.1), transparent);
+  animation: sanya-hero-sheen 6.5s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.sanya-card-interactive {
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms ease;
+}
+
+.sanya-card-interactive:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 28px -16px rgba(6, 43, 89, 0.22);
+}
+
+.sanya-card-interactive:active {
+  transform: scale(0.985);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sanya-marquee-track {
     animation: none;
+    transform: none;
+  }
+  .sanya-hero-shimmer::after {
+    animation: none;
+    display: none;
+  }
+  .sanya-card-interactive {
+    transition: none;
+  }
+  .sanya-card-interactive:hover,
+  .sanya-card-interactive:active {
     transform: none;
   }
 }

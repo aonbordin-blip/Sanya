@@ -11,6 +11,7 @@ import {
 import { formatFirestoreErrorMessage } from '../../lib/firebase';
 import { clearAllSystemDataByLender } from '../../lib/firestoreService';
 import type { LoanContract } from '../../types/loan';
+import { RtdbPermissionGuide } from '../RtdbPermissionGuide';
 
 interface SystemWipeModalProps {
   open: boolean;
@@ -128,9 +129,14 @@ export const SystemWipeModal: React.FC<SystemWipeModalProps> = ({
         </div>
 
         {error && (
-          <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 flex items-start gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>{error}</span>
+          <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 space-y-2">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{error}</span>
+            </div>
+            {(error.includes('Realtime Database') || error.includes('PERMISSION_DENIED')) && (
+              <RtdbPermissionGuide />
+            )}
           </div>
         )}
 
