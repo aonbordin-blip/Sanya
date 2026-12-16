@@ -46,6 +46,7 @@ import { MessagesView } from '../MessagesView';
 import { NotificationSettingsView } from '../NotificationSettingsView';
 import { ProfileAndPdpaView } from '../ProfileAndPdpaView';
 import { ProfileHubView, type ProfileSubRoute } from '../ProfileHubView';
+import { MarqueeText } from '../MarqueeText';
 import { AccountClosureView } from './AccountClosureView';
 import { BorrowerManagementView } from './BorrowerManagementView';
 import { FinancialReportsView } from './FinancialReportsView';
@@ -299,8 +300,12 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
       {/* Account Footer */}
       <div className="p-4 border-t border-white/10 space-y-2.5">
         <div className="min-w-0">
-          <div className="text-xs font-bold truncate">{lenderName}</div>
-          <div className="text-[11px] text-sky-200/80 truncate">{user.email}</div>
+          <div className="text-xs font-bold">
+            <MarqueeText text={lenderName} />
+          </div>
+          <div className="text-[11px] text-sky-200/80">
+            <MarqueeText text={user.email || ''} />
+          </div>
         </div>
         <button
           type="button"
@@ -385,6 +390,7 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
         <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
           {route === 'dashboard' && (
             <LenderDashboardView
+              lenderUid={user.uid}
               lenderName={lenderName}
               contracts={contracts}
               borrowersCount={distinctBorrowersCount}
@@ -523,6 +529,7 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
               lenderUid={user.uid}
               userEmail={user.email || ''}
               lenderDisplayName={lenderName}
+              contracts={contracts}
             />
           )}
 

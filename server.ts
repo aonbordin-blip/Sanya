@@ -1,4 +1,5 @@
 import express, { type Request, type Response, type NextFunction } from 'express';
+import crypto from 'crypto';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
@@ -6,6 +7,9 @@ import { fileURLToPath } from 'url';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import dotenv from 'dotenv';
 import { buildContractPdfBuffer, buildReceiptPdfBuffer } from './server/pdfGenerator';
+
+const DEFAULT_WIPE_CODE_SHA256 =
+  '927ac43675f96f116be5ed0a1af8c88482be48bcd54144b09cb2727a15e294f7';
 
 dotenv.config();
 
@@ -304,6 +308,65 @@ async function startServer(): Promise<void> {
       console.error('Error resolving authoritative role:', error);
       if (!res.headersSent) {
         res.status(500).json({ error: 'ไม่สามารถตรวจสอบสิทธิ์ผู้ใช้งานได้' });
+      }
+    }
+  });
+
+  app.post('/api/admin/verify-wipe-code', verifyFirebaseToken, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!req.authUid || !req.authToken) {
+        res.status(401).json({ error: 'ไม่พบข้อมูลยืนยันตัวตน' });
+        return;
+      }
+      if (!req.authEmailVerified) {
+        res.status(403).json({ error: 'กรุณายืนยันอีเมลก่อนดำเนินการ' });
+        return;
+      }
+
+      const rtdbLenderConfig = await fetchRtdbJson('system/lenderConfig', req.authToken);
+      let lenderConfig: Record<string, any> | null =
+        rtdbLenderConfig && typeof rtdbLenderConfig === 'object' && rtdbLenderConfig.uid
+          ? rtdbLenderConfig
+          : null;
+
+      if (!lenderConfig) {
+        const fsDoc = await fetchFirestoreJson('system/lenderConfig', req.authToken);
+        const decoded = decodeFirestoreDocument(fsDoc);
+        if (decoded && decoded.uid) {
+          lenderConfig = decoded;
+        }
+      }
+
+      const normalizedEmail = (req.authEmail || '').trim().toLowerCase();
+      const isAuthorizedLender = lenderConfig?.uid
+        ? String(lenderConfig.uid) === req.authUid
+        : normalizedEmail !== '' && PRIMARY_LENDER_BOOTSTRAP_EMAILS.has(normalizedEmail);
+
+      if (!isAuthorizedLender) {
+        res.status(403).json({ error: 'เฉพาะผู้ให้กู้หลักเท่านั้นที่มีสิทธิ์ล้างข้อมูลระบบ' });
+        return;
+      }
+
+      const submittedCode = String((req.body as { code?: unknown })?.code || '').trim();
+      const submittedHash = crypto.createHash('sha256').update(submittedCode, 'utf8').digest('hex');
+      const expectedHash = (process.env.ADMIN_WIPE_CODE_HASH || DEFAULT_WIPE_CODE_SHA256)
+        .trim()
+        .toLowerCase();
+
+      const a = Buffer.from(submittedHash, 'hex');
+      const b = Buffer.from(expectedHash, 'hex');
+      const matched = a.length === b.length && a.length > 0 && crypto.timingSafeEqual(a, b);
+
+      if (!matched) {
+        res.status(403).json({ authorized: false, error: 'รหัสยืนยันการล้างข้อมูลไม่ถูกต้อง' });
+        return;
+      }
+
+      res.json({ authorized: true });
+    } catch (error) {
+      console.error('Error verifying wipe code:', error);
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'ไม่สามารถตรวจสอบรหัสยืนยันได้' });
       }
     }
   });

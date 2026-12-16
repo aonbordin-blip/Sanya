@@ -1,5 +1,7 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
+import { motion } from 'motion/react';
 import {
+  AlertCircle,
   AlertTriangle,
   ArrowRight,
   BarChart3,
@@ -8,8 +10,11 @@ import {
   FilePlus2,
   FileText,
   Landmark,
+  PieChart,
   Receipt,
   ShieldCheck,
+  Trash2,
+  TrendingUp,
   Users,
 } from 'lucide-react';
 import {
@@ -18,6 +23,8 @@ import {
   formatCurrencyTHB,
   formatThaiDate,
   getDetailedContractStatus,
+  isInstallmentOverdue,
+  round2,
 } from '../../lib/thaiLegal';
 import type {
   BorrowerRegistryRecord,
@@ -25,8 +32,11 @@ import type {
   LoanInstallment,
   LoanPayment,
 } from '../../types/loan';
+import { MarqueeText } from '../MarqueeText';
+import { SystemWipeModal } from './SystemWipeModal';
 
 interface LenderDashboardViewProps {
+  lenderUid: string;
   lenderName: string;
   contracts: LoanContract[];
   borrowersCount: number;
@@ -47,7 +57,32 @@ interface LenderDashboardViewProps {
   onSelectContract: (contractId: string) => void;
 }
 
+const THAI_MONTH_SHORT = [
+  'ม.ค.',
+  'ก.พ.',
+  'มี.ค.',
+  'เม.ย.',
+  'พ.ค.',
+  'มิ.ย.',
+  'ก.ค.',
+  'ส.ค.',
+  'ก.ย.',
+  'ต.ค.',
+  'พ.ย.',
+  'ธ.ค.',
+];
+
+function formatMonthKeyThai(yyyyMm: string): string {
+  const [yStr, mStr] = yyyyMm.split('-');
+  const y = Number(yStr);
+  const m = Number(mStr);
+  if (!y || !m || m < 1 || m > 12) return yyyyMm;
+  const beShort = String((y + 543) % 100).padStart(2, '0');
+  return `${THAI_MONTH_SHORT[m - 1]} ${beShort}`;
+}
+
 export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
+  lenderUid,
   lenderName,
   contracts,
   borrowersCount,
@@ -57,10 +92,153 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
   onNavigate,
   onSelectContract,
 }) => {
+  const [wipeOpen, setWipeOpen] = useState(false);
+  const [wipeBanner, setWipeBanner] = useState<string | null>(null);
+  const [activeMonthIdx, setActiveMonthIdx] = useState<number>(5);
+
   const summary = useMemo(
     () => computeFinancialPortfolioSummary(contracts, installmentsMap, paymentsMap),
     [contracts, installmentsMap, paymentsMap]
   );
+
+  // Build real 6-month cashflow dataset (rolling last 6 months including current month)
+  const monthlyCashflow = useMemo(() => {
+    const now = new Date();
+    const months: Array<{
+      key: string;
+      label: string;
+      scheduledDue: number;
+      paidPrincipal: number;
+      paidInterest: number;
+      paidTotal: number;
+    }> = [];
+
+    const byKey = new Map<string, (typeof months)[number]>();
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const bucket = {
+        key,
+        label: formatMonthKeyThai(key),
+        scheduledDue: 0,
+        paidPrincipal: 0,
+        paidInterest: 0,
+        paidTotal: 0,
+      };
+      months.push(bucket);
+      byKey.set(key, bucket);
+    }
+
+    for (const c of contracts) {
+      if (c.status === 'draft' || c.status === 'cancelled') continue;
+      const insts = installmentsMap[c.id] || [];
+      const instById = new Map<string, LoanInstallment>();
+      const instByNum = new Map<number, LoanInstallment>();
+      for (const inst of insts) {
+        instById.set(inst.id, inst);
+        instByNum.set(inst.installmentNumber, inst);
+        const mKey = (inst.dueDate || '').slice(0, 7);
+        const bucket = byKey.get(mKey);
+        if (bucket) {
+          bucket.scheduledDue = round2(bucket.scheduledDue + (Number(inst.totalDue) || 0));
+        }
+      }
+
+      const pays = paymentsMap[c.id] || [];
+      for (const p of pays) {
+        if (p.status !== 'approved') continue;
+        const mKey = (p.paymentDate || '').slice(0, 7);
+        const bucket = byKey.get(mKey);
+        if (bucket) {
+          const totalAmt = Math.max(0, Number(p.amount) || 0);
+          const matchedInst =
+            instById.get(p.installmentId) || instByNum.get(p.installmentNumber);
+          const iAmt = matchedInst
+            ? Math.min(totalAmt, Math.max(0, Number(matchedInst.interestDue) || 0))
+            : 0;
+          const pAmt = round2(Math.max(0, totalAmt - iAmt));
+          bucket.paidPrincipal = round2(bucket.paidPrincipal + pAmt);
+          bucket.paidInterest = round2(bucket.paidInterest + iAmt);
+          bucket.paidTotal = round2(bucket.paidTotal + totalAmt);
+        }
+      }
+    }
+
+    const maxVal = Math.max(
+      1,
+      ...months.map((m) => Math.max(m.scheduledDue, m.paidTotal))
+    );
+
+    return { months, maxVal };
+  }, [contracts, installmentsMap, paymentsMap]);
+
+  // Build real Portfolio Breakdown Donut segments
+  const portfolioDonut = useMemo(() => {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    let activeOnTrack = 0;
+    let activeOverdue = 0;
+    let awaitingSign = 0;
+    let completed = 0;
+    let cancelled = 0;
+
+    for (const c of contracts) {
+      if (c.status === 'draft') continue;
+      if (c.status === 'completed') {
+        completed += 1;
+      } else if (c.status === 'cancelled') {
+        cancelled += 1;
+      } else if (c.status === 'pending_borrower' || c.status === 'pending_lender') {
+        awaitingSign += 1;
+      } else if (c.status === 'active') {
+        const insts = installmentsMap[c.id] || [];
+        const hasOverdue = insts.some((inst) => isInstallmentOverdue(inst, todayIso));
+        if (hasOverdue) activeOverdue += 1;
+        else activeOnTrack += 1;
+      }
+    }
+
+    const totalOfficial =
+      activeOnTrack + activeOverdue + awaitingSign + completed + cancelled;
+    const radius = 54;
+    const circumference = 2 * Math.PI * radius;
+
+    const rawSegments = [
+      { label: 'ผ่อนชำระปกติ', count: activeOnTrack, color: '#0866D8' },
+      { label: 'ปิดบัญชีแล้ว', count: completed, color: '#10B981' },
+      { label: 'รอลงนาม', count: awaitingSign, color: '#E8B94F' },
+      { label: 'มีงวดค้าง / ยกเลิก', count: activeOverdue + cancelled, color: '#EF4444' },
+    ];
+
+    let cumulativeLength = 0;
+    const segments = rawSegments.map((seg) => {
+      const ratio = totalOfficial > 0 ? seg.count / totalOfficial : 0;
+      const arcLength = ratio * circumference;
+      const offset = -cumulativeLength;
+      cumulativeLength += arcLength;
+      return {
+        ...seg,
+        percent: totalOfficial > 0 ? Math.round(ratio * 100) : 0,
+        arcLength,
+        offset,
+      };
+    });
+
+    const recoveryRate =
+      summary.disbursedPrincipalTotal > 0
+        ? Math.min(
+            100,
+            Math.round((summary.verifiedPaidPrincipal / summary.disbursedPrincipalTotal) * 100)
+          )
+        : 0;
+
+    return {
+      totalOfficial,
+      radius,
+      circumference,
+      segments,
+      recoveryRate,
+    };
+  }, [contracts, installmentsMap, summary.disbursedPrincipalTotal, summary.verifiedPaidPrincipal]);
 
   const recentContracts = useMemo(() => {
     return [...contracts]
@@ -91,20 +269,60 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
       .slice(0, 5);
   }, [contracts, paymentsMap]);
 
+  const focusedMonth = monthlyCashflow.months[activeMonthIdx] || monthlyCashflow.months[5];
+
   return (
     <div className="space-y-6">
+      <SystemWipeModal
+        open={wipeOpen}
+        lenderUid={lenderUid}
+        contracts={contracts}
+        onClose={() => setWipeOpen(false)}
+        onSuccess={(res) => {
+          setWipeOpen(false);
+          setWipeBanner(
+            `ล้างข้อมูลระบบทั้งหมดสำเร็จ: ลบสัญญา ${res.deletedContracts} รายการ, ผู้กู้ ${res.deletedBorrowers} ราย และคำเชิญ ${res.deletedInvites} รายการเรียบร้อยแล้ว`
+          );
+        }}
+      />
+
+      {wipeBanner && (
+        <motion.div
+          initial={{ opacity: 0, y: -8 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+            <MarqueeText text={wipeBanner} />
+          </div>
+          <button
+            type="button"
+            onClick={() => setWipeBanner(null)}
+            className="font-bold underline cursor-pointer shrink-0"
+          >
+            ปิด
+          </button>
+        </motion.div>
+      )}
+
       {/* Executive Header */}
-      <div className="royal-wave-header rounded-3xl p-5 sm:p-7 text-white flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="space-y-1.5 min-w-0">
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+        className="royal-wave-header rounded-3xl p-5 sm:p-7 text-white flex flex-col xl:flex-row xl:items-center justify-between gap-5"
+      >
+        <div className="space-y-1.5 min-w-0 flex-1">
           <div className="flex items-center gap-2 text-xs font-semibold text-[#E8B94F]">
             <Landmark className="w-4 h-4 shrink-0" />
             <span>พอร์ตบริหารสัญญากู้ยืมส่วนบุคคล · ผู้ให้กู้หลัก</span>
           </div>
-          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight truncate">
-            สวัสดีคุณ {lenderName}
+          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight">
+            <MarqueeText text={`สวัสดีคุณ ${lenderName}`} />
           </h1>
           <p className="text-xs sm:text-sm text-sky-100 leading-relaxed">
-            ภาพรวมลูกหนี้ สัญญากู้ยืม เงินต้นคงเหลือ ดอกเบี้ยรับจริง และคิวตรวจรับหลักฐานการชำระเงินจากฐานข้อมูลจริง
+            <MarqueeText text="ภาพรวมลูกหนี้ สัญญากู้ยืม เงินต้นคงเหลือ ดอกเบี้ยรับจริง กระแสเงินสดรายเดือน และคิวตรวจรับหลักฐานการชำระเงินจากฐานข้อมูลจริง" />
           </p>
         </div>
 
@@ -125,15 +343,27 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
             <Users className="w-4 h-4" />
             <span>จัดการผู้กู้ ({borrowersCount})</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setWipeOpen(true)}
+            className="inline-flex items-center justify-center gap-2 px-4 min-h-[44px] rounded-2xl bg-red-600/90 hover:bg-red-700 text-white border border-red-300/30 text-xs font-bold whitespace-nowrap cursor-pointer"
+          >
+            <Trash2 className="w-4 h-4" />
+            <span>ล้างข้อมูลทั้งหมด</span>
+          </button>
         </div>
-      </div>
+      </motion.div>
 
       {/* Pending Verification Alert Banner */}
       {summary.pendingReviewPaymentsCount > 0 && (
-        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-3">
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-3 min-w-0">
             <Clock className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
-            <div className="space-y-0.5">
+            <div className="space-y-0.5 min-w-0">
               <div className="text-sm font-bold text-amber-900">
                 มีสลิปแจ้งชำระเงินรอผู้ให้กู้ตรวจสอบ {summary.pendingReviewPaymentsCount} รายการ
               </div>
@@ -153,8 +383,64 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
             <span>ไปที่คิวตรวจสลิป</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
-        </div>
+        </motion.div>
       )}
+
+      {/* Separated Financial Ledger Metrics (Primary KPI Deck) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        {[
+          {
+            title: 'ยอดปล่อยกู้เงินต้นสะสม',
+            value: `${formatCurrencyTHB(summary.disbursedPrincipalTotal)} ฿`,
+            sub: 'เฉพาะสัญญาที่มีผลบังคับใช้และปิดบัญชีแล้ว',
+            cardCls: 'bg-white border-slate-200',
+            valCls: 'text-[#062B59]',
+            subCls: 'text-slate-500',
+          },
+          {
+            title: 'เงินต้นคงเหลือทั้งพอร์ต',
+            value: `${formatCurrencyTHB(summary.activeRemainingPrincipal)} ฿`,
+            sub: 'เงินต้นสัญญา Active หักยอดชำระแล้ว',
+            cardCls: 'bg-[#EAF4FF] border-[#0866D8]/25',
+            valCls: 'text-[#0866D8]',
+            subCls: 'text-[#062B59]/75',
+          },
+          {
+            title: 'ยอดรับชำระยืนยันแล้วรวม',
+            value: `${formatCurrencyTHB(summary.verifiedPaidTotal)} ฿`,
+            sub: `ต้น ${formatCurrencyTHB(summary.verifiedPaidPrincipal)} ฿ · ดอก ${formatCurrencyTHB(
+              summary.verifiedPaidInterest
+            )} ฿`,
+            cardCls: 'bg-white border-slate-200',
+            valCls: 'text-emerald-700',
+            subCls: 'text-slate-500 font-mono tabular-nums',
+          },
+          {
+            title: 'ดอกเบี้ยรับจริงสะสม',
+            value: `${formatCurrencyTHB(summary.verifiedPaidInterest)} ฿`,
+            sub: `จากดอกเบี้ยตามสัญญาทั้งหมด ${formatCurrencyTHB(summary.scheduledInterestTotal)} ฿`,
+            cardCls: 'bg-white border-slate-200',
+            valCls: 'text-[#062B59]',
+            subCls: 'text-slate-500 font-mono tabular-nums',
+          },
+        ].map((item, idx) => (
+          <motion.div
+            key={item.title}
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.35, delay: idx * 0.05, ease: [0.16, 1, 0.3, 1] }}
+            className={`rounded-2xl p-5 border space-y-1.5 min-w-0 ${item.cardCls}`}
+          >
+            <div className="text-xs font-semibold text-slate-600">{item.title}</div>
+            <div className={`text-xl sm:text-2xl font-extrabold font-mono tabular-nums ${item.valCls}`}>
+              {loading ? '...' : item.value}
+            </div>
+            <div className={`text-[11px] ${item.subCls}`}>
+              <MarqueeText text={item.sub} />
+            </div>
+          </motion.div>
+        ))}
+      </div>
 
       {/* Portfolio Operational KPIs */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -184,9 +470,9 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
             tone: 'text-amber-700',
           },
           {
-            label: 'ใกล้ครบกำหนด / เกินกำหนด',
+            label: 'ใกล้ครบ / เกินกำหนด',
             value: `${summary.nearDueInstallmentsCount} / ${summary.overdueInstallmentsCount}`,
-            sub: 'งวดภายใน 7 วัน · เกินกำหนด',
+            sub: 'งวด 7 วัน · เกินกำหนด',
             tone: summary.overdueInstallmentsCount > 0 ? 'text-red-700' : 'text-slate-800',
           },
           {
@@ -198,59 +484,252 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
         ].map((card) => (
           <div
             key={card.label}
-            className="bg-white rounded-2xl p-4 border border-slate-200 flex flex-col justify-between"
+            className="bg-white rounded-2xl p-4 border border-slate-200 flex flex-col justify-between min-w-0"
           >
             <div className="text-[11px] font-semibold text-slate-500">{card.label}</div>
             <div className={`text-2xl font-extrabold font-mono tabular-nums mt-1 ${card.tone}`}>
               {loading ? '...' : card.value}
             </div>
-            <div className="text-[11px] text-slate-400 mt-1 truncate">{card.sub}</div>
+            <div className="text-[11px] text-slate-400 mt-1">
+              <MarqueeText text={card.sub} />
+            </div>
           </div>
         ))}
       </div>
 
-      {/* Separated Financial Ledger Metrics */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="bg-white rounded-2xl p-5 border border-slate-200 space-y-1">
-          <div className="text-xs font-semibold text-slate-500">ยอดปล่อยกู้เงินต้นสะสม</div>
-          <div className="text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-[#062B59]">
-            {formatCurrencyTHB(summary.disbursedPrincipalTotal)} ฿
+      {/* Animated Analytics Charts Section */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* Monthly Cashflow Animated Bar Chart */}
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45, delay: 0.1 }}
+          className="lg:col-span-7 bg-white rounded-3xl p-5 border border-slate-200 flex flex-col justify-between gap-4 min-w-0"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 text-[#062B59]">
+                <TrendingUp className="w-4 h-4 text-[#0866D8] shrink-0" />
+                <h2 className="text-sm font-bold">กราฟกระแสเงินสดรายเดือน (6 เดือนล่าสุด)</h2>
+              </div>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                <MarqueeText text="เปรียบเทียบยอดครบกำหนดตามแผน กับยอดรับจริง (เงินต้น + ดอกเบี้ย)" />
+              </p>
+            </div>
+            <div className="flex items-center gap-3 text-[11px] font-semibold text-slate-600 shrink-0">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs bg-slate-300" />
+                ครบกำหนด
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs bg-[#0866D8]" />
+                เงินต้นรับ
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500" />
+                ดอกเบี้ยรับ
+              </span>
+            </div>
           </div>
-          <div className="text-[11px] text-slate-500">
-            เฉพาะสัญญาที่มีผลบังคับใช้และปิดบัญชีแล้ว
-          </div>
-        </div>
 
-        <div className="bg-[#EAF4FF] rounded-2xl p-5 border border-[#0866D8]/25 space-y-1">
-          <div className="text-xs font-semibold text-[#062B59]">เงินต้นคงเหลือทั้งพอร์ต</div>
-          <div className="text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-[#0866D8]">
-            {formatCurrencyTHB(summary.activeRemainingPrincipal)} ฿
-          </div>
-          <div className="text-[11px] text-[#062B59]/75">
-            คำนวณจากเงินต้นสัญญา Active หักเงินต้นที่รับชำระแล้ว
-          </div>
-        </div>
+          {/* Interactive Selected Month Summary Strip */}
+          {focusedMonth && (
+            <div className="grid grid-cols-3 gap-2.5 p-3 rounded-2xl bg-[#F5F8FC] border border-slate-200 text-xs">
+              <div>
+                <div className="text-[11px] text-slate-500">เดือน {focusedMonth.label} · ครบกำหนด</div>
+                <div className="font-mono font-bold text-[#062B59] tabular-nums mt-0.5">
+                  {formatCurrencyTHB(focusedMonth.scheduledDue)} ฿
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-500">เงินต้นรับจริง</div>
+                <div className="font-mono font-bold text-[#0866D8] tabular-nums mt-0.5">
+                  {formatCurrencyTHB(focusedMonth.paidPrincipal)} ฿
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-500">ดอกเบี้ยรับจริง</div>
+                <div className="font-mono font-bold text-emerald-700 tabular-nums mt-0.5">
+                  {formatCurrencyTHB(focusedMonth.paidInterest)} ฿
+                </div>
+              </div>
+            </div>
+          )}
 
-        <div className="bg-white rounded-2xl p-5 border border-slate-200 space-y-1">
-          <div className="text-xs font-semibold text-slate-500">ยอดรับชำระยืนยันแล้วรวม</div>
-          <div className="text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-emerald-700">
-            {formatCurrencyTHB(summary.verifiedPaidTotal)} ฿
-          </div>
-          <div className="text-[11px] text-slate-500 font-mono tabular-nums">
-            เงินต้น {formatCurrencyTHB(summary.verifiedPaidPrincipal)} ฿ · ดอกเบี้ย{' '}
-            {formatCurrencyTHB(summary.verifiedPaidInterest)} ฿
-          </div>
-        </div>
+          {/* Animated Bars */}
+          <div className="grid grid-cols-6 gap-2 sm:gap-4 items-end h-44 pt-2 px-1">
+            {monthlyCashflow.months.map((m, idx) => {
+              const dueH = Math.max(
+                m.scheduledDue > 0 ? 8 : 2,
+                Math.round((m.scheduledDue / monthlyCashflow.maxVal) * 100)
+              );
+              const totalPaidH = Math.max(
+                m.paidTotal > 0 ? 8 : 2,
+                Math.round((m.paidTotal / monthlyCashflow.maxVal) * 100)
+              );
+              const principalPctOfPaid =
+                m.paidTotal > 0 ? Math.round((m.paidPrincipal / m.paidTotal) * 100) : 0;
+              const interestPctOfPaid = m.paidTotal > 0 ? Math.max(0, 100 - principalPctOfPaid) : 0;
+              const isSelected = activeMonthIdx === idx;
 
-        <div className="bg-white rounded-2xl p-5 border border-slate-200 space-y-1">
-          <div className="text-xs font-semibold text-slate-500">ดอกเบี้ยรับจริงสะสม</div>
-          <div className="text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-[#062B59]">
-            {formatCurrencyTHB(summary.verifiedPaidInterest)} ฿
+              return (
+                <button
+                  key={m.key}
+                  type="button"
+                  onMouseEnter={() => setActiveMonthIdx(idx)}
+                  onClick={() => setActiveMonthIdx(idx)}
+                  className={`h-full flex flex-col justify-end items-center gap-2 rounded-xl p-1.5 transition-colors cursor-pointer ${
+                    isSelected ? 'bg-[#EAF4FF]/70' : 'hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="w-full flex-1 flex items-end justify-center gap-1.5">
+                    {/* Scheduled Due Bar */}
+                    <div className="w-3 sm:w-4 h-full flex items-end">
+                      <motion.div
+                        initial={{ height: 0 }}
+                        animate={{ height: `${dueH}%` }}
+                        transition={{ duration: 0.65, delay: idx * 0.06, ease: [0.16, 1, 0.3, 1] }}
+                        className="w-full rounded-t-md bg-slate-300"
+                      />
+                    </div>
+                    {/* Verified Paid Stacked Bar (Principal + Interest) */}
+                    <div className="w-3 sm:w-4 h-full flex items-end">
+                      <motion.div
+                        initial={{ height: 0 }}
+                        animate={{ height: `${totalPaidH}%` }}
+                        transition={{
+                          duration: 0.75,
+                          delay: 0.08 + idx * 0.06,
+                          ease: [0.16, 1, 0.3, 1],
+                        }}
+                        className="w-full rounded-t-md overflow-hidden flex flex-col justify-end bg-slate-200"
+                      >
+                        {m.paidTotal > 0 && (
+                          <>
+                            <div
+                              style={{ height: `${interestPctOfPaid}%` }}
+                              className="w-full bg-emerald-500"
+                            />
+                            <div
+                              style={{ height: `${principalPctOfPaid}%` }}
+                              className="w-full bg-[#0866D8]"
+                            />
+                          </>
+                        )}
+                      </motion.div>
+                    </div>
+                  </div>
+                  <span
+                    className={`text-[11px] font-semibold whitespace-nowrap ${
+                      isSelected ? 'text-[#0866D8]' : 'text-slate-500'
+                    }`}
+                  >
+                    {m.label}
+                  </span>
+                </button>
+              );
+            })}
           </div>
-          <div className="text-[11px] text-slate-500 font-mono tabular-nums">
-            จากดอกเบี้ยตามสัญญาทั้งหมด {formatCurrencyTHB(summary.scheduledInterestTotal)} ฿
+        </motion.div>
+
+        {/* Portfolio Breakdown Animated Donut Chart */}
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45, delay: 0.16 }}
+          className="lg:col-span-5 bg-white rounded-3xl p-5 border border-slate-200 flex flex-col justify-between gap-4 min-w-0"
+        >
+          <div className="pb-3 border-b border-slate-100">
+            <div className="flex items-center gap-2 text-[#062B59]">
+              <PieChart className="w-4 h-4 text-[#0866D8] shrink-0" />
+              <h2 className="text-sm font-bold">สัดส่วนสถานะพอร์ตและอัตราเก็บคืน</h2>
+            </div>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              <MarqueeText text="วิเคราะห์ความสมบูรณ์ของสัญญากู้ยืมทั้งหมดในระบบแบบเรียลไทม์" />
+            </p>
           </div>
-        </div>
+
+          <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-center gap-5">
+            {/* Animated SVG Ring */}
+            <div className="relative w-36 h-36 shrink-0 flex items-center justify-center">
+              <svg viewBox="0 0 136 136" className="w-full h-full -rotate-90">
+                <circle
+                  cx="68"
+                  cy="68"
+                  r={portfolioDonut.radius}
+                  fill="none"
+                  stroke="#EEF4FB"
+                  strokeWidth="16"
+                />
+                {portfolioDonut.segments.map(
+                  (seg, idx) =>
+                    seg.count > 0 && (
+                      <motion.circle
+                        key={seg.label}
+                        cx="68"
+                        cy="68"
+                        r={portfolioDonut.radius}
+                        fill="none"
+                        stroke={seg.color}
+                        strokeWidth="16"
+                        strokeLinecap="butt"
+                        strokeDasharray={`${seg.arcLength} ${portfolioDonut.circumference}`}
+                        initial={{ strokeDashoffset: portfolioDonut.circumference }}
+                        animate={{ strokeDashoffset: seg.offset }}
+                        transition={{
+                          duration: 0.85,
+                          delay: idx * 0.1,
+                          ease: [0.16, 1, 0.3, 1],
+                        }}
+                      />
+                    )
+                )}
+              </svg>
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                <span className="text-xl font-extrabold font-mono text-[#062B59] tabular-nums">
+                  {portfolioDonut.recoveryRate}%
+                </span>
+                <span className="text-[10px] font-semibold text-slate-500">เก็บเงินต้นคืน</span>
+              </div>
+            </div>
+
+            {/* Legend */}
+            <div className="flex-1 w-full space-y-2.5 text-xs">
+              {portfolioDonut.segments.map((seg) => (
+                <div key={seg.label} className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-2 text-slate-700 font-semibold min-w-0">
+                      <span
+                        className="w-2.5 h-2.5 rounded-xs shrink-0"
+                        style={{ backgroundColor: seg.color }}
+                      />
+                      <span className="truncate">{seg.label}</span>
+                    </span>
+                    <span className="font-mono font-bold text-[#062B59] tabular-nums shrink-0">
+                      {seg.count} ({seg.percent}%)
+                    </span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                    <motion.div
+                      initial={{ width: 0 }}
+                      animate={{ width: `${seg.percent}%` }}
+                      transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
+                      className="h-full rounded-full"
+                      style={{ backgroundColor: seg.color }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+            <span>สัญญาทางการทั้งหมดในพอร์ต</span>
+            <span className="font-mono font-bold text-[#062B59] tabular-nums">
+              {portfolioDonut.totalOfficial} สัญญา
+            </span>
+          </div>
+        </motion.div>
       </div>
 
       {/* Quick Operations */}
@@ -259,25 +738,25 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
           {
             id: 'create' as const,
             label: 'สร้างสัญญากู้ยืม',
-            desc: 'ออกสัญญาและคำเชิญ 6 หลัก',
+            desc: 'ออกสัญญาและคำเชิญ 6 หลักสำหรับผู้กู้',
             icon: FilePlus2,
           },
           {
             id: 'payments' as const,
             label: 'ตรวจสลิปและรับชำระ',
-            desc: `${summary.pendingReviewPaymentsCount} รายการรออนุมัติ`,
+            desc: `${summary.pendingReviewPaymentsCount} รายการรออนุมัติในคิว`,
             icon: Receipt,
           },
           {
             id: 'closure' as const,
             label: 'ปิดบัญชีล่วงหน้า',
-            desc: 'คำนวณลดต้นลดดอกรายวัน',
+            desc: 'คำนวณลดต้นลดดอกรายวันตามกฎหมาย',
             icon: CheckCircle2,
           },
           {
             id: 'reports' as const,
             label: 'รายงานทางการเงิน',
-            desc: 'สรุปรายรับ-ค้างรับ & ส่งออก CSV',
+            desc: 'สรุปรายรับ-ค้างรับ & ส่งออกรายงาน CSV',
             icon: BarChart3,
           },
         ].map((op) => {
@@ -287,11 +766,13 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
               key={op.id}
               type="button"
               onClick={() => onNavigate(op.id)}
-              className="bg-white hover:bg-[#F5F8FC] border border-slate-200 rounded-2xl p-4 text-left transition-colors cursor-pointer space-y-1.5 min-h-[84px]"
+              className="bg-white hover:bg-[#F5F8FC] border border-slate-200 rounded-2xl p-4 text-left transition-colors cursor-pointer space-y-1.5 min-h-[88px] min-w-0"
             >
               <Icon className="w-5 h-5 text-[#0866D8]" />
               <div className="text-xs font-bold text-[#062B59]">{op.label}</div>
-              <div className="text-[11px] text-slate-500 truncate">{op.desc}</div>
+              <div className="text-[11px] text-slate-500">
+                <MarqueeText text={op.desc} />
+              </div>
             </button>
           );
         })}
@@ -299,7 +780,7 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
 
       {/* Two-Column Recent Activity & Pending Payments */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-7 bg-white rounded-3xl p-5 border border-slate-200 space-y-3">
+        <div className="lg:col-span-7 bg-white rounded-3xl p-5 border border-slate-200 space-y-3 min-w-0">
           <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
             <div className="flex items-center gap-2 text-[#062B59]">
               <FileText className="w-4 h-4 text-[#0866D8]" />
@@ -330,7 +811,10 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
             <div className="divide-y divide-slate-100">
               {recentContracts.map((c) => {
                 const detailed = getDetailedContractStatus(c);
-                const remainingP = Math.max(0, (c.principalAmount || 0) - (c.verifiedPaidPrincipal || 0));
+                const remainingP = Math.max(
+                  0,
+                  (c.principalAmount || 0) - (c.verifiedPaidPrincipal || 0)
+                );
                 return (
                   <button
                     key={c.id}
@@ -338,14 +822,20 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
                     onClick={() => onSelectContract(c.id)}
                     className="w-full py-3 px-2 rounded-xl hover:bg-[#F5F8FC] flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
                   >
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="text-xs font-bold text-[#062B59] truncate">
-                        {c.borrowerSnapshot.fullName || 'ไม่ระบุผู้กู้'} ·{' '}
-                        <span className="font-mono text-[#0866D8]">{c.contractNumber}</span>
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="text-xs font-bold text-[#062B59]">
+                        <MarqueeText
+                          text={`${c.borrowerSnapshot.fullName || 'ไม่ระบุผู้กู้'} · ${
+                            c.contractNumber
+                          }`}
+                        />
                       </div>
-                      <div className="text-[11px] text-slate-500 truncate">
-                        {DETAILED_CONTRACT_STATUS_LABELS[detailed]} · ครบกำหนด{' '}
-                        {formatThaiDate(c.maturityDate)}
+                      <div className="text-[11px] text-slate-500">
+                        <MarqueeText
+                          text={`${DETAILED_CONTRACT_STATUS_LABELS[detailed]} · ครบกำหนด ${formatThaiDate(
+                            c.maturityDate
+                          )}`}
+                        />
                       </div>
                     </div>
                     <div className="text-right shrink-0">
@@ -363,7 +853,7 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
           )}
         </div>
 
-        <div className="lg:col-span-5 bg-white rounded-3xl p-5 border border-slate-200 space-y-3">
+        <div className="lg:col-span-5 bg-white rounded-3xl p-5 border border-slate-200 space-y-3 min-w-0">
           <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
             <div className="flex items-center gap-2 text-[#062B59]">
               <ShieldCheck className="w-4 h-4 text-[#0866D8]" />
@@ -391,6 +881,12 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
                   </span>
                 </div>
               )}
+              {summary.totalContracts === 0 && (
+                <div className="mt-2 flex items-center justify-center gap-1.5 text-[11px] text-slate-400">
+                  <AlertCircle className="w-3.5 h-3.5" />
+                  <span>พร้อมสร้างสัญญาใหม่ได้ทันที</span>
+                </div>
+              )}
             </div>
           ) : (
             <div className="divide-y divide-slate-100">
@@ -401,12 +897,18 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
                   onClick={() => onNavigate('payments')}
                   className="w-full py-3 px-2 rounded-xl hover:bg-[#F5F8FC] flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
                 >
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="text-xs font-bold text-[#062B59] truncate">
-                      {contract.borrowerSnapshot.fullName} · งวดที่ {payment.installmentNumber}
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="text-xs font-bold text-[#062B59]">
+                      <MarqueeText
+                        text={`${contract.borrowerSnapshot.fullName} · งวดที่ ${payment.installmentNumber}`}
+                      />
                     </div>
-                    <div className="text-[11px] text-slate-500 font-mono truncate">
-                      {contract.contractNumber} · โอนวันที่ {formatThaiDate(payment.paymentDate)}
+                    <div className="text-[11px] text-slate-500 font-mono">
+                      <MarqueeText
+                        text={`${contract.contractNumber} · โอนวันที่ ${formatThaiDate(
+                          payment.paymentDate
+                        )}`}
+                      />
                     </div>
                   </div>
                   <div className="text-right shrink-0">

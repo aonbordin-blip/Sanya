@@ -4514,3 +4514,422 @@ export async function fetchGlobalAuditLogs(
     String(b.timestamp || '').localeCompare(String(a.timestamp || ''))
   );
 }
+
+// ---------------------------------------------------------------------------
+// Lender Admin: Edit/Delete Borrower & Passcode-Protected Full System Wipe
+// ---------------------------------------------------------------------------
+
+const ADMIN_WIPE_CODE_SHA256 =
+  '927ac43675f96f116be5ed0a1af8c88482be48bcd54144b09cb2727a15e294f7';
+
+export async function updateBorrowerByLender(
+  lenderUid: string,
+  params: {
+    borrowerUid?: string;
+    nationalIdHash?: string;
+    fullName: string;
+    phone: string;
+    email?: string;
+    registeredAddress?: string;
+    currentAddress?: string;
+    occupation?: string;
+    monthlyIncome?: number;
+    accountStatus: BorrowerAccountStatus;
+    lenderNote?: string;
+    existingNationalIdMasked?: string;
+  }
+): Promise<void> {
+  const cfg = await fetchLenderSystemConfig();
+  if (cfg && cfg.uid !== lenderUid) {
+    throw new Error('เฉพาะผู้ให้กู้หลักเท่านั้นที่สามารถแก้ไขข้อมูลผู้กู้ได้');
+  }
+
+  const nowIso = new Date().toISOString();
+  const cleanName = params.fullName.trim().slice(0, 150);
+  const cleanPhone = params.phone.trim().slice(0, 20);
+  const cleanEmail = (params.email || '').trim().slice(0, 150);
+  const cleanRegAddr = (params.registeredAddress || '').trim().slice(0, 500);
+  const cleanCurAddr = (params.currentAddress || '').trim().slice(0, 500);
+  const cleanOccupation = (params.occupation || '').trim().slice(0, 120);
+  const cleanNote = (params.lenderNote || '').trim().slice(0, 500);
+
+  if (!cleanName) {
+    throw new Error('กรุณาระบุชื่อ-นามสกุลผู้กู้');
+  }
+
+  if (rtdb) {
+    const updates: Record<string, unknown> = {};
+
+    if (params.borrowerUid) {
+      const brwSnap = await rtdbGet(ref(rtdb, `borrowers/${params.borrowerUid}`));
+      const prev = brwSnap.exists() ? (brwSnap.val() as Partial<BorrowerRegistryRecord>) : {};
+      const nextRecord: BorrowerRegistryRecord = stripUndefined({
+        uid: params.borrowerUid,
+        borrowerCode: prev.borrowerCode || generateBorrowerCode(params.borrowerUid),
+        fullName: cleanName,
+        phone: cleanPhone || prev.phone || '-',
+        email: cleanEmail || prev.email || '',
+        nationalIdMasked: prev.nationalIdMasked || params.existingNationalIdMasked || '',
+        nationalIdHash: prev.nationalIdHash || params.nationalIdHash || '',
+        registeredAddress: cleanRegAddr,
+        currentAddress: cleanCurAddr,
+        occupation: cleanOccupation || undefined,
+        monthlyIncome:
+          params.monthlyIncome !== undefined && Number.isFinite(params.monthlyIncome)
+            ? Math.max(0, round2(params.monthlyIncome))
+            : undefined,
+        accountStatus: params.accountStatus,
+        lenderNote: cleanNote,
+        createdAt: prev.createdAt || nowIso,
+        updatedAt: nowIso,
+      });
+      updates[`borrowers/${params.borrowerUid}`] = nextRecord;
+    }
+
+    // Update matching directory entries under ข้อมูลบุคคล/{lenderUid}/directory
+    let matchedDirectory = false;
+    const dirSnap = await rtdbGet(ref(rtdb, `ข้อมูลบุคคล/${lenderUid}/directory`));
+    if (dirSnap.exists()) {
+      const rawDir = dirSnap.val() as Record<string, PersonDirectoryEntry>;
+      for (const [entryId, entry] of Object.entries(rawDir)) {
+        if (!entry || entry.roleTag !== 'borrower') continue;
+        const matched =
+          (params.borrowerUid && entry.uid === params.borrowerUid) ||
+          (params.nationalIdHash && entry.nationalIdHash === params.nationalIdHash);
+        if (matched) {
+          matchedDirectory = true;
+          updates[`ข้อมูลบุคคล/${lenderUid}/directory/${entryId}`] = stripUndefined({
+            ...entry,
+            fullName: cleanName,
+            phone: cleanPhone,
+            email: cleanEmail,
+            registeredAddress: cleanRegAddr,
+            currentAddress: cleanCurAddr,
+            updatedAt: nowIso,
+          });
+        }
+      }
+    }
+
+    if (!matchedDirectory && !params.borrowerUid) {
+      const fallbackId = params.nationalIdHash
+        ? `borrower_${params.nationalIdHash.slice(0, 16)}`
+        : `borrower_${generateRandomToken(10)}`;
+      updates[`ข้อมูลบุคคล/${lenderUid}/directory/${fallbackId}`] = stripUndefined({
+        id: fallbackId,
+        uid: '',
+        roleTag: 'borrower',
+        fullName: cleanName,
+        nationalIdMasked: params.existingNationalIdMasked || '',
+        nationalIdHash: params.nationalIdHash || '',
+        registeredAddress: cleanRegAddr,
+        currentAddress: cleanCurAddr,
+        phone: cleanPhone,
+        email: cleanEmail,
+        updatedAt: nowIso,
+      });
+    }
+
+    if (Object.keys(updates).length > 0) {
+      await rtdbUpdate(ref(rtdb), updates);
+    }
+  }
+
+  if (params.borrowerUid) {
+    await runFirestoreMirror(async () => {
+      await setDoc(
+        doc(db, 'borrowers', params.borrowerUid!),
+        stripUndefined({
+          uid: params.borrowerUid,
+          borrowerCode: generateBorrowerCode(params.borrowerUid!),
+          fullName: cleanName,
+          phone: cleanPhone || '-',
+          email: cleanEmail || '',
+          nationalIdMasked: params.existingNationalIdMasked || '',
+          nationalIdHash: params.nationalIdHash || '',
+          registeredAddress: cleanRegAddr,
+          currentAddress: cleanCurAddr,
+          occupation: cleanOccupation || undefined,
+          monthlyIncome:
+            params.monthlyIncome !== undefined && Number.isFinite(params.monthlyIncome)
+              ? Math.max(0, round2(params.monthlyIncome))
+              : undefined,
+          accountStatus: params.accountStatus,
+          lenderNote: cleanNote,
+          updatedAt: nowIso,
+        }),
+        { merge: true }
+      );
+    });
+  }
+}
+
+async function deleteFirestoreContractWithSubcollections(contractId: string): Promise<void> {
+  const subcollections = ['installments', 'signatures', 'payments', 'amendments', 'auditLogs'];
+  for (const sub of subcollections) {
+    try {
+      const snap = await getDocs(collection(db, 'contracts', contractId, sub));
+      if (!snap.empty) {
+        const batch = writeBatch(db);
+        snap.docs.forEach((d) => batch.delete(d.ref));
+        await batch.commit();
+      }
+    } catch {
+      // Ignore empty/inaccessible subcollection
+    }
+  }
+  await deleteDoc(doc(db, 'contracts', contractId));
+}
+
+export async function deleteBorrowerByLender(
+  lenderUid: string,
+  params: {
+    borrowerUid?: string;
+    nationalIdHash?: string;
+    contracts?: LoanContract[];
+    deleteAssociatedContracts?: boolean;
+  }
+): Promise<{ deletedContracts: number }> {
+  const cfg = await fetchLenderSystemConfig();
+  if (cfg && cfg.uid !== lenderUid) {
+    throw new Error('เฉพาะผู้ให้กู้หลักเท่านั้นที่สามารถลบข้อมูลผู้กู้ได้');
+  }
+
+  const targetContracts = (params.deleteAssociatedContracts && params.contracts) || [];
+  let deletedContracts = 0;
+
+  if (rtdb) {
+    const updates: Record<string, null> = {};
+
+    if (params.borrowerUid) {
+      updates[`borrowers/${params.borrowerUid}`] = null;
+    }
+
+    const dirSnap = await rtdbGet(ref(rtdb, `ข้อมูลบุคคล/${lenderUid}/directory`));
+    if (dirSnap.exists()) {
+      const rawDir = dirSnap.val() as Record<string, PersonDirectoryEntry>;
+      for (const [entryId, entry] of Object.entries(rawDir)) {
+        if (!entry || entry.roleTag !== 'borrower') continue;
+        const matched =
+          (params.borrowerUid && entry.uid === params.borrowerUid) ||
+          (params.nationalIdHash && entry.nationalIdHash === params.nationalIdHash);
+        if (matched) {
+          updates[`ข้อมูลบุคคล/${lenderUid}/directory/${entryId}`] = null;
+        }
+      }
+    }
+
+    for (const c of targetContracts) {
+      if (c.lenderId !== lenderUid) continue;
+      const d = parseDateParts(c.contractDate);
+      updates[`สัญญา/${c.id}`] = null;
+      updates[`แบบร่าง/${lenderUid}/${c.id}`] = null;
+      updates[`สัญญาตามผู้ใช้/${lenderUid}/${c.id}`] = null;
+      updates[`วันเดือนปี/${lenderUid}/${d.yearStr}/${d.monthStr}/${d.dayStr}/${c.id}`] = null;
+      if (c.borrowerId) {
+        updates[`สัญญาตามผู้ใช้/${c.borrowerId}/${c.id}`] = null;
+      }
+      if (c.activeInviteId) {
+        updates[`invites/${c.activeInviteId}`] = null;
+      }
+      deletedContracts += 1;
+    }
+
+    if (Object.keys(updates).length > 0) {
+      await rtdbUpdate(ref(rtdb), updates);
+    }
+  }
+
+  await runFirestoreMirror(async () => {
+    if (params.borrowerUid) {
+      await deleteDoc(doc(db, 'borrowers', params.borrowerUid));
+    }
+    for (const c of targetContracts) {
+      if (c.lenderId !== lenderUid) continue;
+      await deleteFirestoreContractWithSubcollections(c.id);
+      await deleteDoc(doc(db, 'users', lenderUid, 'contractRecords', c.id));
+      if (c.borrowerId) {
+        await deleteDoc(doc(db, 'users', c.borrowerId, 'contractRecords', c.id));
+      }
+      if (c.activeInviteId) {
+        await deleteDoc(doc(db, 'invites', c.activeInviteId));
+      }
+    }
+  });
+
+  return { deletedContracts };
+}
+
+export async function verifyAdminWipeCode(code: string): Promise<boolean> {
+  const cleanCode = (code || '').trim();
+  if (!cleanCode) return false;
+
+  try {
+    const token = await getAuthIdToken();
+    const resp = await fetch('/api/admin/verify-wipe-code', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ code: cleanCode }),
+    });
+    if (resp.status === 401 || resp.status === 403) {
+      return false;
+    }
+    if (resp.ok) {
+      const json = (await resp.json()) as { authorized?: boolean };
+      return Boolean(json.authorized);
+    }
+  } catch {
+    // Fallback to SHA-256 verification when local middleware unreachable
+  }
+
+  const submittedHash = await sha256Hex(cleanCode);
+  return submittedHash.toLowerCase() === ADMIN_WIPE_CODE_SHA256;
+}
+
+export async function clearAllSystemDataByLender(params: {
+  lenderUid: string;
+  confirmationCode: string;
+  contracts: LoanContract[];
+}): Promise<{
+  deletedContracts: number;
+  deletedBorrowers: number;
+  deletedInvites: number;
+}> {
+  const cfg = await fetchLenderSystemConfig();
+  if (cfg && cfg.uid !== params.lenderUid) {
+    throw new Error('เฉพาะผู้ให้กู้หลักเท่านั้นที่มีสิทธิ์ล้างข้อมูลทั้งหมด');
+  }
+
+  const verified = await verifyAdminWipeCode(params.confirmationCode);
+  if (!verified) {
+    throw new Error('รหัสยืนยันการล้างข้อมูลไม่ถูกต้อง');
+  }
+
+  let deletedContracts = 0;
+  let deletedBorrowers = 0;
+  let deletedInvites = 0;
+  const contractIdsToDelete = new Set<string>(
+    params.contracts.filter((c) => c.lenderId === params.lenderUid).map((c) => c.id)
+  );
+  const borrowerUidsToDelete = new Set<string>();
+  const inviteIdsToDelete = new Set<string>();
+
+  if (rtdb) {
+    const updates: Record<string, null> = {};
+
+    // 1. User contract records & drafts & date index & notifications & directory (never touch profile/privatePii or system/lenderConfig)
+    const userContractsSnap = await rtdbGet(ref(rtdb, `สัญญาตามผู้ใช้/${params.lenderUid}`));
+    if (userContractsSnap.exists()) {
+      const raw = userContractsSnap.val() as Record<string, unknown>;
+      for (const cid of Object.keys(raw)) {
+        contractIdsToDelete.add(cid);
+      }
+    }
+
+    updates[`แบบร่าง/${params.lenderUid}`] = null;
+    updates[`วันเดือนปี/${params.lenderUid}`] = null;
+    updates[`สัญญาตามผู้ใช้/${params.lenderUid}`] = null;
+    updates[`การแจ้งเตือน/${params.lenderUid}`] = null;
+
+    // Preserve self_owner in directory if present, delete all other directory entries
+    const dirSnap = await rtdbGet(ref(rtdb, `ข้อมูลบุคคล/${params.lenderUid}/directory`));
+    if (dirSnap.exists()) {
+      const rawDir = dirSnap.val() as Record<string, PersonDirectoryEntry>;
+      for (const entryId of Object.keys(rawDir)) {
+        if (entryId !== 'self_owner') {
+          updates[`ข้อมูลบุคคล/${params.lenderUid}/directory/${entryId}`] = null;
+        }
+      }
+    }
+
+    // 2. Contracts & borrower references
+    for (const c of params.contracts) {
+      if (c.lenderId !== params.lenderUid) continue;
+      if (c.borrowerId) {
+        updates[`สัญญาตามผู้ใช้/${c.borrowerId}/${c.id}`] = null;
+      }
+      if (c.activeInviteId) {
+        inviteIdsToDelete.add(c.activeInviteId);
+      }
+    }
+
+    for (const cid of contractIdsToDelete) {
+      updates[`สัญญา/${cid}`] = null;
+      deletedContracts += 1;
+    }
+
+    // 3. Borrowers registry
+    const borrowersSnap = await rtdbGet(ref(rtdb, 'borrowers'));
+    if (borrowersSnap.exists()) {
+      const rawBorrowers = borrowersSnap.val() as Record<string, BorrowerRegistryRecord>;
+      for (const buid of Object.keys(rawBorrowers)) {
+        borrowerUidsToDelete.add(buid);
+        deletedBorrowers += 1;
+      }
+      updates['borrowers'] = null;
+    }
+
+    // 4. Invites owned by lender
+    const invitesSnap = await rtdbGet(ref(rtdb, 'invites'));
+    if (invitesSnap.exists()) {
+      const rawInvites = invitesSnap.val() as Record<string, LoanInvite>;
+      for (const [invId, inv] of Object.entries(rawInvites)) {
+        if (inv && inv.lenderId === params.lenderUid) {
+          inviteIdsToDelete.add(invId);
+        }
+      }
+    }
+    for (const invId of inviteIdsToDelete) {
+      updates[`invites/${invId}`] = null;
+      deletedInvites += 1;
+    }
+
+    // 5. Loan requests
+    const reqSnap = await rtdbGet(ref(rtdb, 'คำขอกู้'));
+    if (reqSnap.exists()) {
+      updates['คำขอกู้'] = null;
+    }
+
+    if (Object.keys(updates).length > 0) {
+      await rtdbUpdate(ref(rtdb), updates);
+    }
+  }
+
+  await runFirestoreMirror(async () => {
+    // Delete Firestore lender contracts & subcollections
+    const fsContractsSnap = await getDocs(
+      query(collection(db, 'contracts'), where('lenderId', '==', params.lenderUid))
+    );
+    for (const d of fsContractsSnap.docs) {
+      contractIdsToDelete.add(d.id);
+    }
+    for (const cid of contractIdsToDelete) {
+      await deleteFirestoreContractWithSubcollections(cid);
+      await deleteDoc(doc(db, 'users', params.lenderUid, 'contractRecords', cid));
+    }
+
+    // Delete Firestore invites owned by lender
+    const fsInvitesSnap = await getDocs(
+      query(collection(db, 'invites'), where('lenderId', '==', params.lenderUid))
+    );
+    for (const d of fsInvitesSnap.docs) {
+      await deleteDoc(d.ref);
+    }
+
+    // Delete Firestore borrowers
+    const fsBorrowersSnap = await getDocs(collection(db, 'borrowers'));
+    for (const d of fsBorrowersSnap.docs) {
+      await deleteDoc(d.ref);
+    }
+  });
+
+  return {
+    deletedContracts,
+    deletedBorrowers,
+    deletedInvites,
+  };
+}
+

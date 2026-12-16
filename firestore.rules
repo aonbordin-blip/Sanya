@@ -499,7 +499,7 @@ service cloud.firestore {
         && incoming().uid == existing().uid
         && incoming().borrowerCode == existing().borrowerCode
         && (isLender() || (incoming().accountStatus == existing().accountStatus && incoming().lenderNote == existing().lenderNote));
-      allow delete: if false;
+      allow delete: if isValidId(borrowerUid) && isLender();
     }
 
     // ---------------------------------------------------------
@@ -560,7 +560,7 @@ service cloud.firestore {
           && isValidUserContractRecord(incoming(), userId)
           && incoming().contractId == contractId
           && incoming().updatedAt == request.time;
-        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(contractId);
+        allow delete: if (isOwner(userId) || isLender()) && isValidId(userId) && isValidId(contractId);
       }
     }
 
@@ -610,7 +610,7 @@ service cloud.firestore {
             ])
           )
         );
-      allow delete: if false;
+      allow delete: if isValidId(inviteId) && isLender() && existing().lenderId == request.auth.uid;
     }
 
     // ---------------------------------------------------------
@@ -744,11 +744,12 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isVerifiedUser()
-        && isValidId(contractId)
+      allow delete: if isValidId(contractId)
         && existing().lenderId == request.auth.uid
-        && existing().status == 'draft'
-        && existing().isLocked == false;
+        && (
+          isLender()
+          || (isVerifiedUser() && existing().status == 'draft' && existing().isLocked == false)
+        );
 
       // Subcollection: Installments
       match /installments/{installmentId} {
@@ -801,7 +802,7 @@ service cloud.firestore {
           && isValidId(installmentId)
           && isContractParty(contractId)
           && getContract(contractId).lenderId == request.auth.uid
-          && getContract(contractId).isLocked == false;
+          && (isLender() || getContract(contractId).isLocked == false);
       }
 
       // Subcollection: Signatures (Immutable Evidence)
@@ -818,7 +819,8 @@ service cloud.firestore {
             ||
             (signatureId == 'lender' && incoming().signerRole == 'lender' && getContract(contractId).lenderId == request.auth.uid)
           );
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if isValidId(contractId) && isValidId(signatureId) && isLender() && getContract(contractId).lenderId == request.auth.uid;
       }
 
       // Subcollection: Payments
@@ -851,7 +853,7 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'status', 'reviewerNote', 'receiptNumber', 'reviewedAt', 'updatedAt'
           ]);
-        allow delete: if false;
+        allow delete: if isValidId(contractId) && isValidId(paymentId) && isLender() && getContract(contractId).lenderId == request.auth.uid;
       }
 
       // Subcollection: Amendments
@@ -895,10 +897,10 @@ service cloud.firestore {
               ])
             )
           );
-        allow delete: if false;
+        allow delete: if isValidId(contractId) && isValidId(amendmentId) && isLender() && getContract(contractId).lenderId == request.auth.uid;
       }
 
-      // Subcollection: Audit Logs (Append-Only)
+      // Subcollection: Audit Logs (Append-Only except Lender wipe)
       match /auditLogs/{logId} {
         allow get: if isValidId(contractId) && isValidId(logId) && isContractParty(contractId);
         allow list: if isValidId(contractId) && isContractParty(contractId);
@@ -907,7 +909,8 @@ service cloud.firestore {
           && isContractParty(contractId)
           && isValidAuditLog(incoming(), contractId)
           && incoming().timestamp == request.time;
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if isValidId(contractId) && isValidId(logId) && isLender() && getContract(contractId).lenderId == request.auth.uid;
       }
     }
 
@@ -922,7 +925,8 @@ service cloud.firestore {
         && isValidPdpaRequest(incoming())
         && incoming().status == 'submitted'
         && incoming().createdAt == request.time;
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isValidId(requestId) && isLender();
     }
   }
 }
