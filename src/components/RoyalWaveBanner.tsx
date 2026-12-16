@@ -64,11 +64,11 @@ export const RoyalWaveBackdrop: React.FC<RoyalWaveBackdropProps> = ({
           fill={`url(#${goldGradId})`}
         />
 
-        {/* Optional curved white transition into light page canvas */}
+        {/* Optional curved transition into atmospheric light page canvas */}
         {curvedBottom && (
           <path
             d="M0,138 C128,116 290,162 430,116 L430,160 L0,160 Z"
-            fill="#F4F7FC"
+            fill="#EFF5FE"
           />
         )}
       </svg>
@@ -99,10 +99,10 @@ export const BrandHeroShieldCard: React.FC<BrandHeroShieldCardProps> = ({
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.36, ease: [0.16, 1, 0.3, 1] }}
-      className="relative overflow-hidden rounded-3xl p-5 sm:p-6 text-white shadow-[0_18px_42px_-16px_rgba(6,43,89,0.42)] border border-white/15 sanya-hero-shimmer"
+      className="relative overflow-hidden rounded-3xl p-5 sm:p-6 text-white backdrop-blur-md shadow-[0_22px_50px_-16px_rgba(6,43,89,0.48),inset_0_1px_0_rgba(255,255,255,0.34)] border border-white/25 sanya-hero-shimmer"
       style={{
         background:
-          'linear-gradient(128deg, #042158 0%, #0856D0 54%, #1A83FA 100%)',
+          'linear-gradient(128deg, rgba(4, 33, 88, 0.96) 0%, rgba(8, 86, 208, 0.92) 54%, rgba(26, 131, 250, 0.9) 100%)',
       }}
     >
       {/* Sweeping Gold & Translucent Satin Wave SVG */}

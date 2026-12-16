@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
+import { setupGlobalButtonEffects } from './lib/buttonEffects';
 
 const SESSION_ACTIVE_KEY = 'sanyatrust_session_active';
 
@@ -58,6 +59,7 @@ function setupLifecycleCacheClearing(): void {
 }
 
 setupLifecycleCacheClearing();
+setupGlobalButtonEffects();
 
 const updateSW = registerSW({
   immediate: true,

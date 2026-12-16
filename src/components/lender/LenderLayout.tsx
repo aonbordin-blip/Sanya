@@ -246,9 +246,9 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
       <div className="px-5 py-5 border-b border-white/10 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <img
-            src="/app-icon.png?v=3"
+            src="/app-icon.png?v=4"
             alt="SanyaTrust"
-            className="w-9 h-9 rounded-xl object-cover border border-white/25 bg-black shrink-0"
+            className="w-10 h-10 object-contain drop-shadow-[0_4px_12px_rgba(2,18,52,0.45)] shrink-0"
           />
           <div className="min-w-0 flex-1">
             <div className="text-sm font-extrabold tracking-tight">
@@ -392,7 +392,7 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
   ];
 
   return (
-    <div className="min-h-screen bg-[#F4F7FC] flex">
+    <div className="min-h-screen bg-transparent flex">
       {/* Real-time Popup Notification Center */}
       <ContractNotificationPopup
         uid={user.uid}
@@ -446,7 +446,7 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
                 aria-label="เปิดเมนูผู้ดูแลระบบ"
-                className="min-w-[40px] min-h-[40px] rounded-full bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white cursor-pointer shrink-0"
+                className="min-w-[40px] min-h-[40px] rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/25 flex items-center justify-center text-white cursor-pointer shrink-0"
               >
                 <Menu className="w-4 h-4" />
               </button>
@@ -456,9 +456,9 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
                 className="flex items-center gap-2 min-w-0 text-left cursor-pointer"
               >
                 <img
-                  src="/app-icon.png?v=3"
+                  src="/app-icon.png?v=4"
                   alt="SanyaTrust"
-                  className="w-8 h-8 rounded-xl object-cover border border-white/25 bg-black shrink-0"
+                  className="w-9 h-9 object-contain drop-shadow-[0_4px_12px_rgba(2,18,52,0.45)] shrink-0"
                 />
                 <div className="min-w-0">
                   <div className="text-sm font-extrabold tracking-tight leading-none">
@@ -476,7 +476,7 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
                 type="button"
                 onClick={() => handleNavigate('contracts')}
                 aria-label="ค้นหาสัญญา"
-                className="min-w-[40px] min-h-[40px] rounded-full bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white cursor-pointer"
+                className="min-w-[40px] min-h-[40px] rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/25 flex items-center justify-center text-white cursor-pointer"
               >
                 <Search className="w-4 h-4" />
               </button>
@@ -484,7 +484,7 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
                 type="button"
                 onClick={() => setNotifPopupOpen(true)}
                 aria-label="เปิดศูนย์แจ้งเตือน"
-                className="relative min-w-[40px] min-h-[40px] rounded-full bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white cursor-pointer"
+                className="relative min-w-[40px] min-h-[40px] rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/25 flex items-center justify-center text-white cursor-pointer"
               >
                 <Bell className="w-4 h-4" />
                 {totalUnreadAlerts > 0 && (
@@ -498,7 +498,7 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
         </header>
 
         {/* Desktop Compact Top Bar */}
-        <header className="no-print hidden lg:flex sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-slate-200 px-6 items-center justify-between gap-3">
+        <header className="no-print hidden lg:flex sticky top-0 z-30 h-14 glass-header px-6 items-center justify-between gap-3">
           <div className="text-sm font-bold text-[#062B59] min-w-0 flex-1">
             <MarqueeText
               text={`พอร์ตผู้ให้กู้ (Lender Admin) · ${
@@ -796,10 +796,10 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
         </main>
       </div>
 
-      {/* Mobile 5-Tab Bottom Navigation Bar matching Mockup */}
+      {/* Mobile 5-Tab Bottom Navigation Bar */}
       <nav
         aria-label="เมนูหลักผู้ให้กู้บนมือถือ"
-        className="no-print lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/80 pb-safe shadow-[0_-6px_24px_rgba(6,43,89,0.06)]"
+        className="no-print lg:hidden fixed bottom-0 inset-x-0 z-40 glass-tabbar pb-safe"
       >
         <div className="grid grid-cols-5 max-w-lg mx-auto px-1.5 pt-1.5 pb-1">
           {mobileBottomTabs.map((tab) => {
@@ -811,7 +811,7 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
                 onClick={tab.onClick}
                 className={`relative flex flex-col items-center justify-center min-h-[50px] py-1 rounded-2xl transition-colors cursor-pointer ${
                   tab.isActive
-                    ? 'text-[#0866D8]'
+                    ? 'text-[#0866D8] bg-[#0866D8]/10'
                     : 'text-slate-500 hover:text-[#062B59]'
                 }`}
               >

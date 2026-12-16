@@ -296,7 +296,7 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
             onClick={() =>
               onGoSubmitPayment(nextInstallment.contract.id, nextInstallment.inst.id)
             }
-            className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] rounded-full bg-[#0866D8] hover:bg-[#0756B8] text-white text-xs font-bold whitespace-nowrap cursor-pointer shadow-xs shrink-0"
+            className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] rounded-full royal-btn text-white text-xs font-bold whitespace-nowrap cursor-pointer shrink-0"
           >
             <Upload className="w-3.5 h-3.5" />
             <span>ส่งสลิปงวดนี้</span>
@@ -384,7 +384,7 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
               whileHover={{ y: -2 }}
               whileTap={{ scale: 0.97 }}
               transition={{ duration: 0.24, delay: idx * 0.04 }}
-              className="bg-white rounded-2xl p-2.5 sm:p-4 border border-slate-200/80 shadow-[0_6px_20px_-10px_rgba(6,43,89,0.12)] flex flex-col items-center text-center gap-1.5 min-w-0 cursor-pointer hover:border-[#0866D8]/40 transition-all"
+              className="glass-card sanya-card-interactive rounded-2xl p-2.5 sm:p-4 flex flex-col items-center text-center gap-1.5 min-w-0 cursor-pointer hover:border-[#0866D8]/40"
             >
               <div
                 className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center shadow-xs shrink-0 ${tile.iconBg}`}
@@ -402,12 +402,12 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
         })}
       </section>
 
-      {/* Financial Overview 3-Column Card matching Mockup Screen 1 */}
+      {/* Financial Overview 3-Column Card */}
       <motion.section
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.3, delay: 0.08 }}
-        className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-[0_8px_24px_-12px_rgba(6,43,89,0.12)] space-y-3"
+        className="glass-panel rounded-3xl p-4 sm:p-5 space-y-3"
       >
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm sm:text-base font-extrabold text-[#062B59]">ภาพรวมทางการเงิน</h2>
@@ -497,7 +497,7 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
       </button>
 
       {/* Secondary Quick Actions */}
-      <section className="bg-white rounded-3xl border border-slate-200/80 p-4 space-y-3 shadow-[0_6px_20px_-10px_rgba(6,43,89,0.08)]">
+      <section className="glass-card rounded-3xl p-4 space-y-3">
         {pdfError && (
           <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
             {pdfError}
@@ -508,7 +508,7 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
             type="button"
             disabled={!primaryActionContract}
             onClick={() => primaryActionContract && onOpenContract(primaryActionContract.id)}
-            className="min-h-[42px] px-3 rounded-2xl bg-[#EAF4FF] hover:bg-sky-100 disabled:opacity-50 text-[#062B59] text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+            className="min-h-[42px] px-3 rounded-2xl bg-[#EAF4FF]/90 hover:bg-sky-100 disabled:opacity-50 text-[#062B59] text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer border border-white/80"
           >
             <FileText className="w-4 h-4 text-[#0866D8] shrink-0" />
             <span>ดูรายละเอียดสัญญา</span>
@@ -517,7 +517,7 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
           <button
             type="button"
             onClick={onGoSchedule}
-            className="min-h-[42px] px-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-[#062B59] text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+            className="min-h-[42px] px-3 rounded-2xl glass-btn-ghost text-[#062B59] text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
           >
             <Calendar className="w-4 h-4 text-[#0D9488] shrink-0" />
             <span>ตารางค่างวด</span>
@@ -531,7 +531,7 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
                 nextInstallment?.inst.id
               )
             }
-            className="min-h-[42px] px-3 rounded-2xl bg-[#0866D8] hover:bg-[#0756B8] text-white text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+            className="min-h-[42px] px-3 rounded-2xl royal-btn text-white text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
           >
             <Upload className="w-4 h-4 shrink-0" />
             <span>ส่งหลักฐานชำระ</span>
@@ -541,7 +541,7 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
             type="button"
             disabled={!primaryActionContract || downloadingContractId !== null}
             onClick={() => void handleDownloadPrimaryPdf()}
-            className="min-h-[42px] px-3 rounded-2xl bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50 text-[#062B59] text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+            className="min-h-[42px] px-3 rounded-2xl glass-btn-ghost disabled:opacity-50 text-[#062B59] text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
           >
             <Download className="w-4 h-4 text-[#062B59] shrink-0" />
             <span>{downloadingContractId ? 'กำลังสร้าง...' : 'PDF สัญญา'}</span>
@@ -549,8 +549,8 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
         </div>
       </section>
 
-      {/* Recent Activity Card matching Mockup Screen 1 */}
-      <section className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-[0_8px_24px_-12px_rgba(6,43,89,0.1)] space-y-3">
+      {/* Recent Activity Card */}
+      <section className="glass-card rounded-3xl p-4 sm:p-5 space-y-3">
         <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
           <h2 className="text-sm sm:text-base font-extrabold text-[#062B59]">กิจกรรมล่าสุด</h2>
           <button
@@ -604,7 +604,7 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
 
       {/* My Loan Requests Tracker */}
       {myLoanRequests.length > 0 && (
-        <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3">
+        <section className="glass-card rounded-3xl p-4 sm:p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-[#062B59]">
               <ClipboardList className="w-4 h-4 text-[#0866D8]" />
@@ -696,7 +696,7 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
       )}
 
       {/* Claim Invite Link/Token Box */}
-      <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3">
+      <section className="glass-card rounded-3xl p-4 sm:p-5 space-y-3">
         <div className="flex items-start gap-2.5">
           <KeyRound className="w-4 h-4 text-[#0866D8] shrink-0 mt-0.5" />
           <div>
@@ -714,12 +714,12 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
             value={inviteInput}
             onChange={(e) => setInviteInput(e.target.value)}
             placeholder="วางลิงก์คำเชิญ (?invite=...) หรือรหัสคำเชิญ"
-            className="flex-1 min-h-[44px] px-3.5 rounded-xl border border-slate-200 text-xs text-[#062B59] focus:outline-none focus:border-[#0866D8]"
+            className="glass-input flex-1 text-xs text-[#062B59]"
           />
           <button
             type="submit"
             disabled={!inviteInput.trim()}
-            className="min-h-[44px] px-5 bg-[#062B59] hover:bg-[#083874] disabled:opacity-50 text-white rounded-xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[44px] px-5 glass-btn-navy disabled:opacity-50 text-white rounded-xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
           >
             ตรวจสอบคำเชิญ
           </button>
@@ -729,7 +729,7 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
       {/* Own Contracts Quick Summary + Recent Payments */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Recent Contracts */}
-        <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3">
+        <section className="glass-card rounded-3xl p-4 sm:p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-extrabold text-[#062B59]">สัญญาล่าสุดของฉัน</h2>
             <button
@@ -789,7 +789,7 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
         </section>
 
         {/* Recent Payments */}
-        <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3">
+        <section className="glass-card rounded-3xl p-4 sm:p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-extrabold text-[#062B59]">รายการส่งหลักฐานล่าสุด</h2>
             <button

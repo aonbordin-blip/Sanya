@@ -147,7 +147,7 @@ export const ProfileHubView: React.FC<ProfileHubViewProps> = ({
       </div>
 
       {/* Profile Identity Card with Verification & Security Status */}
-      <div className="bg-white rounded-3xl p-5 sm:p-6 shadow-xs border border-slate-200/80 space-y-4">
+      <div className="glass-panel rounded-3xl p-5 sm:p-6 space-y-4">
         <div className="flex items-center gap-4">
           {photoURL ? (
             <img
@@ -214,7 +214,7 @@ export const ProfileHubView: React.FC<ProfileHubViewProps> = ({
       </div>
 
       {/* Navigation List */}
-      <div className="bg-white rounded-3xl shadow-xs border border-slate-200/80 divide-y divide-slate-100 overflow-hidden">
+      <div className="glass-card rounded-3xl divide-y divide-slate-200/50 overflow-hidden">
         {menuRows.map((row) => {
           const Icon = row.icon;
           return (
@@ -222,10 +222,10 @@ export const ProfileHubView: React.FC<ProfileHubViewProps> = ({
               key={row.id}
               type="button"
               onClick={() => onNavigateSub(row.id)}
-              className="w-full px-5 py-3.5 sm:py-4 min-h-[60px] flex items-center justify-between gap-3 text-left hover:bg-[#F5F8FC] transition-colors cursor-pointer"
+              className="w-full px-5 py-3.5 sm:py-4 min-h-[60px] flex items-center justify-between gap-3 text-left hover:bg-[#EAF4FF]/60 transition-colors cursor-pointer"
             >
               <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                <div className="w-10 h-10 rounded-xl bg-[#EAF4FF] border border-[#0866D8]/15 flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-[#EAF4FF]/90 border border-white/80 flex items-center justify-center shrink-0">
                   <Icon className="w-5 h-5 text-[#0866D8]" />
                 </div>
                 <div className="min-w-0 flex-1">
@@ -247,7 +247,7 @@ export const ProfileHubView: React.FC<ProfileHubViewProps> = ({
       <button
         type="button"
         onClick={onSignOut}
-        className="w-full min-h-[50px] bg-white hover:bg-red-50 text-red-600 border-2 border-red-200 hover:border-red-400 rounded-2xl text-sm font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-xs"
+        className="w-full min-h-[50px] glass-card hover:bg-red-50/90 text-red-600 !border-red-200/80 hover:!border-red-400 rounded-2xl text-sm font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
       >
         <LogOut className="w-4 h-4" />
         <span>ออกจากระบบ</span>

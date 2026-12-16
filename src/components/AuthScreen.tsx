@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   createUserWithEmailAndPassword,
   reload,
@@ -47,18 +47,29 @@ type AuthScreenStep = 'splash' | 'welcome' | 'login' | 'register';
 
 const WELCOME_HIGHLIGHTS = [
   {
+    eyebrow: 'DIRECT P2P CONTRACT',
+    heroTitle: 'สัญญากู้ยืมเงิน\nระหว่างบุคคล',
+    heroNote: 'ไม่ใช่นายหน้า ไม่มีตลาดจับคู่ — จัดทำสัญญาตรงกับคู่สัญญาที่ท่านรู้จัก',
     title: 'สร้างสัญญากู้ยืมระหว่างบุคคลโดยตรง',
     subtitle: 'กำหนดวงเงิน ดอกเบี้ยตามกฎหมาย และตารางผ่อนชำระชัดเจน พร้อมส่งลิงก์เชิญผู้กู้ยืนยันตัวตน',
   },
   {
+    eyebrow: 'E-SIGNATURE & SHA-256',
+    heroTitle: 'ลงนาม 2 ฝ่าย\nมาตรฐานกฎหมายไทย',
+    heroNote: 'ยืนยันตัวตนบัตรประชาชน 13 หลัก พร้อมบันทึกค่าแฮช SHA-256 ทุกฉบับ',
     title: 'ลงนามอิเล็กทรอนิกส์ 2 ฝ่าย & PDF ทางการ',
     subtitle: 'ยืนยันตัวตนด้วยเลขบัตรประชาชน 13 หลัก บันทึกค่าแฮช SHA-256 และดาวน์โหลด PDF มาตรฐาน A4',
   },
   {
+    eyebrow: 'REAL-TIME LEDGER',
+    heroTitle: 'ติดตามค่างวด\nและสลิปอัตโนมัติ',
+    heroNote: 'ลดต้นลดดอกโปร่งใส ตรวจสอบยอดเงินต้นและดอกเบี้ยคงเหลือได้ทุกงวด',
     title: 'บันทึกหลักฐานโอนเงินและติดตามปิดบัญชี',
     subtitle: 'ตรวจสอบสลิปการชำระ คำนวณยอดคงเหลืออัตโนมัติ และปิดบัญชีล่วงหน้าแบบลดต้นลดดอก',
   },
 ];
+
+const BANNER_ROTATE_MS = 4200;
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
   pendingInviteToken,
@@ -70,6 +81,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     pendingInviteToken ? 'register' : 'splash'
   );
   const [slideIdx, setSlideIdx] = useState(0);
+  const [bannerPaused, setBannerPaused] = useState(false);
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [phone, setPhone] = useState('');
@@ -91,6 +103,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     }, 1500);
     return () => window.clearTimeout(timer);
   }, [step]);
+
+  useEffect(() => {
+    if (step !== 'welcome' || bannerPaused) return;
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setSlideIdx((prev) => (prev + 1) % WELCOME_HIGHLIGHTS.length);
+    }, BANNER_ROTATE_MS);
+    return () => window.clearInterval(timer);
+  }, [step, bannerPaused]);
 
   const handleGoogleLogin = async () => {
     setErrorMsg(null);
@@ -232,9 +258,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const BrandLockup = ({ centered = true }: { centered?: boolean }) => (
     <div className={`flex flex-col ${centered ? 'items-center text-center' : 'items-start'}`}>
       <img
-        src="/app-icon.png?v=3"
+        src="/app-icon.png?v=4"
         alt="SanyaTrust"
-        className="w-16 h-16 rounded-2xl object-cover bg-white p-1 shadow-[0_12px_28px_-10px_rgba(6,43,89,0.28)] border border-[#EAF4FF] mb-2.5"
+        className="w-16 h-16 object-contain sanya-icon-emblem mb-2.5"
       />
       <div className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight">
         <span className="text-[#062B59]">Sanya</span>
@@ -249,8 +275,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   // Unverified email gate
   if (unverifiedUser) {
     return (
-      <div className="min-h-dvh flex flex-col items-center justify-center p-4 sm:p-8 bg-[#F5F8FC]">
-        <div className="w-full max-w-md bg-white rounded-3xl shadow-xl border border-slate-200/80 overflow-hidden">
+      <div className="min-h-dvh flex flex-col items-center justify-center p-4 sm:p-8 bg-transparent">
+        <div className="w-full max-w-md glass-panel rounded-3xl overflow-hidden">
           <div className="royal-wave-header px-6 py-5 text-white flex items-center gap-3">
             <Mail className="w-6 h-6 text-[#E8B94F] shrink-0" />
             <div>
@@ -317,11 +343,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     return (
       <div className="min-h-dvh flex flex-col items-center justify-center p-6 bg-gradient-to-br from-[#062B59] via-[#093D7E] to-[#0866D8] text-white relative overflow-hidden">
         <div className="relative z-10 flex flex-col items-center text-center max-w-sm space-y-5">
-          <div className="w-24 h-24 rounded-3xl bg-white p-2 shadow-[0_24px_48px_-14px_rgba(0,0,0,0.45)] flex items-center justify-center">
+          <div className="relative flex items-center justify-center">
+            <div
+              className="absolute inset-0 rounded-full bg-sky-300/35 blur-2xl scale-110"
+              aria-hidden="true"
+            />
             <img
-              src="/app-icon.png?v=3"
+              src="/app-icon.png?v=4"
               alt="SanyaTrust"
-              className="w-full h-full object-cover rounded-2xl"
+              className="relative w-28 h-28 object-contain drop-shadow-[0_18px_36px_rgba(2,18,52,0.5)]"
             />
           </div>
           <div className="space-y-2">
@@ -351,7 +381,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   }
 
   return (
-    <div className="min-h-dvh flex flex-col lg:grid lg:grid-cols-12 bg-[#F5F8FC]">
+    <div className="min-h-dvh flex flex-col lg:grid lg:grid-cols-12 bg-transparent">
       {/* Desktop Left Showcase Panel */}
       <div className="hidden lg:flex lg:col-span-6 relative overflow-hidden flex-col justify-between p-12 text-white bg-[#062B59]">
         <div
@@ -367,9 +397,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         <div className="relative z-10 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <img
-              src="/app-icon.png?v=3"
+              src="/app-icon.png?v=4"
               alt="SanyaTrust"
-              className="w-10 h-10 rounded-xl object-cover bg-white p-0.5"
+              className="w-11 h-11 object-contain sanya-icon-emblem shrink-0"
             />
             <div>
               <div className="font-display text-xl font-extrabold tracking-tight">
@@ -418,7 +448,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       <div className="lg:col-span-6 flex-1 flex flex-col justify-between min-h-dvh">
         {/* SCREEN B: Welcome Screen */}
         {step === 'welcome' && (
-          <div className="relative flex-1 flex flex-col justify-between overflow-hidden bg-[#F4F7FC]">
+          <div className="relative flex-1 flex flex-col justify-between overflow-hidden bg-transparent">
             {/* Dimensional Royal Cobalt + Gold Satin Wave Curved Header */}
             <div className="relative overflow-hidden pt-4 pb-11 px-5 text-white shrink-0 sanya-hero-shimmer">
               <RoyalWaveBackdrop curvedBottom={true} />
@@ -427,15 +457,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => setStep('splash')}
-                    className="min-w-[40px] min-h-[40px] rounded-full bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white cursor-pointer shrink-0 transition-colors"
+                    className="min-w-[40px] min-h-[40px] rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/25 flex items-center justify-center text-white cursor-pointer shrink-0 transition-colors"
                     aria-label="แสดงหน้าเริ่มต้น"
                   >
                     <ArrowLeft className="w-4 h-4" />
                   </button>
                   <img
-                    src="/app-icon.png?v=3"
+                    src="/app-icon.png?v=4"
                     alt="SanyaTrust"
-                    className="w-10 h-10 rounded-xl object-cover bg-white p-0.5 shadow-[0_8px_20px_rgba(3,29,78,0.4)] shrink-0"
+                    className="w-10 h-10 object-contain drop-shadow-[0_6px_16px_rgba(3,29,78,0.48)] shrink-0"
                   />
                   <div className="min-w-0">
                     <div className="font-display text-lg font-extrabold tracking-tight leading-none">
@@ -452,7 +482,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   type="button"
                   onClick={() => setShowPdpaModal(true)}
                   aria-label="ความปลอดภัยและ PDPA"
-                  className="min-w-[40px] min-h-[40px] rounded-full bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-[#F6C85F] cursor-pointer shrink-0 transition-colors"
+                  className="min-w-[40px] min-h-[40px] rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/25 flex items-center justify-center text-[#F6C85F] cursor-pointer shrink-0 transition-colors"
                 >
                   <ShieldCheck className="w-4 h-4" />
                 </button>
@@ -460,26 +490,42 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </div>
 
             <div className="relative z-10 -mt-6 flex-1 flex flex-col justify-between max-w-md mx-auto w-full px-5 pb-7">
-              {/* FinTech Service Introduction Card with Layered Elevation */}
+              {/* Auto-Rotating Frosted Glass Service Showcase Card */}
               <motion.div
                 initial={{ opacity: 0, y: 14 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.36, ease: [0.16, 1, 0.3, 1] }}
-                className="bg-white rounded-3xl overflow-hidden border border-sky-100/80 shadow-[0_22px_48px_-18px_rgba(6,43,89,0.25)]"
+                onMouseEnter={() => setBannerPaused(true)}
+                onMouseLeave={() => setBannerPaused(false)}
+                onTouchStart={() => setBannerPaused(true)}
+                onTouchEnd={() => setBannerPaused(false)}
+                className="glass-panel rounded-3xl overflow-hidden"
               >
-                <div className="relative grid grid-cols-12 items-center min-h-[192px] bg-gradient-to-br from-[#042158] via-[#0856D0] to-[#147BF6] text-white overflow-hidden">
-                  <div className="col-span-7 p-5 space-y-2 relative z-10">
-                    <div className="text-lg sm:text-xl font-extrabold leading-snug tracking-tight">
-                      สัญญากู้ยืมเงิน
-                      <br />
-                      ระหว่างบุคคล
-                    </div>
-                    <div className="w-16 h-1 rounded-full bg-gradient-to-r from-[#F6D06F] to-[#D89B25]" />
-                    <p className="text-[11px] text-sky-100/95 leading-relaxed">
-                      ไม่ใช่นายหน้า ไม่มีตลาดจับคู่ — จัดทำสัญญาตรงกับคู่สัญญาที่ท่านรู้จัก
-                    </p>
+                <div className="relative grid grid-cols-12 items-center min-h-[196px] bg-gradient-to-br from-[#042158] via-[#0856D0] to-[#147BF6] text-white overflow-hidden">
+                  <div className="col-span-7 p-5 relative z-10">
+                    <AnimatePresence mode="wait">
+                      <motion.div
+                        key={`hero-${slideIdx}`}
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -8 }}
+                        transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+                        className="space-y-2"
+                      >
+                        <div className="text-[10px] font-bold tracking-widest uppercase text-[#F6D06F]/95">
+                          {WELCOME_HIGHLIGHTS[slideIdx].eyebrow}
+                        </div>
+                        <div className="text-lg sm:text-xl font-extrabold leading-snug tracking-tight whitespace-pre-line">
+                          {WELCOME_HIGHLIGHTS[slideIdx].heroTitle}
+                        </div>
+                        <div className="w-16 h-1 rounded-full bg-gradient-to-r from-[#F6D06F] to-[#D89B25]" />
+                        <p className="text-[11px] text-sky-100/95 leading-relaxed">
+                          {WELCOME_HIGHLIGHTS[slideIdx].heroNote}
+                        </p>
+                      </motion.div>
+                    </AnimatePresence>
                   </div>
-                  <div className="col-span-5 h-full min-h-[192px] relative">
+                  <div className="col-span-5 h-full min-h-[196px] relative">
                     <img
                       src={heroAdvisorImg}
                       alt="SanyaTrust บริหารสัญญากู้ยืม"
@@ -493,41 +539,63 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   </div>
                 </div>
 
-                <div className="p-4 sm:p-5 space-y-3 bg-white">
-                  <motion.div
-                    key={slideIdx}
-                    initial={{ opacity: 0, x: 8 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                    className="space-y-1"
-                  >
-                    <h2 className="text-sm font-extrabold text-[#062B59]">
-                      {WELCOME_HIGHLIGHTS[slideIdx].title}
-                    </h2>
-                    <p className="text-xs text-slate-600 leading-relaxed">
-                      {WELCOME_HIGHLIGHTS[slideIdx].subtitle}
-                    </p>
-                  </motion.div>
-                  <div className="flex items-center gap-1.5 pt-1">
-                    {WELCOME_HIGHLIGHTS.map((item, idx) => (
-                      <button
-                        key={item.title}
-                        type="button"
-                        aria-label={`ข้อมูลแนะนำ ${idx + 1}`}
-                        onClick={() => setSlideIdx(idx)}
-                        className={`h-2 rounded-full transition-all cursor-pointer ${
-                          slideIdx === idx
-                            ? 'w-7 bg-[#0866D8]'
-                            : 'w-2 bg-slate-200 hover:bg-slate-300'
-                        }`}
-                      />
-                    ))}
+                <div className="p-4 sm:p-5 space-y-3 bg-white/60 backdrop-blur-md">
+                  <AnimatePresence mode="wait">
+                    <motion.div
+                      key={`body-${slideIdx}`}
+                      initial={{ opacity: 0, x: 10 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      exit={{ opacity: 0, x: -10 }}
+                      transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+                      className="space-y-1 min-h-[58px]"
+                    >
+                      <h2 className="text-sm font-extrabold text-[#062B59]">
+                        {WELCOME_HIGHLIGHTS[slideIdx].title}
+                      </h2>
+                      <p className="text-xs text-slate-600 leading-relaxed">
+                        {WELCOME_HIGHLIGHTS[slideIdx].subtitle}
+                      </p>
+                    </motion.div>
+                  </AnimatePresence>
+                  <div className="flex items-center gap-1.5 pt-1" role="tablist" aria-label="สไลด์แนะนำบริการ">
+                    {WELCOME_HIGHLIGHTS.map((item, idx) => {
+                      const active = slideIdx === idx;
+                      return (
+                        <button
+                          key={item.title}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          aria-label={`ข้อมูลแนะนำ ${idx + 1}`}
+                          onClick={() => setSlideIdx(idx)}
+                          className={`relative h-2 rounded-full overflow-hidden transition-all cursor-pointer ${
+                            active
+                              ? 'w-10 bg-slate-200/90'
+                              : 'w-2.5 bg-slate-300/75 hover:bg-slate-400/80'
+                          }`}
+                        >
+                          {active && (
+                            <motion.span
+                              key={`bar-${slideIdx}-${bannerPaused ? 'paused' : 'run'}`}
+                              initial={{ scaleX: 0 }}
+                              animate={{ scaleX: bannerPaused ? 0.5 : 1 }}
+                              transition={{
+                                duration: bannerPaused ? 0.2 : BANNER_ROTATE_MS / 1000,
+                                ease: 'linear',
+                              }}
+                              style={{ transformOrigin: 'left center' }}
+                              className="absolute inset-0 rounded-full bg-gradient-to-r from-[#0866D8] to-[#1E88FF]"
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               </motion.div>
 
               {(pendingInviteToken || pendingLenderUid) && (
-                <div className="mt-4 p-3.5 rounded-2xl bg-[#EAF4FF] border border-[#0866D8]/25 text-xs text-[#062B59] leading-relaxed">
+                <div className="mt-4 p-3.5 rounded-2xl glass-inset border border-[#0866D8]/25 text-xs text-[#062B59] leading-relaxed">
                   {pendingInviteToken
                     ? 'ท่านกำลังเปิดลิงก์เชิญในฐานะผู้กู้ กรุณาเข้าสู่ระบบหรือสมัครสมาชิกบัญชีผู้กู้เพื่ออ่านและลงนามสัญญา'
                     : 'กรุณาเข้าสู่ระบบเพื่อเข้าถึงพื้นที่จัดการสัญญากู้ยืมส่วนบุคคลของท่าน'}
@@ -538,9 +606,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.36, delay: 0.06, ease: [0.16, 1, 0.3, 1] }}
-                className="my-4 p-3.5 rounded-2xl bg-white border border-slate-200/80 shadow-xs text-xs text-slate-600 leading-relaxed flex items-start gap-2.5"
+                className="my-4 p-3.5 rounded-2xl glass-card text-xs text-slate-600 leading-relaxed flex items-start gap-2.5"
               >
-                <div className="w-8 h-8 rounded-xl bg-[#EAF4FF] flex items-center justify-center shrink-0 mt-0.5">
+                <div className="w-8 h-8 rounded-xl bg-[#EAF4FF]/90 border border-white/80 flex items-center justify-center shrink-0 mt-0.5">
                   <ShieldCheck className="w-4 h-4 text-[#0866D8]" />
                 </div>
                 <div>
@@ -585,7 +653,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   type="button"
                   disabled={loading}
                   onClick={handleGoogleLogin}
-                  className="w-full min-h-[46px] bg-white hover:bg-slate-50 border border-slate-200 rounded-full text-xs font-semibold text-slate-700 flex items-center justify-center gap-2.5 shadow-xs cursor-pointer transition-transform active:scale-[0.985]"
+                  className="w-full min-h-[46px] glass-btn-ghost rounded-full text-xs font-semibold text-slate-700 flex items-center justify-center gap-2.5 cursor-pointer"
                 >
                   <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                     <path
@@ -614,7 +682,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
         {/* Register & Login Form */}
         {(step === 'register' || step === 'login') && (
-          <div className="flex-1 flex flex-col bg-[#F4F7FC]">
+          <div className="flex-1 flex flex-col bg-transparent">
             <div className="relative overflow-hidden pt-4 pb-10 px-4 text-white sanya-hero-shimmer">
               <RoyalWaveBackdrop curvedBottom={true} />
               <div className="relative z-10 max-w-md mx-auto flex items-center justify-between">
@@ -625,7 +693,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     setInfoMsg(null);
                     setStep('welcome');
                   }}
-                  className="min-w-[42px] min-h-[42px] flex items-center justify-center rounded-full bg-white/15 hover:bg-white/25 border border-white/20 cursor-pointer"
+                  className="min-w-[42px] min-h-[42px] flex items-center justify-center rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/25 cursor-pointer"
                   aria-label="ย้อนกลับ"
                 >
                   <ArrowLeft className="w-5 h-5" />
@@ -642,7 +710,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-                className="w-full max-w-md bg-white rounded-3xl p-5 sm:p-7 shadow-[0_18px_42px_-18px_rgba(6,43,89,0.18)] border border-slate-200/80"
+                className="w-full max-w-md glass-panel rounded-3xl p-5 sm:p-7"
               >
                 <div className="text-center mb-4">
                   <BrandLockup />
@@ -797,22 +865,19 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   </button>
                 </form>
 
-                <div className="relative my-4">
-                  <div className="absolute inset-0 flex items-center">
-                    <div className="w-full border-t border-slate-200" />
-                  </div>
-                  <div className="relative flex justify-center text-xs">
-                    <span className="px-3 text-slate-500 bg-white">
-                      {step === 'register' ? 'หรือสมัครผ่าน' : 'หรือเข้าสู่ระบบผ่าน'}
-                    </span>
-                  </div>
+                <div className="my-4 flex items-center gap-3">
+                  <div className="flex-1 border-t border-slate-300/60" />
+                  <span className="text-xs font-medium text-slate-500">
+                    {step === 'register' ? 'หรือสมัครผ่าน' : 'หรือเข้าสู่ระบบผ่าน'}
+                  </span>
+                  <div className="flex-1 border-t border-slate-300/60" />
                 </div>
 
                 <button
                   type="button"
                   disabled={loading}
                   onClick={handleGoogleLogin}
-                  className="w-full min-h-[46px] flex items-center justify-center gap-2.5 px-4 rounded-2xl bg-white hover:bg-slate-50 border border-slate-200 text-sm font-semibold text-slate-700 transition-colors cursor-pointer"
+                  className="w-full min-h-[46px] flex items-center justify-center gap-2.5 px-4 rounded-2xl glass-btn-ghost text-sm font-semibold text-slate-700 cursor-pointer"
                 >
                   <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                     <path
@@ -873,7 +938,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           onClick={() => setShowPdpaModal(false)}
         >
           <div
-            className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl"
+            className="glass-panel rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">

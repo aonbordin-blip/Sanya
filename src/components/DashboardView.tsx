@@ -609,7 +609,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   onMarkNotificationRead(notif.id);
                   if (notif.contractId) onSelectContract(notif.contractId);
                 }}
-                className="bg-white rounded-2xl p-3 text-left border border-slate-200/80 hover:border-[#0866D8]/40 transition-all cursor-pointer flex items-start justify-between gap-2.5"
+                className="glass-card rounded-2xl p-3 text-left hover:border-[#0866D8]/40 transition-all cursor-pointer flex items-start justify-between gap-2.5"
               >
                 <div className="min-w-0 flex-1 space-y-0.5">
                   <div className="text-xs font-bold text-[#062B59]">
@@ -643,10 +643,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         ].map((kpi) => (
           <div
             key={kpi.label}
-            className={`rounded-2xl p-4 border shadow-xs ${
+            className={`rounded-2xl p-4 ${
               kpi.highlight
-                ? 'bg-[#EAF4FF] border-[#0866D8]/25'
-                : 'bg-white border-slate-200/80'
+                ? 'glass-inset border border-[#0866D8]/25'
+                : 'glass-card'
             }`}
           >
             <div className="text-[11px] font-medium text-slate-500">{kpi.label}</div>
@@ -663,8 +663,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* Upcoming Due Dates & Recent Verified Payments */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-xs">
-          <div className="flex items-center gap-2 text-[#062B59] pb-3 border-b border-slate-100 mb-2">
+        <div className="glass-card rounded-3xl p-4 sm:p-5">
+          <div className="flex items-center gap-2 text-[#062B59] pb-3 border-b border-slate-200/60 mb-2">
             <Bell className="w-4 h-4 text-[#0866D8]" />
             <h3 className="text-sm font-bold">กำหนดครบชำระภายใน 14 วัน</h3>
           </div>
@@ -714,7 +714,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           )}
         </div>
 
-        <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-xs">
+        <div className="glass-card rounded-3xl p-4 sm:p-5">
           <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-2">
             <h3 className="text-sm font-bold text-[#062B59]">
               ความคืบหน้าการชำระเงินล่าสุด (ยืนยันแล้ว)
@@ -777,7 +777,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* Contract Detail Preview Card (when user selects "ดูตัวอย่าง") */}
       {previewItem && (
-        <div className="bg-white rounded-3xl p-5 border-2 border-[#0866D8]/35 shadow-md space-y-4">
+        <div className="glass-panel rounded-3xl p-5 border-2 border-[#0866D8]/35 space-y-4">
           <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
             <div className="space-y-1 min-w-0">
               <div className="flex flex-wrap items-center gap-2">
@@ -921,7 +921,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       )}
 
       {/* Main Contract Repository */}
-      <div className="bg-white rounded-3xl p-4 sm:p-6 border border-slate-200/80 shadow-[0_8px_24px_-12px_rgba(6,43,89,0.1)] space-y-4">
+      <div className="glass-panel rounded-3xl p-4 sm:p-6 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
             <h3 className="text-lg sm:text-xl font-extrabold text-[#062B59] flex items-center gap-2 tracking-tight">
@@ -934,13 +934,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
 
           {categoryTab !== 'people' && (
-            <div className="grid grid-cols-2 sm:flex items-center gap-1 p-1 bg-[#F5F8FC] border border-slate-200/80 rounded-2xl">
+            <div className="grid grid-cols-2 sm:flex items-center gap-1 p-1 glass-inset rounded-2xl">
               <button
                 type="button"
                 onClick={() => setViewMode('list')}
                 className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] text-xs font-semibold rounded-xl transition-all cursor-pointer whitespace-nowrap ${
                   viewMode === 'list'
-                    ? 'bg-white text-[#062B59] shadow-xs'
+                    ? 'bg-white/95 text-[#062B59] shadow-xs'
                     : 'text-slate-600 hover:text-[#062B59]'
                 }`}
               >
@@ -952,7 +952,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 onClick={() => setViewMode('timeline')}
                 className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] text-xs font-semibold rounded-xl transition-all cursor-pointer whitespace-nowrap ${
                   viewMode === 'timeline'
-                    ? 'bg-white text-[#062B59] shadow-xs'
+                    ? 'bg-white/95 text-[#062B59] shadow-xs'
                     : 'text-slate-600 hover:text-[#062B59]'
                 }`}
               >
@@ -967,7 +967,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div
           className={`grid grid-cols-2 ${
             roleFilter === 'borrower' ? 'sm:grid-cols-3' : 'sm:grid-cols-4'
-          } gap-2 p-1.5 bg-[#F5F8FC] border border-slate-200/70 rounded-2xl`}
+          } gap-2 p-1.5 glass-inset rounded-2xl`}
         >
           {(
             [
@@ -1316,7 +1316,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       {mGroup.days.map((dGroup) => (
                         <div
                           key={`${yGroup.year}-${mGroup.month}-${dGroup.day}`}
-                          className="bg-[#F5F8FC] rounded-3xl p-3 sm:p-4 space-y-2.5 border border-slate-200/70"
+                          className="glass-inset rounded-3xl p-3 sm:p-4 space-y-2.5"
                         >
                           <div className="text-[11px] font-semibold text-slate-600 flex items-center justify-between px-1">
                             <span>
@@ -1343,7 +1343,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                                         ? onEditDraft(c.id)
                                         : onSelectContract(c.id)
                                     }
-                                    className="bg-white rounded-2xl p-4 border border-slate-200/80 hover:border-[#0866D8]/40 hover:shadow-md transition-all cursor-pointer flex flex-col justify-between gap-3"
+                                    className="glass-card sanya-card-interactive rounded-2xl p-4 hover:border-[#0866D8]/40 cursor-pointer flex flex-col justify-between gap-3"
                                   >
                                     <div className="flex items-start justify-between gap-2">
                                       <div className="min-w-0 flex-1">
@@ -1526,7 +1526,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       onClick={() =>
                         isDraft && isLender ? onEditDraft(c.id) : onSelectContract(c.id)
                       }
-                      className="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-[0_6px_18px_-10px_rgba(6,43,89,0.12)] hover:border-[#0866D8]/40 space-y-3 cursor-pointer transition-all"
+                      className="glass-card sanya-card-interactive rounded-3xl p-4 hover:border-[#0866D8]/40 space-y-3 cursor-pointer"
                     >
                       <div className="flex items-start justify-between gap-2.5">
                         <div className="flex items-start gap-3 min-w-0 flex-1">
@@ -1786,7 +1786,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           onClick={() => actionBusyId === null && setConfirmCancelTarget(null)}
         >
           <div
-            className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4"
+            className="glass-panel rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start gap-3">
@@ -1848,7 +1848,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           onClick={() => actionBusyId === null && setConfirmDeleteTarget(null)}
         >
           <div
-            className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4"
+            className="glass-panel rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start gap-3">

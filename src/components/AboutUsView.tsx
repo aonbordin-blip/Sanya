@@ -39,11 +39,11 @@ export const AboutUsView: React.FC<AboutUsViewProps> = ({ onBack }) => {
       </div>
 
       {/* Brand Identity Summary */}
-      <div className="bg-white rounded-3xl p-5 sm:p-6 shadow-xs border border-slate-200/80 flex items-start gap-4">
+      <div className="glass-card rounded-3xl p-5 sm:p-6 flex items-start gap-4">
         <img
-          src="/app-icon.png?v=3"
+          src="/app-icon.png?v=4"
           alt="SanyaTrust"
-          className="w-14 h-14 rounded-2xl object-cover shrink-0 border border-slate-200 p-0.5 bg-white"
+          className="w-14 h-14 object-contain shrink-0 sanya-icon-emblem"
         />
         <div className="space-y-1.5">
           <h3 className="text-base sm:text-lg font-extrabold text-[#062B59]">
@@ -57,8 +57,8 @@ export const AboutUsView: React.FC<AboutUsViewProps> = ({ onBack }) => {
 
       {/* Legal Framework & Direct Workflow */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200/80 shadow-xs space-y-3 text-xs text-slate-700 leading-relaxed">
-          <div className="flex items-center gap-2 text-[#062B59] pb-2 border-b border-slate-100">
+        <div className="glass-card rounded-3xl p-5 sm:p-6 space-y-3 text-xs text-slate-700 leading-relaxed">
+          <div className="flex items-center gap-2 text-[#062B59] pb-2 border-b border-slate-200/60">
             <Scale className="w-5 h-5 text-[#0866D8]" />
             <h3 className="text-base font-bold">หลักกฎหมายไทยที่ใช้อ้างอิง</h3>
           </div>
@@ -76,8 +76,8 @@ export const AboutUsView: React.FC<AboutUsViewProps> = ({ onBack }) => {
           </p>
         </div>
 
-        <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200/80 shadow-xs space-y-3 text-xs text-slate-700 leading-relaxed">
-          <div className="flex items-center gap-2 text-[#062B59] pb-2 border-b border-slate-100">
+        <div className="glass-card rounded-3xl p-5 sm:p-6 space-y-3 text-xs text-slate-700 leading-relaxed">
+          <div className="flex items-center gap-2 text-[#062B59] pb-2 border-b border-slate-200/60">
             <BookOpen className="w-5 h-5 text-[#0866D8]" />
             <h3 className="text-base font-bold">ขั้นตอนการทำสัญญาโดยตรง</h3>
           </div>
@@ -100,7 +100,7 @@ export const AboutUsView: React.FC<AboutUsViewProps> = ({ onBack }) => {
         </div>
       </div>
 
-      <div className="bg-[#EAF4FF] rounded-2xl p-4 border border-[#0866D8]/20 flex items-center gap-3 text-xs text-[#062B59]">
+      <div className="glass-inset rounded-2xl p-4 border border-[#0866D8]/20 flex items-center gap-3 text-xs text-[#062B59]">
         <ShieldCheck className="w-5 h-5 text-[#0866D8] shrink-0" />
         <span>
           ข้อมูลทั้งหมดจัดเก็บแยกหมวดหมู่พร้อมควบคุมสิทธิ์เฉพาะคู่สัญญา และคุ้มครองข้อมูลส่วนบุคคลตาม พ.ร.บ.คุ้มครองข้อมูลส่วนบุคคล พ.ศ. 2562 (PDPA)

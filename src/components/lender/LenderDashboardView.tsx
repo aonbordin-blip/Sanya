@@ -412,7 +412,7 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('borrowers')}
-            className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] rounded-full bg-white hover:bg-slate-50 border border-slate-200/80 text-[#062B59] text-xs font-bold cursor-pointer shadow-xs"
+            className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] rounded-full glass-btn-ghost text-[#062B59] text-xs font-bold cursor-pointer"
           >
             <Users className="w-3.5 h-3.5 text-[#0866D8]" />
             <span>ผู้กู้ ({borrowersCount})</span>
@@ -420,7 +420,7 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
           <button
             type="button"
             onClick={() => setWipeOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] rounded-full bg-red-50 hover:bg-red-100 border border-red-200/80 text-red-700 text-xs font-bold cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] rounded-full bg-red-50/85 hover:bg-red-100/90 backdrop-blur-md border border-red-200/80 text-red-700 text-xs font-bold cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5" />
             <span>ล้างข้อมูล</span>
@@ -477,7 +477,7 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
               whileHover={{ y: -2 }}
               whileTap={{ scale: 0.97 }}
               transition={{ duration: 0.24, delay: idx * 0.04 }}
-              className="bg-white rounded-2xl p-2.5 sm:p-4 border border-slate-200/80 shadow-[0_6px_20px_-10px_rgba(6,43,89,0.12)] flex flex-col items-center text-center gap-1.5 min-w-0 cursor-pointer hover:border-[#0866D8]/40 transition-all"
+              className="glass-card sanya-card-interactive rounded-2xl p-2.5 sm:p-4 flex flex-col items-center text-center gap-1.5 min-w-0 cursor-pointer hover:border-[#0866D8]/40"
             >
               <div
                 className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center shadow-xs shrink-0 ${tile.iconBg}`}
@@ -495,12 +495,12 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
         })}
       </div>
 
-      {/* Financial Overview 3-Column Card matching Mockup Screen 1 */}
+      {/* Financial Overview 3-Column Card */}
       <motion.section
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.3, delay: 0.08 }}
-        className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-[0_8px_24px_-12px_rgba(6,43,89,0.12)] space-y-3"
+        className="glass-panel rounded-3xl p-4 sm:p-5 space-y-3"
       >
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm sm:text-base font-extrabold text-[#062B59]">ภาพรวมทางการเงิน</h2>
@@ -640,12 +640,12 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
         </div>
       )}
 
-      {/* Recent Activity Card matching Mockup Screen 1 */}
+      {/* Recent Activity Card */}
       <motion.section
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.32, delay: 0.12 }}
-        className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-[0_8px_24px_-12px_rgba(6,43,89,0.1)] space-y-3"
+        className="glass-card rounded-3xl p-4 sm:p-5 space-y-3"
       >
         <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
           <h2 className="text-sm sm:text-base font-extrabold text-[#062B59]">กิจกรรมล่าสุด</h2>
@@ -720,7 +720,7 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.45, delay: 0.1 }}
-          className="lg:col-span-7 bg-white rounded-3xl p-5 border border-slate-200 flex flex-col justify-between gap-4 min-w-0"
+          className="lg:col-span-7 glass-card rounded-3xl p-5 flex flex-col justify-between gap-4 min-w-0"
         >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
             <div className="min-w-0">
@@ -853,7 +853,7 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.45, delay: 0.16 }}
-          className="lg:col-span-5 bg-white rounded-3xl p-5 border border-slate-200 flex flex-col justify-between gap-4 min-w-0"
+          className="lg:col-span-5 glass-card rounded-3xl p-5 flex flex-col justify-between gap-4 min-w-0"
         >
           <div className="pb-3 border-b border-slate-100">
             <div className="flex items-center gap-2 text-[#062B59]">
@@ -988,7 +988,7 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
               key={op.id}
               type="button"
               onClick={() => onNavigate(op.id)}
-              className="group bg-white hover:bg-[#F8FBFF] hover:border-[#0866D8]/40 border border-slate-200 rounded-2xl p-3.5 sm:p-4 text-left cursor-pointer space-y-2 min-w-0 sanya-card-interactive"
+              className="group glass-card hover:border-[#0866D8]/40 rounded-2xl p-3.5 sm:p-4 text-left cursor-pointer space-y-2 min-w-0 sanya-card-interactive"
             >
               <div
                 className={`w-8 h-8 rounded-xl flex items-center justify-center transition-transform duration-150 group-hover:scale-110 ${op.iconBg}`}
@@ -1010,7 +1010,7 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
 
       {/* Two-Column Recent Activity & Pending Payments */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-7 bg-white rounded-3xl p-5 border border-slate-200 space-y-3 min-w-0">
+        <div className="lg:col-span-7 glass-card rounded-3xl p-5 space-y-3 min-w-0">
           <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
             <div className="flex items-center gap-2 text-[#062B59]">
               <FileText className="w-4 h-4 text-[#0866D8]" />
@@ -1083,7 +1083,7 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
           )}
         </div>
 
-        <div className="lg:col-span-5 bg-white rounded-3xl p-5 border border-slate-200 space-y-3 min-w-0">
+        <div className="lg:col-span-5 glass-card rounded-3xl p-5 space-y-3 min-w-0">
           <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
             <div className="flex items-center gap-2 text-[#062B59]">
               <ShieldCheck className="w-4 h-4 text-[#0866D8]" />
