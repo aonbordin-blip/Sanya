@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   AlertCircle,
@@ -70,6 +70,8 @@ const STATUS_BADGE_CLASSES: Record<DetailedContractStatus, string> = {
 
 interface DashboardViewProps {
   uid: string;
+  workspaceMode: 'lender' | 'borrower';
+  onChangeWorkspaceMode?: (mode: 'lender' | 'borrower') => void;
   contracts: LoanContract[];
   contractRecords: UserContractRecord[];
   people?: PersonDirectoryEntry[];
@@ -91,6 +93,8 @@ type SortKey = 'newest' | 'due_soon' | 'principal_desc' | 'contract_number';
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   uid,
+  workspaceMode,
+  onChangeWorkspaceMode,
   contracts,
   contractRecords,
   people = [],
@@ -107,7 +111,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 }) => {
   const [categoryTab, setCategoryTab] = useState<DbCategoryTab>('contracts');
   const [searchQuery, setSearchQuery] = useState('');
-  const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
+  const [roleFilter, setRoleFilter] = useState<RoleFilter>(workspaceMode);
+
+  useEffect(() => {
+    setRoleFilter(workspaceMode);
+    if (workspaceMode === 'borrower') {
+      setCategoryTab((prev) => (prev === 'drafts' ? 'contracts' : prev));
+    }
+  }, [workspaceMode]);
   const [statusFilter, setStatusFilter] = useState<'all' | DetailedContractStatus>('all');
   const [sortKey, setSortKey] = useState<SortKey>('newest');
   const [yearFilter, setYearFilter] = useState<string>('all');
@@ -177,16 +188,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     ).sort((a, b) => b - a);
   }, [enrichedContracts, yearFilter, monthFilter]);
 
+  const roleScopedContracts = useMemo(() => {
+    if (roleFilter === 'lender') return myContracts.filter((c) => c.lenderId === uid);
+    if (roleFilter === 'borrower') return myContracts.filter((c) => c.borrowerId === uid);
+    return myContracts;
+  }, [myContracts, roleFilter, uid]);
+
+  const roleScopedEnriched = useMemo(() => {
+    if (roleFilter === 'lender') return enrichedContracts.filter((x) => x.isLender);
+    if (roleFilter === 'borrower') return enrichedContracts.filter((x) => !x.isLender);
+    return enrichedContracts;
+  }, [enrichedContracts, roleFilter]);
+
   const metrics = useMemo(() => {
-    const total = myContracts.length;
-    const drafts = myContracts.filter((c) => c.status === 'draft').length;
-    const awaitingSignature = myContracts.filter(
+    const total = roleScopedContracts.length;
+    const drafts = roleScopedContracts.filter((c) => c.status === 'draft').length;
+    const awaitingSignature = roleScopedContracts.filter(
       (c) => c.status === 'pending_borrower' || c.status === 'pending_lender'
     ).length;
-    const active = myContracts.filter((c) => c.status === 'active').length;
-    const completed = myContracts.filter((c) => c.status === 'completed').length;
+    const active = roleScopedContracts.filter((c) => c.status === 'active').length;
+    const completed = roleScopedContracts.filter((c) => c.status === 'completed').length;
     const outstandingPrincipal = round2(
-      myContracts
+      roleScopedContracts
         .filter((c) => c.status === 'active')
         .reduce(
           (sum, c) => sum + Math.max(0, c.principalAmount - (c.verifiedPaidPrincipal || 0)),
@@ -194,7 +217,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         )
     );
     const totalVerifiedCollected = round2(
-      myContracts.reduce((sum, c) => sum + (c.verifiedPaidTotal || 0), 0)
+      roleScopedContracts.reduce((sum, c) => sum + (c.verifiedPaidTotal || 0), 0)
     );
     return {
       total,
@@ -205,11 +228,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       outstandingPrincipal,
       totalVerifiedCollected,
     };
-  }, [myContracts]);
+  }, [roleScopedContracts]);
 
   const statusCounts = useMemo(() => {
     const counts: Record<'all' | DetailedContractStatus, number> = {
-      all: enrichedContracts.length,
+      all: roleScopedEnriched.length,
       draft: 0,
       pending_borrower: 0,
       pending_lender: 0,
@@ -218,27 +241,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       completed: 0,
       cancelled: 0,
     };
-    for (const item of enrichedContracts) {
+    for (const item of roleScopedEnriched) {
       counts[item.detailedStatus] += 1;
     }
     return counts;
-  }, [enrichedContracts]);
+  }, [roleScopedEnriched]);
 
   const upcomingDueContracts = useMemo(() => {
     const today = new Date().toISOString().slice(0, 10);
     const next14 = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
-    return myContracts
+    return roleScopedContracts
       .filter((c) => c.status === 'active' && c.maturityDate && c.maturityDate <= next14)
       .sort((a, b) => a.maturityDate.localeCompare(b.maturityDate))
       .map((c) => ({
         ...c,
         isOverdue: c.maturityDate < today,
       }));
-  }, [myContracts]);
+  }, [roleScopedContracts]);
 
   const recentPaymentsSummary = useMemo(() => {
-    return myContracts.filter((c) => (c.verifiedPaidTotal || 0) > 0).slice(0, 4);
-  }, [myContracts]);
+    return roleScopedContracts.filter((c) => (c.verifiedPaidTotal || 0) > 0).slice(0, 4);
+  }, [roleScopedContracts]);
 
   const filteredItems = useMemo(() => {
     const matched = enrichedContracts.filter((item) => {
@@ -384,7 +407,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   return (
     <div className="space-y-4 sm:space-y-5">
       {/* FinTech Contract Hub Header */}
-      <div className="royal-wave-header rounded-3xl px-5 py-5 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div
+        className={`rounded-3xl px-5 py-5 text-white flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${
+          roleFilter === 'borrower'
+            ? 'bg-gradient-to-r from-[#0B4F6C] via-[#0866D8] to-[#0D9488]'
+            : 'royal-wave-header'
+        }`}
+      >
         <div className="flex items-center gap-2.5 min-w-0">
           {onBack && (
             <button
@@ -398,22 +427,63 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           )}
           <div className="min-w-0">
             <h2 className="text-lg sm:text-xl font-bold truncate">
-              ศูนย์บริหารสัญญากู้ยืมส่วนบุคคล
+              {roleFilter === 'lender'
+                ? 'สัญญาที่ฉันให้กู้ (ฝั่งผู้ให้กู้)'
+                : roleFilter === 'borrower'
+                  ? 'สัญญาที่ฉันกู้ยืม (ฝั่งผู้กู้)'
+                  : 'คลังสัญญากู้ยืมทั้งหมด'}
             </h2>
             <p className="text-xs text-sky-100 truncate">
-              ค้นหา กรองสถานะทั้ง 7 ขั้นตอน ดูตัวอย่างสัญญา และจัดการแบบร่างหรือสัญญาที่มีผลบังคับ
+              {roleFilter === 'lender'
+                ? 'จัดการสัญญาที่ท่านเป็นผู้ให้กู้ แบบร่าง ส่งลิงก์เชิญ และสถานะรับชำระ'
+                : roleFilter === 'borrower'
+                  ? 'ตรวจสอบสัญญาที่ท่านเป็นผู้กู้ ยืนยันตัวตนลงนาม และติดตามยอดผ่อน'
+                  : 'ดูและเปรียบเทียบสัญญาทั้งหมดในบัญชีทั้งฝั่งผู้ให้กู้และผู้กู้'}
             </p>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onCreateNew}
-          className="inline-flex items-center justify-center gap-2 px-4 min-h-[42px] rounded-2xl bg-[#E8B94F] hover:bg-[#dca93a] text-[#062B59] text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
-        >
-          <FilePlus2 className="w-4 h-4" />
-          <span>สร้างสัญญาใหม่</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 bg-white/12 p-1 rounded-2xl border border-white/15">
+            {(
+              [
+                { id: 'lender', label: 'ผู้ให้กู้' },
+                { id: 'borrower', label: 'ผู้กู้' },
+                { id: 'all', label: 'ทั้งหมด' },
+              ] as const
+            ).map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => {
+                  setRoleFilter(r.id);
+                  if (r.id === 'borrower' && categoryTab === 'drafts') {
+                    setCategoryTab('contracts');
+                  }
+                  if (r.id === 'lender' || r.id === 'borrower') {
+                    onChangeWorkspaceMode?.(r.id);
+                  }
+                }}
+                className={`px-3 min-h-[34px] rounded-xl text-[11px] font-bold cursor-pointer transition-colors whitespace-nowrap ${
+                  roleFilter === r.id ? 'bg-white text-[#062B59]' : 'text-sky-100 hover:bg-white/10'
+                }`}
+              >
+                {r.label}
+              </button>
+            ))}
+          </div>
+
+          {roleFilter !== 'borrower' && (
+            <button
+              type="button"
+              onClick={onCreateNew}
+              className="inline-flex items-center justify-center gap-2 px-4 min-h-[42px] rounded-2xl bg-[#E8B94F] hover:bg-[#dca93a] text-[#062B59] text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
+            >
+              <FilePlus2 className="w-4 h-4" />
+              <span>สร้างสัญญาใหม่</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {actionError && (
@@ -768,8 +838,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           )}
         </div>
 
-        {/* 4 Archive Category Tabs */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-1.5 bg-[#F5F8FC] border border-slate-200/70 rounded-2xl">
+        {/* Archive Category Tabs (Drafts shown for Lender/All) */}
+        <div
+          className={`grid grid-cols-2 ${
+            roleFilter === 'borrower' ? 'sm:grid-cols-3' : 'sm:grid-cols-4'
+          } gap-2 p-1.5 bg-[#F5F8FC] border border-slate-200/70 rounded-2xl`}
+        >
           {(
             [
               {
@@ -781,15 +855,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {
                 id: 'date' as const,
                 label: 'วันเดือนปี',
-                count: myContracts.length,
+                count: roleScopedContracts.length,
                 icon: Calendar,
               },
-              {
-                id: 'drafts' as const,
-                label: 'แบบร่าง',
-                count: metrics.drafts,
-                icon: Edit3,
-              },
+              ...(roleFilter === 'borrower'
+                ? []
+                : [
+                    {
+                      id: 'drafts' as const,
+                      label: 'แบบร่าง',
+                      count: metrics.drafts,
+                      icon: Edit3,
+                    },
+                  ]),
               {
                 id: 'people' as const,
                 label: 'ข้อมูลบุคคล',
@@ -1074,17 +1152,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 : 'ยังไม่มีรายการสัญญาที่ตรงกับเงื่อนไข'}
             </div>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
-              สร้างสัญญากู้ยืมเงินระหว่างบุคคลโดยตรง หรือปรับตัวกรองสถานะเพื่อดูรายการทั้งหมด
+              {roleFilter === 'borrower'
+                ? 'ยังไม่มีสัญญาในฐานะผู้กู้ กรุณาเปิดลิงก์เชิญ (?invite=...) จากผู้ให้กู้เพื่อเข้าร่วมสัญญา'
+                : 'สร้างสัญญากู้ยืมเงินระหว่างบุคคลโดยตรง หรือปรับตัวกรองสถานะเพื่อดูรายการทั้งหมด'}
             </p>
-            <motion.button
-              whileTap={{ scale: 0.98 }}
-              type="button"
-              onClick={onCreateNew}
-              className="inline-flex items-center gap-2 px-5 min-h-[44px] royal-btn text-xs font-semibold rounded-2xl cursor-pointer"
-            >
-              <FilePlus2 className="w-4 h-4" />
-              สร้างสัญญาฉบับใหม่
-            </motion.button>
+            {roleFilter !== 'borrower' && (
+              <motion.button
+                whileTap={{ scale: 0.98 }}
+                type="button"
+                onClick={onCreateNew}
+                className="inline-flex items-center gap-2 px-5 min-h-[44px] royal-btn text-xs font-semibold rounded-2xl cursor-pointer"
+              >
+                <FilePlus2 className="w-4 h-4" />
+                สร้างสัญญาฉบับใหม่
+              </motion.button>
+            )}
           </div>
         ) : viewMode === 'timeline' ? (
           <div className="space-y-4 pt-1">
@@ -1267,8 +1349,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             <span className="font-bold text-sm text-[#062B59] truncate">
                               {counterpartyName}
                             </span>
-                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[#0866D8] shrink-0">
-                              {isLender ? 'ผู้ให้กู้' : 'ผู้กู้'}
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded shrink-0 ${
+                                isLender
+                                  ? 'bg-[#062B59] text-[#E8B94F]'
+                                  : 'bg-[#0D9488] text-white'
+                              }`}
+                            >
+                              {isLender ? 'ฉันเป็นผู้ให้กู้' : 'ฉันเป็นผู้กู้'}
                             </span>
                           </div>
                           <div className="text-xs font-mono text-slate-500 mt-0.5">
@@ -1370,8 +1458,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             {c.contractNumber}
                           </td>
                           <td className="py-3.5 px-3">
-                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-[#EAF4FF] text-[#0866D8]">
-                              {isLender ? 'ผู้ให้กู้' : 'ผู้กู้'}
+                            <span
+                              className={`text-[11px] font-bold px-2.5 py-0.5 rounded-md whitespace-nowrap ${
+                                isLender
+                                  ? 'bg-[#062B59] text-[#E8B94F]'
+                                  : 'bg-[#0D9488] text-white'
+                              }`}
+                            >
+                              {isLender ? 'ฉันเป็นผู้ให้กู้' : 'ฉันเป็นผู้กู้'}
                             </span>
                           </td>
                           <td className="py-3.5 px-3 text-slate-800 font-medium">

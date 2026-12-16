@@ -7,7 +7,9 @@ import {
   Calendar,
   FilePlus2,
   FileText,
+  HandCoins,
   Home,
+  Landmark,
   LogOut,
   Menu,
   MessageSquare,
@@ -15,7 +17,11 @@ import {
   X,
 } from 'lucide-react';
 import { AboutUsView } from './components/AboutUsView';
-import { AuthScreen, PENDING_SIGNUP_STORAGE_KEY } from './components/AuthScreen';
+import {
+  AuthScreen,
+  PENDING_SIGNUP_STORAGE_KEY,
+  WORKSPACE_MODE_STORAGE_KEY,
+} from './components/AuthScreen';
 import { ContactUsView } from './components/ContactUsView';
 import { ContractDetailView } from './components/ContractDetailView';
 import { ContractWizard } from './components/ContractWizard';
@@ -72,7 +78,11 @@ type ActiveRoute =
   | { name: 'contact' }
   | { name: 'faq' }
   | { name: 'about' }
-  | { name: 'contract'; contractId: string }
+  | {
+      name: 'contract';
+      contractId: string;
+      initialTab?: 'document' | 'payments' | 'amendments' | 'audit';
+    }
   | { name: 'invite'; inviteToken: string };
 
 interface PendingSignupPayload {
@@ -113,6 +123,37 @@ function MainApp() {
   });
 
   const role: UserRole = resolveRoleForEmail(user?.email);
+
+  const [workspaceMode, setWorkspaceMode] = useState<'lender' | 'borrower'>(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('invite')) return 'borrower';
+    try {
+      const saved = window.localStorage.getItem(WORKSPACE_MODE_STORAGE_KEY);
+      if (saved === 'borrower' || saved === 'lender') return saved;
+    } catch {
+      // Ignore storage access errors
+    }
+    return 'lender';
+  });
+
+  const hasManualModeRef = useRef<boolean>((() => {
+    try {
+      const saved = window.localStorage.getItem(WORKSPACE_MODE_STORAGE_KEY);
+      return saved === 'borrower' || saved === 'lender';
+    } catch {
+      return false;
+    }
+  })());
+
+  const handleChangeWorkspaceMode = useCallback((nextMode: 'lender' | 'borrower') => {
+    hasManualModeRef.current = true;
+    setWorkspaceMode(nextMode);
+    try {
+      window.localStorage.setItem(WORKSPACE_MODE_STORAGE_KEY, nextMode);
+    } catch {
+      // Ignore storage fallback
+    }
+  }, []);
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifMenuOpen, setNotifMenuOpen] = useState(false);
@@ -258,6 +299,13 @@ function MainApp() {
       (list) => {
         setContracts(list);
         setDataLoading(false);
+        if (!hasManualModeRef.current && !pendingInviteToken && list.length > 0) {
+          const hasLender = list.some((c) => c.lenderId === uid);
+          const hasBorrower = list.some((c) => c.borrowerId === uid);
+          if (hasBorrower && !hasLender) {
+            setWorkspaceMode('borrower');
+          }
+        }
       },
       (err: unknown) => {
         setDataLoading(false);
@@ -415,6 +463,9 @@ function MainApp() {
     );
   }
 
+  const lenderContractsCount = contracts.filter((c) => c.lenderId === user.uid).length;
+  const borrowerContractsCount = contracts.filter((c) => c.borrowerId === user.uid).length;
+
   const activeLenderContractsCount = contracts.filter(
     (c) => c.lenderId === user.uid && c.status === 'active'
   ).length;
@@ -426,17 +477,23 @@ function MainApp() {
 
   const breadcrumbLabel =
     route.name === 'home'
-      ? 'หน้าหลัก'
+      ? workspaceMode === 'lender'
+        ? 'หน้าหลัก · ฝั่งผู้ให้กู้'
+        : 'หน้าหลัก · ฝั่งผู้กู้'
       : route.name === 'history'
-        ? 'สัญญา'
+        ? workspaceMode === 'lender'
+          ? 'สัญญาที่ฉันให้กู้'
+          : 'สัญญาที่ฉันกู้ยืม'
         : route.name === 'create'
           ? route.draftId
             ? 'แก้ไขแบบร่างสัญญา'
-            : 'สร้างสัญญาใหม่'
+            : 'สร้างสัญญาใหม่ (ผู้ให้กู้)'
           : route.name === 'calculator'
             ? 'เครื่องคำนวณค่างวด'
             : route.name === 'schedule'
-              ? 'การชำระเงินและตารางงวด'
+              ? workspaceMode === 'lender'
+                ? 'ตรวจสลิป & รับชำระ (ผู้ให้กู้)'
+                : 'ตารางผ่อน & แนบสลิป (ผู้กู้)'
               : route.name === 'messages'
                 ? 'ข้อความและการแจ้งเตือน'
                 : route.name === 'profile'
@@ -460,15 +517,25 @@ function MainApp() {
     label: string;
     icon: React.FC<{ className?: string }>;
     badge?: number;
-  }> = [
-    { id: 'home', label: 'หน้าหลัก', icon: Home },
-    { id: 'history', label: 'รายการสัญญา', icon: FileText },
-    { id: 'create', label: 'สร้างสัญญาใหม่', icon: FilePlus2 },
-    { id: 'schedule', label: 'การชำระเงิน', icon: Calendar },
-    { id: 'messages', label: 'ข้อความ', icon: MessageSquare, badge: unreadCount },
-    { id: 'calculator', label: 'เครื่องคำนวณค่างวด', icon: Calculator },
-    { id: 'profile', label: 'โปรไฟล์', icon: UserIcon },
-  ];
+  }> =
+    workspaceMode === 'lender'
+      ? [
+          { id: 'home', label: 'หน้าหลัก (ผู้ให้กู้)', icon: Home },
+          { id: 'history', label: 'สัญญาที่ฉันให้กู้', icon: FileText },
+          { id: 'create', label: 'สร้างสัญญาใหม่', icon: FilePlus2 },
+          { id: 'schedule', label: 'ตรวจสลิป & รับชำระ', icon: Calendar },
+          { id: 'messages', label: 'ข้อความ', icon: MessageSquare, badge: unreadCount },
+          { id: 'calculator', label: 'เครื่องคำนวณค่างวด', icon: Calculator },
+          { id: 'profile', label: 'โปรไฟล์', icon: UserIcon },
+        ]
+      : [
+          { id: 'home', label: 'หน้าหลัก (ผู้กู้)', icon: Home },
+          { id: 'history', label: 'สัญญาที่ฉันกู้ยืม', icon: FileText },
+          { id: 'schedule', label: 'ตารางผ่อน & แนบสลิป', icon: Calendar },
+          { id: 'messages', label: 'ข้อความ', icon: MessageSquare, badge: unreadCount },
+          { id: 'calculator', label: 'เครื่องคำนวณค่างวด', icon: Calculator },
+          { id: 'profile', label: 'โปรไฟล์', icon: UserIcon },
+        ];
 
   // Phase 5: Exact 5-Tab Mobile Bottom Bar (1. หน้าหลัก, 2. สัญญา, 3. การชำระเงิน, 4. ข้อความ, 5. โปรไฟล์)
   const mobileBottomTabs = [
@@ -548,6 +615,39 @@ function MainApp() {
             </div>
           </div>
 
+          {/* Desktop Workspace Mode Switcher */}
+          <div className="px-4 pt-4">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-sky-200/80 mb-1.5 px-1">
+              สลับพื้นที่ทำงานตามบทบาท
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-white/10 border border-white/15">
+              <button
+                type="button"
+                onClick={() => handleChangeWorkspaceMode('lender')}
+                className={`py-2 px-2 rounded-xl text-[11px] font-bold flex flex-col items-center gap-0.5 transition-all cursor-pointer ${
+                  workspaceMode === 'lender'
+                    ? 'bg-[#E8B94F] text-[#062B59] shadow-sm'
+                    : 'text-slate-200 hover:bg-white/10'
+                }`}
+              >
+                <Landmark className="w-3.5 h-3.5" />
+                <span>ผู้ให้กู้ ({lenderContractsCount})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleChangeWorkspaceMode('borrower')}
+                className={`py-2 px-2 rounded-xl text-[11px] font-bold flex flex-col items-center gap-0.5 transition-all cursor-pointer ${
+                  workspaceMode === 'borrower'
+                    ? 'bg-[#0D9488] text-white shadow-sm'
+                    : 'text-slate-200 hover:bg-white/10'
+                }`}
+              >
+                <HandCoins className="w-3.5 h-3.5" />
+                <span>ผู้กู้ ({borrowerContractsCount})</span>
+              </button>
+            </div>
+          </div>
+
           <nav className="p-4 space-y-1.5">
             {sidebarItems.map((item) => {
               const Icon = item.icon;
@@ -567,7 +667,9 @@ function MainApp() {
                   onClick={() => navigate({ name: item.id } as ActiveRoute)}
                   className={`w-full flex items-center justify-between gap-2 px-3.5 min-h-[44px] rounded-2xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                     active
-                      ? 'bg-[#0866D8] text-white shadow-[0_8px_20px_-8px_rgba(8,102,216,0.85)] border border-white/20'
+                      ? workspaceMode === 'lender'
+                        ? 'bg-[#0866D8] text-white shadow-[0_8px_20px_-8px_rgba(8,102,216,0.85)] border border-white/20'
+                        : 'bg-[#0D9488] text-white shadow-[0_8px_20px_-8px_rgba(13,148,136,0.85)] border border-white/20'
                       : 'text-slate-200 hover:bg-white/10 hover:text-white'
                   }`}
                 >
@@ -590,8 +692,14 @@ function MainApp() {
           <div className="px-2">
             <div className="text-xs font-semibold text-white truncate">{displayName}</div>
             <div className="text-[11px] text-slate-300 truncate">{user.email}</div>
-            <div className="text-[10px] text-[#E8B94F] mt-0.5">
-              บัญชีคู่สัญญาส่วนบุคคล
+            <div
+              className={`text-[10px] font-semibold mt-0.5 ${
+                workspaceMode === 'lender' ? 'text-[#E8B94F]' : 'text-teal-300'
+              }`}
+            >
+              {workspaceMode === 'lender'
+                ? 'กำลังดูพื้นที่: ฝั่งผู้ให้กู้ (เจ้าหนี้)'
+                : 'กำลังดูพื้นที่: ฝั่งผู้กู้ (ลูกหนี้)'}
             </div>
           </div>
           <button
@@ -647,6 +755,32 @@ function MainApp() {
                     <X className="w-5 h-5" />
                   </button>
                 </div>
+                <div className="mb-3 grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-white/10 border border-white/15">
+                  <button
+                    type="button"
+                    onClick={() => handleChangeWorkspaceMode('lender')}
+                    className={`py-2 px-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer ${
+                      workspaceMode === 'lender'
+                        ? 'bg-[#E8B94F] text-[#062B59]'
+                        : 'text-slate-200 hover:bg-white/10'
+                    }`}
+                  >
+                    <Landmark className="w-3.5 h-3.5" />
+                    <span>ผู้ให้กู้ ({lenderContractsCount})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleChangeWorkspaceMode('borrower')}
+                    className={`py-2 px-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer ${
+                      workspaceMode === 'borrower'
+                        ? 'bg-[#0D9488] text-white'
+                        : 'text-slate-200 hover:bg-white/10'
+                    }`}
+                  >
+                    <HandCoins className="w-3.5 h-3.5" />
+                    <span>ผู้กู้ ({borrowerContractsCount})</span>
+                  </button>
+                </div>
                 <nav className="space-y-1.5">
                   {sidebarItems.map((item) => {
                     const Icon = item.icon;
@@ -658,7 +792,9 @@ function MainApp() {
                         onClick={() => navigate({ name: item.id } as ActiveRoute)}
                         className={`w-full flex items-center justify-between gap-2 px-3.5 min-h-[44px] rounded-2xl text-xs font-semibold cursor-pointer whitespace-nowrap ${
                           active
-                            ? 'bg-[#0866D8] text-white border border-white/20'
+                            ? workspaceMode === 'lender'
+                              ? 'bg-[#0866D8] text-white border border-white/20'
+                              : 'bg-[#0D9488] text-white border border-white/20'
                             : 'text-slate-200 hover:bg-white/10'
                         }`}
                       >
@@ -691,8 +827,14 @@ function MainApp() {
 
       {/* Main Content Shell */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Top Header */}
-        <header className="no-print sticky top-0 z-30 h-16 pt-safe royal-wave-header text-white px-3.5 sm:px-8 flex items-center justify-between gap-2 shrink-0 shadow-md">
+        {/* Top Header — Color & Action reflect active Workspace Mode */}
+        <header
+          className={`no-print sticky top-0 z-30 h-16 pt-safe text-white px-3.5 sm:px-8 flex items-center justify-between gap-2 shrink-0 shadow-md transition-colors ${
+            workspaceMode === 'lender'
+              ? 'royal-wave-header'
+              : 'bg-gradient-to-r from-[#0B4F6C] via-[#0866D8] to-[#0D9488]'
+          }`}
+        >
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -713,18 +855,57 @@ function MainApp() {
                 className="w-8 h-8 rounded-xl object-cover shrink-0 bg-white p-0.5 lg:hidden"
               />
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-sm sm:text-base font-extrabold leading-tight">
+                <div className="flex items-center gap-2 text-sm sm:text-base font-extrabold leading-tight">
                   <span className="lg:hidden">SanyaTrust</span>
                   <span className="hidden lg:inline">{breadcrumbLabel}</span>
                 </div>
-                <div className="text-[10px] sm:text-[11px] text-[#E8B94F] font-medium truncate">
-                  {route.name === 'home' ? 'จัดการสัญญากู้ยืมอย่างมั่นใจ' : breadcrumbLabel}
+                <div className="text-[10px] sm:text-[11px] font-semibold truncate flex items-center gap-1.5">
+                  <span
+                    className={
+                      workspaceMode === 'lender' ? 'text-[#E8B94F]' : 'text-teal-200'
+                    }
+                  >
+                    {workspaceMode === 'lender'
+                      ? 'โหมดผู้ให้กู้ (เจ้าหนี้)'
+                      : 'โหมดผู้กู้ (ลูกหนี้)'}
+                  </span>
+                  <span className="hidden sm:inline text-white/75 font-normal">
+                    · {route.name === 'home' ? 'จัดการสัญญากู้ยืมอย่างมั่นใจ' : breadcrumbLabel}
+                  </span>
                 </div>
               </div>
             </button>
           </div>
 
           <div className="flex items-center gap-2 shrink-0 relative">
+            {/* Desktop Quick Role Toggle */}
+            <div className="hidden md:flex items-center bg-black/20 p-1 rounded-xl border border-white/15">
+              <button
+                type="button"
+                onClick={() => handleChangeWorkspaceMode('lender')}
+                className={`px-2.5 min-h-[30px] rounded-lg text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer ${
+                  workspaceMode === 'lender'
+                    ? 'bg-[#E8B94F] text-[#062B59]'
+                    : 'text-white/85 hover:text-white'
+                }`}
+              >
+                <Landmark className="w-3 h-3" />
+                <span>ผู้ให้กู้</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleChangeWorkspaceMode('borrower')}
+                className={`px-2.5 min-h-[30px] rounded-lg text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer ${
+                  workspaceMode === 'borrower'
+                    ? 'bg-[#0D9488] text-white'
+                    : 'text-white/85 hover:text-white'
+                }`}
+              >
+                <HandCoins className="w-3 h-3" />
+                <span>ผู้กู้</span>
+              </button>
+            </div>
+
             <PWAInstallButton />
 
             {/* Notification Bell */}
@@ -786,16 +967,65 @@ function MainApp() {
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => navigate({ name: 'create' })}
-              className="hidden sm:inline-flex items-center gap-1.5 px-4 min-h-[40px] bg-white text-[#062B59] hover:bg-[#EAF4FF] text-xs font-bold rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
-            >
-              <FilePlus2 className="w-3.5 h-3.5 text-[#0866D8]" />
-              <span>สร้างสัญญาใหม่</span>
-            </button>
+            {workspaceMode === 'lender' ? (
+              <button
+                type="button"
+                onClick={() => navigate({ name: 'create' })}
+                className="hidden sm:inline-flex items-center gap-1.5 px-4 min-h-[40px] bg-[#E8B94F] text-[#062B59] hover:bg-[#dca93a] text-xs font-bold rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
+              >
+                <FilePlus2 className="w-3.5 h-3.5" />
+                <span>สร้างสัญญาใหม่</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => navigate({ name: 'schedule' })}
+                className="hidden sm:inline-flex items-center gap-1.5 px-4 min-h-[40px] bg-white text-[#0B4F6C] hover:bg-teal-50 text-xs font-bold rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
+              >
+                <Calendar className="w-3.5 h-3.5 text-[#0D9488]" />
+                <span>ตารางผ่อน & แนบสลิป</span>
+              </button>
+            )}
           </div>
         </header>
+
+        {/* Mobile / Tablet Prominent Role Switcher Bar */}
+        <div className="no-print md:hidden bg-white border-b border-slate-200 px-3.5 py-2">
+          <div className="max-w-lg mx-auto grid grid-cols-2 gap-1.5 p-1 bg-[#F5F8FC] rounded-2xl border border-slate-200/80">
+            <button
+              type="button"
+              onClick={() => handleChangeWorkspaceMode('lender')}
+              className={`min-h-[38px] px-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                workspaceMode === 'lender'
+                  ? 'bg-[#062B59] text-white shadow-xs'
+                  : 'text-slate-600'
+              }`}
+            >
+              <Landmark
+                className={`w-3.5 h-3.5 ${
+                  workspaceMode === 'lender' ? 'text-[#E8B94F]' : 'text-slate-500'
+                }`}
+              />
+              <span>ฝั่งผู้ให้กู้ ({lenderContractsCount})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleChangeWorkspaceMode('borrower')}
+              className={`min-h-[38px] px-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                workspaceMode === 'borrower'
+                  ? 'bg-[#0D9488] text-white shadow-xs'
+                  : 'text-slate-600'
+              }`}
+            >
+              <HandCoins
+                className={`w-3.5 h-3.5 ${
+                  workspaceMode === 'borrower' ? 'text-white' : 'text-slate-500'
+                }`}
+              />
+              <span>ฝั่งผู้กู้ ({borrowerContractsCount})</span>
+            </button>
+          </div>
+        </div>
 
         {sessionWarning && (
           <div className="no-print bg-amber-50 border-b border-amber-200 px-4 sm:px-6 py-2.5 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-3">
@@ -879,7 +1109,7 @@ function MainApp() {
           <AnimatePresence mode="wait">
             {route.name === 'home' && (
               <motion.div
-                key="route-home"
+                key={`route-home-${workspaceMode}`}
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
@@ -888,19 +1118,42 @@ function MainApp() {
                 <HomeDashboardView
                   uid={user.uid}
                   displayName={displayName}
+                  workspaceMode={workspaceMode}
+                  onChangeWorkspaceMode={handleChangeWorkspaceMode}
                   contracts={contracts}
                   onGoCreateContract={() => navigate({ name: 'create' })}
                   onGoContracts={() => navigate({ name: 'history' })}
                   onGoSchedule={() => navigate({ name: 'schedule' })}
                   onGoCalculator={() => navigate({ name: 'calculator' })}
-                  onSelectContract={(id) => navigate({ name: 'contract', contractId: id })}
+                  onGoMessages={() => navigate({ name: 'messages' })}
+                  onOpenInviteToken={(rawInput) => {
+                    let cleanToken = rawInput.trim();
+                    try {
+                      if (cleanToken.includes('invite=')) {
+                        const url = new URL(
+                          cleanToken.startsWith('http')
+                            ? cleanToken
+                            : `${window.location.origin}/${cleanToken.replace(/^\/+/, '')}`
+                        );
+                        cleanToken = url.searchParams.get('invite') || cleanToken;
+                      }
+                    } catch {
+                      // Use raw token string
+                    }
+                    if (cleanToken) {
+                      navigate({ name: 'invite', inviteToken: cleanToken });
+                    }
+                  }}
+                  onSelectContract={(id, initialTab) =>
+                    navigate({ name: 'contract', contractId: id, initialTab })
+                  }
                 />
               </motion.div>
             )}
 
             {route.name === 'history' && (
               <motion.div
-                key="route-history"
+                key={`route-history-${workspaceMode}`}
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
@@ -908,6 +1161,8 @@ function MainApp() {
               >
                 <DashboardView
                   uid={user.uid}
+                  workspaceMode={workspaceMode}
+                  onChangeWorkspaceMode={handleChangeWorkspaceMode}
                   contracts={contracts}
                   contractRecords={contractRecords}
                   people={people}
@@ -944,6 +1199,7 @@ function MainApp() {
                 <LoanCalculatorView
                   onBack={() => navigate({ name: 'home' })}
                   onApplyWithPlan={(principalAmount, monthsCount) => {
+                    handleChangeWorkspaceMode('lender');
                     setCalcPlanPrefill({ principal: principalAmount, months: monthsCount });
                     navigate({ name: 'create' });
                   }}
@@ -953,7 +1209,7 @@ function MainApp() {
 
             {route.name === 'schedule' && (
               <motion.div
-                key="route-schedule"
+                key={`route-schedule-${workspaceMode}`}
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
@@ -962,17 +1218,25 @@ function MainApp() {
                 <ScheduleHubView
                   uid={user.uid}
                   role={role}
+                  workspaceMode={workspaceMode}
+                  onChangeWorkspaceMode={handleChangeWorkspaceMode}
                   contracts={contracts}
                   onBack={() => navigate({ name: 'home' })}
-                  onSelectContract={(id) => navigate({ name: 'contract', contractId: id })}
-                  onGoApplyOrCreate={() => navigate({ name: 'create' })}
+                  onSelectContract={(id, initialTab) =>
+                    navigate({ name: 'contract', contractId: id, initialTab })
+                  }
+                  onGoApplyOrCreate={() => {
+                    handleChangeWorkspaceMode('lender');
+                    navigate({ name: 'create' });
+                  }}
+                  onGoHome={() => navigate({ name: 'home' })}
                 />
               </motion.div>
             )}
 
             {route.name === 'messages' && (
               <motion.div
-                key="route-messages"
+                key={`route-messages-${workspaceMode}`}
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
@@ -980,6 +1244,7 @@ function MainApp() {
               >
                 <MessagesView
                   uid={user.uid}
+                  workspaceMode={workspaceMode}
                   contracts={contracts}
                   notifications={notifications}
                   onSelectContract={(id) => navigate({ name: 'contract', contractId: id })}
@@ -1128,7 +1393,7 @@ function MainApp() {
 
             {route.name === 'contract' && (
               <motion.div
-                key={`route-contract-${route.contractId}`}
+                key={`route-contract-${route.contractId}-${route.initialTab || 'document'}`}
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
@@ -1138,6 +1403,7 @@ function MainApp() {
                   contractId={route.contractId}
                   currentUid={user.uid}
                   currentUserName={displayName}
+                  initialTab={route.initialTab}
                   onEditDraft={(draftId) => navigate({ name: 'create', draftId })}
                   onBack={() => navigate({ name: 'history' })}
                 />

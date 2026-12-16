@@ -20,6 +20,7 @@ export interface MessageThreadSummary {
   contractId: string;
   contractNumber: string;
   counterpartyName: string;
+  role: 'lender' | 'borrower';
   roleLabel: string;
   lastActivityAt: string;
 }
@@ -53,6 +54,7 @@ export function buildContractThreadSummaries(
         counterpartyName: isLender
           ? c.borrowerSnapshot?.fullName || 'ผู้กู้ตามสัญญา'
           : c.lenderSnapshot?.fullName || 'ผู้ให้กู้ตามสัญญา',
+        role: isLender ? 'lender' : 'borrower',
         roleLabel: isLender ? 'ผู้ให้กู้' : 'ผู้กู้',
         lastActivityAt:
           c.lenderSignedAt ||

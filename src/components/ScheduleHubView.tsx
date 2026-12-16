@@ -40,20 +40,33 @@ import type {
 interface ScheduleHubViewProps {
   uid: string;
   role: UserRole;
+  workspaceMode: 'lender' | 'borrower';
+  onChangeWorkspaceMode?: (mode: 'lender' | 'borrower') => void;
   contracts: LoanContract[];
   onBack: () => void;
-  onSelectContract: (contractId: string) => void;
+  onSelectContract: (
+    contractId: string,
+    initialTab?: 'document' | 'payments' | 'amendments' | 'audit'
+  ) => void;
   onGoApplyOrCreate: () => void;
+  onGoHome?: () => void;
 }
 
 export const ScheduleHubView: React.FC<ScheduleHubViewProps> = ({
   uid,
+  workspaceMode,
+  onChangeWorkspaceMode,
   contracts,
   onBack,
   onSelectContract,
   onGoApplyOrCreate,
+  onGoHome,
 }) => {
-  const [roleFilter, setRoleFilter] = useState<'all' | 'lender' | 'borrower'>('all');
+  const [roleFilter, setRoleFilter] = useState<'all' | 'lender' | 'borrower'>(workspaceMode);
+
+  useEffect(() => {
+    setRoleFilter(workspaceMode);
+  }, [workspaceMode]);
   const [installmentsMap, setInstallmentsMap] = useState<Record<string, LoanInstallment[]>>({});
   const [paymentsMap, setPaymentsMap] = useState<Record<string, LoanPayment[]>>({});
   const [loading, setLoading] = useState(false);
@@ -217,7 +230,13 @@ export const ScheduleHubView: React.FC<ScheduleHubViewProps> = ({
   return (
     <div className="max-w-5xl mx-auto space-y-5">
       {/* Header */}
-      <div className="royal-wave-header rounded-3xl px-5 py-5 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div
+        className={`rounded-3xl px-5 py-5 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+          roleFilter === 'borrower'
+            ? 'bg-gradient-to-r from-[#0B4F6C] via-[#0866D8] to-[#0D9488]'
+            : 'royal-wave-header'
+        }`}
+      >
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
@@ -229,10 +248,18 @@ export const ScheduleHubView: React.FC<ScheduleHubViewProps> = ({
           </button>
           <div className="min-w-0">
             <h2 className="text-lg sm:text-xl font-bold truncate">
-              ตารางการชำระเงินและตรวจสอบหลักฐาน
+              {roleFilter === 'lender'
+                ? 'ตรวจสลิป & รับชำระเงิน (ฝั่งผู้ให้กู้)'
+                : roleFilter === 'borrower'
+                  ? 'ตารางผ่อน & แจ้งโอนชำระ (ฝั่งผู้กู้)'
+                  : 'ตารางการชำระเงินและตรวจสอบหลักฐาน'}
             </h2>
             <p className="text-xs text-sky-100 truncate">
-              ตารางผ่อนรายงวด ยอดเงินต้นคงเหลือ ตรวจสอบสลิป อนุมัติ/ปฏิเสธ และดาวน์โหลดใบรับเงิน PDF
+              {roleFilter === 'lender'
+                ? 'ตรวจสอบสลิปที่ผู้กู้ส่งเข้ามา ยืนยันรับชำระ และออกใบรับเงิน PDF'
+                : roleFilter === 'borrower'
+                  ? 'เช็กยอดผ่อนแต่ละงวด เงินต้นคงเหลือ แนบสลิปแจ้งโอน และดาวน์โหลดใบเสร็จ PDF'
+                  : 'ตารางผ่อนรายงวด ยอดเงินต้นคงเหลือ ตรวจสอบสลิป อนุมัติ/ปฏิเสธ และดาวน์โหลดใบรับเงิน PDF'}
             </p>
           </div>
         </div>
@@ -240,15 +267,20 @@ export const ScheduleHubView: React.FC<ScheduleHubViewProps> = ({
         <div className="flex items-center gap-1.5 bg-white/12 p-1 rounded-2xl border border-white/15 self-start sm:self-auto">
           {(
             [
+              { id: 'lender', label: 'ผู้ให้กู้ (รับชำระ)' },
+              { id: 'borrower', label: 'ผู้กู้ (ผ่อนชำระ)' },
               { id: 'all', label: 'ทั้งหมด' },
-              { id: 'lender', label: 'รับชำระ (ผู้ให้กู้)' },
-              { id: 'borrower', label: 'ผ่อนชำระ (ผู้กู้)' },
             ] as const
           ).map((r) => (
             <button
               key={r.id}
               type="button"
-              onClick={() => setRoleFilter(r.id)}
+              onClick={() => {
+                setRoleFilter(r.id);
+                if (r.id === 'lender' || r.id === 'borrower') {
+                  onChangeWorkspaceMode?.(r.id);
+                }
+              }}
               className={`px-3 min-h-[34px] rounded-xl text-[11px] font-semibold cursor-pointer transition-colors whitespace-nowrap ${
                 roleFilter === r.id ? 'bg-white text-[#062B59]' : 'text-sky-100 hover:bg-white/10'
               }`}
@@ -275,19 +307,33 @@ export const ScheduleHubView: React.FC<ScheduleHubViewProps> = ({
       {/* Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
         <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
-          <div className="text-xs text-slate-500">ยอดคงเหลือทั้งหมด</div>
+          <div className="text-xs text-slate-500">
+            {roleFilter === 'lender'
+              ? 'ยอดรอรับชำระคงเหลือ (ผู้ให้กู้)'
+              : roleFilter === 'borrower'
+                ? 'ยอดหนี้คงเหลือที่ต้องชำระ (ผู้กู้)'
+                : 'ยอดคงเหลือทั้งหมด'}
+          </div>
           <div className="text-xl font-extrabold font-mono tabular-nums text-[#062B59] mt-1">
             {formatCurrencyTHB(summary.totalRemaining)} ฿
           </div>
         </div>
         <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
-          <div className="text-xs text-slate-500">ชำระยืนยันแล้วรวม</div>
+          <div className="text-xs text-slate-500">
+            {roleFilter === 'lender'
+              ? 'ยอดรับชำระยืนยันแล้ว'
+              : roleFilter === 'borrower'
+                ? 'ยอดที่ชำระยืนยันแล้ว'
+                : 'ชำระยืนยันแล้วรวม'}
+          </div>
           <div className="text-xl font-extrabold font-mono tabular-nums text-emerald-700 mt-1">
             {formatCurrencyTHB(summary.totalPaid)} ฿
           </div>
         </div>
         <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs">
-          <div className="text-xs text-slate-500">งวดถัดไปที่ใกล้ถึง</div>
+          <div className="text-xs text-slate-500">
+            {roleFilter === 'lender' ? 'กำหนดรับชำระถัดไป' : 'งวดถัดไปที่ใกล้ถึง'}
+          </div>
           <div className="text-base font-extrabold font-mono tabular-nums text-[#0866D8] mt-1">
             {summary.nextDueDate
               ? `${formatThaiDate(summary.nextDueDate)} (${formatCurrencyTHB(summary.nextDueAmount)} ฿)`
@@ -386,19 +432,33 @@ export const ScheduleHubView: React.FC<ScheduleHubViewProps> = ({
         <div className="bg-white rounded-3xl p-8 text-center space-y-3 border border-slate-200/80 shadow-xs">
           <Wallet className="w-10 h-10 text-[#0866D8]/60 mx-auto" />
           <div className="text-sm font-bold text-[#062B59]">
-            ยังไม่มีตารางการชำระเงินในระบบ
+            {roleFilter === 'borrower'
+              ? 'ยังไม่มีตารางผ่อนชำระในฐานะผู้กู้'
+              : 'ยังไม่มีตารางรับชำระในฐานะผู้ให้กู้'}
           </div>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
-            เมื่อสร้างสัญญาและลงนามแล้ว ตารางงวดชำระรายเดือน เงินต้นคงเหลือ และประวัติหลักฐานสลิปจะปรากฏที่นี่อัตโนมัติ
+            {roleFilter === 'borrower'
+              ? 'หากผู้ให้กู้ส่งลิงก์เชิญให้ท่านแล้ว กรุณาเปิดลิงก์หรือกรอกรหัสคำเชิญในหน้าหลักเพื่อลงนามรับสัญญา'
+              : 'เมื่อท่านสร้างสัญญาและลงนามครบทั้งสองฝ่าย ตารางงวดชำระรายเดือน เงินต้นคงเหลือ และสลิปจะปรากฏที่นี่อัตโนมัติ'}
           </p>
-          <button
-            type="button"
-            onClick={onGoApplyOrCreate}
-            className="inline-flex items-center gap-2 px-5 min-h-[44px] royal-btn text-xs font-bold rounded-2xl cursor-pointer"
-          >
-            <FilePlus2 className="w-4 h-4" />
-            <span>สร้างสัญญาใหม่</span>
-          </button>
+          {roleFilter === 'borrower' ? (
+            <button
+              type="button"
+              onClick={onGoHome || onBack}
+              className="inline-flex items-center gap-2 px-5 min-h-[44px] rounded-2xl bg-[#0D9488] hover:bg-[#0f766e] text-white text-xs font-bold cursor-pointer"
+            >
+              <span>กลับหน้าหลักเพื่อกรอกรหัสเชิญ</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onGoApplyOrCreate}
+              className="inline-flex items-center gap-2 px-5 min-h-[44px] royal-btn text-xs font-bold rounded-2xl cursor-pointer"
+            >
+              <FilePlus2 className="w-4 h-4" />
+              <span>สร้างสัญญาใหม่</span>
+            </button>
+          )}
         </div>
       ) : (
         <div className="space-y-5">
@@ -429,15 +489,22 @@ export const ScheduleHubView: React.FC<ScheduleHubViewProps> = ({
                       <span className="text-sm font-extrabold font-mono text-[#062B59]">
                         {contract.contractNumber}
                       </span>
-                      <span className="text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-[#EAF4FF] text-[#0866D8]">
-                        {isLender ? 'ผู้ให้กู้' : 'ผู้กู้'}
+                      <span
+                        className={`text-[11px] font-bold px-2.5 py-0.5 rounded-lg ${
+                          isLender
+                            ? 'bg-[#062B59] text-[#E8B94F]'
+                            : 'bg-[#0D9488] text-white'
+                        }`}
+                      >
+                        {isLender ? 'ฉันเป็นผู้ให้กู้' : 'ฉันเป็นผู้กู้'}
                       </span>
                       <span className="text-xs font-bold text-slate-600">
                         · {DETAILED_CONTRACT_STATUS_LABELS[detailedStatus]}
                       </span>
                     </div>
                     <div className="text-xs text-slate-500 mt-0.5">
-                      คู่สัญญา: {counterparty} · ยอดคงเหลือสุทธิ{' '}
+                      {isLender ? 'ผู้กู้: ' : 'ผู้ให้กู้: '}
+                      {counterparty} · ยอดคงเหลือสุทธิ{' '}
                       <strong className="font-mono tabular-nums text-[#062B59]">
                         {formatCurrencyTHB(remaining)} บาท
                       </strong>
@@ -446,15 +513,17 @@ export const ScheduleHubView: React.FC<ScheduleHubViewProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => onSelectContract(contract.id)}
-                    className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[40px] royal-btn text-xs font-bold rounded-xl cursor-pointer whitespace-nowrap"
+                    onClick={() => onSelectContract(contract.id, 'payments')}
+                    className={`inline-flex items-center justify-center gap-1.5 px-4 min-h-[40px] text-xs font-bold rounded-xl cursor-pointer whitespace-nowrap text-white ${
+                      isLender ? 'royal-btn' : 'bg-[#0D9488] hover:bg-[#0f766e]'
+                    }`}
                   >
                     <span>
                       {contract.status === 'active'
                         ? isLender
-                          ? 'จัดการรับชำระ / ปิดยอด'
+                          ? 'จัดการรับชำระ / ตรวจสลิป'
                           : 'แจ้งชำระ / แนบสลิป'
-                        : 'เปิดดูสัญญา'}
+                        : 'เปิดดูรายละเอียด'}
                     </span>
                     <ChevronRight className="w-4 h-4" />
                   </button>

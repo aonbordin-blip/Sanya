@@ -17,6 +17,8 @@ import {
   Eye,
   EyeOff,
   FileCheck2,
+  HandCoins,
+  Landmark,
   Lock,
   LogIn,
   Mail,
@@ -31,6 +33,7 @@ import heroAdvisorImg from '../assets/images/hero_advisor_trust_1797419212175.jp
 import { auth, googleProvider } from '../lib/firebase';
 
 export const PENDING_SIGNUP_STORAGE_KEY = 'sanyatrust_pending_signup_v1';
+export const WORKSPACE_MODE_STORAGE_KEY = 'sanyatrust_workspace_mode_v1';
 
 interface AuthScreenProps {
   pendingInviteToken?: string | null;
@@ -65,7 +68,26 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [step, setStep] = useState<AuthScreenStep>(() =>
     pendingInviteToken ? 'register' : 'splash'
   );
+  const [selectedRole, setSelectedRole] = useState<'lender' | 'borrower'>(() => {
+    if (pendingInviteToken) return 'borrower';
+    try {
+      const saved = window.localStorage.getItem(WORKSPACE_MODE_STORAGE_KEY);
+      if (saved === 'borrower' || saved === 'lender') return saved;
+    } catch {
+      // Ignore storage access errors
+    }
+    return 'lender';
+  });
   const [slideIdx, setSlideIdx] = useState(0);
+
+  const handleSelectRole = (nextRole: 'lender' | 'borrower') => {
+    setSelectedRole(nextRole);
+    try {
+      window.localStorage.setItem(WORKSPACE_MODE_STORAGE_KEY, nextRole);
+    } catch {
+      // Ignore storage fallback
+    }
+  };
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [phone, setPhone] = useState('');
@@ -489,10 +511,71 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               {(pendingInviteToken || pendingLenderUid) && (
                 <div className="mb-4 p-3.5 rounded-2xl bg-[#EAF4FF] border border-[#0866D8]/25 text-xs text-[#062B59] leading-relaxed">
                   {pendingInviteToken
-                    ? 'ท่านกำลังเปิดลิงก์เชิญเข้าตรวจสอบและลงนามสัญญา กรุณาเข้าสู่ระบบหรือสมัครสมาชิกเพื่อดำเนินการต่อ'
+                    ? 'ท่านกำลังเปิดลิงก์เชิญในฐานะผู้กู้ กรุณาเข้าสู่ระบบหรือสมัครสมาชิกเพื่ออ่านและลงนามสัญญา'
                     : 'กรุณาเข้าสู่ระบบหรือสมัครสมาชิกเพื่อจัดการสัญญากู้ยืมในระบบ'}
                 </div>
               )}
+
+              {/* Clear Role Selection before Login */}
+              <div className="mb-4 space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-bold text-[#062B59]">
+                  <span>เลือกโหมดเริ่มต้นที่ต้องการเข้าใช้งาน</span>
+                  <span className="font-normal text-slate-500">สลับได้ภายหลัง</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectRole('lender')}
+                    className={`p-3 rounded-2xl border text-left transition-all cursor-pointer space-y-1 ${
+                      selectedRole === 'lender'
+                        ? 'bg-[#062B59] text-white border-[#062B59] shadow-md'
+                        : 'bg-white text-[#062B59] border-slate-200 hover:border-[#062B59]/40'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 text-xs font-bold">
+                      <Landmark
+                        className={`w-4 h-4 shrink-0 ${
+                          selectedRole === 'lender' ? 'text-[#E8B94F]' : 'text-[#062B59]'
+                        }`}
+                      />
+                      <span>ฝั่งผู้ให้กู้</span>
+                    </div>
+                    <p
+                      className={`text-[10px] leading-snug ${
+                        selectedRole === 'lender' ? 'text-sky-100' : 'text-slate-500'
+                      }`}
+                    >
+                      สร้างสัญญา ส่งคำเชิญ โอนเงิน และตรวจรับสลิป
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSelectRole('borrower')}
+                    className={`p-3 rounded-2xl border text-left transition-all cursor-pointer space-y-1 ${
+                      selectedRole === 'borrower'
+                        ? 'bg-[#0D9488] text-white border-[#0D9488] shadow-md'
+                        : 'bg-white text-[#062B59] border-slate-200 hover:border-[#0D9488]/50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 text-xs font-bold">
+                      <HandCoins
+                        className={`w-4 h-4 shrink-0 ${
+                          selectedRole === 'borrower' ? 'text-white' : 'text-[#0D9488]'
+                        }`}
+                      />
+                      <span>ฝั่งผู้กู้</span>
+                    </div>
+                    <p
+                      className={`text-[10px] leading-snug ${
+                        selectedRole === 'borrower' ? 'text-teal-50' : 'text-slate-500'
+                      }`}
+                    >
+                      เปิดลิงก์เชิญ ลงนามสัญญา และแนบสลิปชำระ
+                    </p>
+                  </button>
+                </div>
+              </div>
 
               <div className="space-y-3">
                 <button
@@ -574,13 +657,41 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
             <div className="flex-1 flex items-start sm:items-center justify-center p-4 sm:p-8">
               <div className="w-full max-w-md bg-white rounded-3xl p-5 sm:p-7 shadow-[0_18px_42px_-18px_rgba(6,43,89,0.18)] border border-slate-200/80">
-                <div className="text-center mb-5">
+                <div className="text-center mb-4">
                   <BrandLockup />
                   <p className="text-xs text-slate-500 mt-2">
                     {step === 'register'
-                      ? 'สมัครสมาชิกครั้งเดียว ใช้ได้ทั้งสร้างสัญญาและรับคำเชิญลงนาม'
-                      : 'กรอกอีเมลและรหัสผ่าน หรือเข้าสู่ระบบด้วยบัญชี Google'}
+                      ? 'สมัครสมาชิกครั้งเดียว ใช้ได้ทั้งฝั่งผู้ให้กู้และฝั่งผู้กู้'
+                      : 'เข้าสู่ระบบแล้วเลือกสลับมุมมองผู้ให้กู้ / ผู้กู้ได้ตลอดเวลา'}
                   </p>
+                </div>
+
+                {/* Compact Role Intent Toggle inside Login/Register */}
+                <div className="mb-4 grid grid-cols-2 gap-1.5 p-1 bg-[#F5F8FC] rounded-2xl border border-slate-200/80">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectRole('lender')}
+                    className={`py-2 px-2.5 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      selectedRole === 'lender'
+                        ? 'bg-[#062B59] text-white shadow-xs'
+                        : 'text-slate-600 hover:text-[#062B59]'
+                    }`}
+                  >
+                    <Landmark className="w-3.5 h-3.5 text-[#E8B94F]" />
+                    <span>เข้าใช้งานฝั่งผู้ให้กู้</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectRole('borrower')}
+                    className={`py-2 px-2.5 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      selectedRole === 'borrower'
+                        ? 'bg-[#0D9488] text-white shadow-xs'
+                        : 'text-slate-600 hover:text-[#0D9488]'
+                    }`}
+                  >
+                    <HandCoins className="w-3.5 h-3.5" />
+                    <span>เข้าใช้งานฝั่งผู้กู้</span>
+                  </button>
                 </div>
 
                 {pendingInviteToken && (

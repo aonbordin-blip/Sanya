@@ -74,6 +74,7 @@ interface ContractDetailViewProps {
   contractId: string;
   currentUid: string;
   currentUserName: string;
+  initialTab?: 'document' | 'payments' | 'amendments' | 'audit';
   onEditDraft?: (contractId: string) => void;
   onBack: () => void;
 }
@@ -119,13 +120,22 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
   contractId,
   currentUid,
   currentUserName,
+  initialTab,
   onEditDraft,
   onBack,
 }) => {
   const [bundle, setBundle] = useState<ContractDetailBundle | null>(null);
   const [invites, setInvites] = useState<LoanInvite[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'document' | 'payments' | 'amendments' | 'audit'>('document');
+  const [activeTab, setActiveTab] = useState<'document' | 'payments' | 'amendments' | 'audit'>(
+    initialTab || 'document'
+  );
+
+  useEffect(() => {
+    if (initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab]);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -685,6 +695,30 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
 
   return (
     <div className="space-y-5">
+      {/* Unmistakable Per-Contract Role Banner */}
+      <div
+        className={`no-print rounded-2xl px-4 py-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-xs ${
+          role === 'lender'
+            ? 'bg-[#062B59] text-white border border-[#E8B94F]/40'
+            : 'bg-[#0D9488] text-white border border-teal-300/40'
+        }`}
+      >
+        <div className="flex items-center gap-2 font-bold">
+          <span
+            className={`px-2.5 py-0.5 rounded-lg text-[11px] font-extrabold ${
+              role === 'lender' ? 'bg-[#E8B94F] text-[#062B59]' : 'bg-white text-[#0D9488]'
+            }`}
+          >
+            {role === 'lender' ? 'ฐานะของคุณ: ผู้ให้กู้ (เจ้าหนี้)' : 'ฐานะของคุณ: ผู้กู้ (ลูกหนี้)'}
+          </span>
+          <span className="font-normal text-white/90">
+            {role === 'lender'
+              ? 'สามารถสร้าง/ส่งลิงก์เชิญ, ลงนามล็อกสัญญา, แจ้งโอนเงินให้กู้ และตรวจอนุมัติสลิป'
+              : 'สามารถอ่านเงื่อนไขสัญญา, ลงนามผู้กู้, ตรวจหลักฐานรับเงิน และแนบสลิปชำระงวด'}
+          </span>
+        </div>
+      </div>
+
       {/* Top Header Strip */}
       <div className="no-print glass-panel rounded-3xl p-4 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-1 min-w-0">
@@ -700,7 +734,15 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
             <span aria-hidden="true">·</span>
             <span className="font-mono">v{contract.version}.0</span>
             <span aria-hidden="true">·</span>
-            <span>{role === 'lender' ? 'มุมมองผู้ให้กู้' : 'มุมมองผู้กู้'}</span>
+            <span
+              className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${
+                role === 'lender'
+                  ? 'bg-[#062B59] text-[#E8B94F]'
+                  : 'bg-[#0D9488] text-white'
+              }`}
+            >
+              {role === 'lender' ? 'มุมมองผู้ให้กู้' : 'มุมมองผู้กู้'}
+            </span>
             {contract.isLocked && (
               <>
                 <span aria-hidden="true">·</span>
