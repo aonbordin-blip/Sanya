@@ -13,6 +13,7 @@ import {
   MoreHorizontal,
   Phone,
   Receipt,
+  Search,
   ShieldCheck,
   Upload,
   User as UserIcon,
@@ -35,12 +36,14 @@ import { AboutUsView } from '../AboutUsView';
 import { BorrowerLoanRequestView } from '../BorrowerLoanRequestView';
 import { ContactUsView } from '../ContactUsView';
 import { ContractDetailView } from '../ContractDetailView';
+import { ContractNotificationPopup } from '../ContractNotificationPopup';
 import { FaqView } from '../FaqView';
 import { InviteVerifyView } from '../InviteVerifyView';
 import { MessagesView } from '../MessagesView';
 import { NotificationSettingsView } from '../NotificationSettingsView';
 import { ProfileAndPdpaView } from '../ProfileAndPdpaView';
 import { ProfileHubView, type ProfileSubRoute } from '../ProfileHubView';
+import { RoyalWaveBackdrop } from '../RoyalWaveBanner';
 import { BorrowerContractsView } from './BorrowerContractsView';
 import { BorrowerDashboardView } from './BorrowerDashboardView';
 import { MarqueeText } from '../MarqueeText';
@@ -136,6 +139,7 @@ export const BorrowerLayout: React.FC<BorrowerLayoutProps> = ({
     undefined
   );
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
+  const [notifPopupOpen, setNotifPopupOpen] = useState(false);
 
   useEffect(() => {
     if (initialInviteToken) {
@@ -274,9 +278,73 @@ export const BorrowerLayout: React.FC<BorrowerLayoutProps> = ({
   ];
 
   return (
-    <div className="min-h-dvh flex flex-col bg-[#F5F8FC]">
-      {/* Compact Sticky Top Header (<= 56px) */}
-      <header className="no-print sticky top-0 z-30 h-14 bg-[#062B59] text-white border-b border-white/10 px-3.5 sm:px-6 flex items-center justify-between gap-2 shrink-0">
+    <div className="min-h-dvh flex flex-col bg-[#F4F7FC]">
+      {/* Real-Time Popup Notification Center */}
+      <ContractNotificationPopup
+        uid={user.uid}
+        role="borrower"
+        notifications={notifications}
+        externalOpen={notifPopupOpen}
+        onCloseExternal={() => setNotifPopupOpen(false)}
+        onOpenContract={handleOpenContract}
+        onOpenAllMessages={() => navigate('notifications')}
+        onMarkRead={(notifId) => void markNotificationRead(user.uid, notifId)}
+        onMarkAllRead={() => {
+          const unreadIds = notifications.filter((n) => !n.isRead).map((n) => n.id);
+          if (unreadIds.length > 0) void markAllNotificationsRead(user.uid, unreadIds);
+        }}
+      />
+
+      {/* Mobile Royal Blue & Gold Wave App Bar */}
+      <header className="no-print lg:hidden relative overflow-hidden pt-3 pb-7 px-4 text-white shrink-0">
+        <RoyalWaveBackdrop curvedBottom={true} />
+        <div className="relative z-10 flex items-center justify-between gap-2.5">
+          <button
+            type="button"
+            onClick={() => navigate('dashboard')}
+            className="flex items-center gap-2.5 min-w-0 cursor-pointer text-left"
+          >
+            <div className="w-8 h-8 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-4 h-4 text-[#F5C758]" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <span className="font-extrabold text-sm tracking-tight block leading-none">
+                Sanya<span className="text-[#F5C758]">Trust</span>
+              </span>
+              <span className="text-[10px] text-sky-100/95 font-medium block mt-0.5 truncate">
+                เชื่อมั่นได้...ในทุกการเงิน
+              </span>
+            </div>
+          </button>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => navigate('contracts')}
+              aria-label="ค้นหาสัญญา"
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-white cursor-pointer"
+            >
+              <Search className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setNotifPopupOpen(true)}
+              aria-label="เปิดศูนย์แจ้งเตือน"
+              className="relative min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full bg-white/15 hover:bg-white/25 border border-white/20 text-white cursor-pointer"
+            >
+              <Bell className="w-4 h-4" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-extrabold flex items-center justify-center tabular-nums border border-white">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Desktop Compact Sticky Top Header */}
+      <header className="no-print hidden lg:flex sticky top-0 z-30 h-14 bg-[#062B59] text-white border-b border-white/10 px-6 items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
@@ -300,13 +368,13 @@ export const BorrowerLayout: React.FC<BorrowerLayoutProps> = ({
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => navigate('notifications')}
+            onClick={() => setNotifPopupOpen(true)}
             aria-label="การแจ้งเตือน"
-            className="relative min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+            className="relative min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 text-white cursor-pointer"
           >
             <Bell className="w-4 h-4" />
             {unreadCount > 0 && (
-              <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-[#E8B94F] text-[#062B59] text-[10px] font-extrabold flex items-center justify-center tabular-nums">
+              <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-red-600 text-white text-[10px] font-extrabold flex items-center justify-center tabular-nums">
                 {unreadCount > 9 ? '9+' : unreadCount}
               </span>
             )}
@@ -315,7 +383,7 @@ export const BorrowerLayout: React.FC<BorrowerLayoutProps> = ({
           <button
             type="button"
             onClick={() => void onSignOut()}
-            className="hidden sm:inline-flex items-center gap-1.5 min-h-[38px] px-3 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 rounded-full bg-white/10 hover:bg-white/20 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>ออกจากระบบ</span>
@@ -371,21 +439,24 @@ export const BorrowerLayout: React.FC<BorrowerLayoutProps> = ({
       </nav>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-5xl mx-auto p-3.5 sm:p-6 pb-24 lg:pb-10">
+      <main className="flex-1 w-full max-w-5xl mx-auto px-3.5 pt-1 pb-24 sm:p-6 lg:pb-10">
         {route === 'dashboard' && (
           <BorrowerDashboardView
             uid={user.uid}
             displayName={borrowerName}
+            photoURL={user.photoURL}
             contracts={ownContracts}
             myLoanRequests={myLoanRequests}
             installmentsMap={installmentsMap}
             paymentsMap={paymentsMap}
+            notifications={notifications}
             onOpenContract={handleOpenContract}
             onGoLoanRequest={() => navigate('loan-request')}
             onGoContracts={() => navigate('contracts')}
             onGoSchedule={() => handleGoSchedule()}
             onGoSubmitPayment={handleGoSubmitPayment}
             onGoPaymentHistory={() => navigate('payment-history')}
+            onGoNotifications={() => navigate('notifications')}
             onOpenInviteToken={handleOpenInviteToken}
           />
         )}

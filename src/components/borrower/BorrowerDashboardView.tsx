@@ -5,15 +5,17 @@ import {
   ArrowRight,
   Calendar,
   CheckCircle2,
+  ChevronRight,
   ClipboardList,
   Clock,
   Download,
-  FilePlus2,
   FileText,
   KeyRound,
+  PenTool,
+  PlusCircle,
   Receipt,
-  ShieldCheck,
   Upload,
+  UserCircle2,
   Wallet,
 } from 'lucide-react';
 import { cancelLoanRequest } from '../../lib/firestoreService';
@@ -29,42 +31,50 @@ import {
   PAYMENT_STATUS_LABELS,
 } from '../../lib/thaiLegal';
 import type {
+  AppNotification,
   LoanContract,
   LoanInstallment,
   LoanPayment,
   LoanRequest,
 } from '../../types/loan';
 import { MarqueeText } from '../MarqueeText';
+import { BrandHeroShieldCard } from '../RoyalWaveBanner';
 
 interface BorrowerDashboardViewProps {
   uid: string;
   displayName: string;
+  photoURL?: string | null;
   contracts: LoanContract[];
   myLoanRequests: LoanRequest[];
   installmentsMap: Record<string, LoanInstallment[]>;
   paymentsMap: Record<string, LoanPayment[]>;
+  notifications?: AppNotification[];
   onOpenContract: (contractId: string) => void;
   onGoLoanRequest: () => void;
   onGoContracts: () => void;
   onGoSchedule: () => void;
   onGoSubmitPayment: (contractId?: string, installmentId?: string) => void;
   onGoPaymentHistory: () => void;
+  onGoNotifications?: () => void;
   onOpenInviteToken: (rawInput: string) => void;
 }
 
 export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
   uid,
   displayName,
+  photoURL,
   contracts,
   myLoanRequests,
   installmentsMap,
   paymentsMap,
+  notifications = [],
   onOpenContract,
   onGoLoanRequest,
   onGoContracts,
   onGoSchedule,
   onGoSubmitPayment,
   onGoPaymentHistory,
+  onGoNotifications,
   onOpenInviteToken,
 }) => {
   const [inviteInput, setInviteInput] = useState('');
@@ -186,63 +196,94 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
     setInviteInput('');
   };
 
+  const totalBorrowedPrincipal = useMemo(() => {
+    return ownContracts
+      .filter((c) => c.status !== 'draft' && c.status !== 'cancelled')
+      .reduce((sum, c) => sum + (Number(c.principalAmount) || 0), 0);
+  }, [ownContracts]);
+
+  const totalVerifiedPaid = useMemo(() => {
+    return ownContracts.reduce((sum, c) => sum + (Number(c.verifiedPaidTotal) || 0), 0);
+  }, [ownContracts]);
+
+  const recentActivities = useMemo(() => {
+    if (notifications.length > 0) {
+      return [...notifications]
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+        .slice(0, 4)
+        .map((n) => ({
+          id: n.id,
+          type: n.type,
+          title: n.title,
+          subtitle: n.message,
+          dateLabel: formatThaiDate(n.createdAt?.slice(0, 10) || ''),
+          contractId: n.contractId,
+        }));
+    }
+    return allPayments.slice(0, 4).map(({ payment, contract }) => ({
+      id: payment.id,
+      type: 'payment_reviewed' as const,
+      title: `ส่งสลิปงวดที่ ${payment.installmentNumber}`,
+      subtitle: `${contract.contractNumber} · ${formatCurrencyTHB(payment.amount)} บาท`,
+      dateLabel: formatThaiDate(payment.paymentDate),
+      contractId: contract.id,
+    }));
+  }, [notifications, allPayments]);
+
   return (
-    <div className="space-y-5">
-      {/* Hero Greeting Card */}
-      <motion.section
-        initial={{ opacity: 0, y: 10 }}
+    <div className="space-y-4 sm:space-y-5">
+      {/* Profile Greeting Row matching Mockup Screen 1 */}
+      <motion.div
+        initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-        className="sanya-hero-shimmer bg-gradient-to-br from-[#062B59] via-[#0B4383] to-[#0866D8] text-white rounded-3xl p-4 sm:p-6 shadow-md border border-white/10"
+        transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+        className="flex items-center justify-between gap-3 pt-1"
       >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1 min-w-0 flex-1">
-            <div className="flex items-center gap-2 text-xs text-sky-200 font-semibold">
-              <ShieldCheck className="w-4 h-4 text-[#E8B94F] shrink-0" />
-              <span>พื้นที่ผู้กู้ (Borrower Portal) · รหัส {borrowerCode}</span>
-            </div>
-            <h1 className="text-lg sm:text-2xl font-extrabold tracking-tight">
-              <MarqueeText text={`สวัสดีคุณ ${displayName}`} />
-            </h1>
-            <p className="text-xs text-sky-100/90 leading-relaxed">
-              ตรวจสอบสัญญากู้ยืม ตารางค่างวด ยื่นคำขอกู้เงินใหม่ และส่งหลักฐานการชำระเงินถึงผู้ให้กู้โดยตรง
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={onGoLoanRequest}
-              className="min-h-[44px] px-4 py-2.5 bg-[#E8B94F] hover:bg-[#dca93a] text-[#062B59] rounded-2xl text-xs font-extrabold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer shadow-sm"
-            >
-              <FilePlus2 className="w-4 h-4 shrink-0" />
-              <span>ยื่นคำขอกู้เงิน</span>
-            </button>
-
-            {nextInstallment ? (
-              <button
-                type="button"
-                onClick={() =>
-                  onGoSubmitPayment(nextInstallment.contract.id, nextInstallment.inst.id)
-                }
-                className="min-h-[44px] px-4 py-2.5 bg-white/15 hover:bg-white/25 text-white border border-white/25 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
-              >
-                <Upload className="w-4 h-4 shrink-0" />
-                <span>ส่งหลักฐานงวดถัดไป</span>
-              </button>
+        <div className="flex items-center gap-3.5 min-w-0 flex-1">
+          <div className="w-14 h-14 rounded-full p-0.5 bg-gradient-to-br from-[#0866D8] to-[#F5C758] shadow-md shrink-0">
+            {photoURL ? (
+              <img
+                src={photoURL}
+                alt={displayName}
+                className="w-full h-full rounded-full object-cover bg-white"
+                referrerPolicy="no-referrer"
+              />
             ) : (
-              <button
-                type="button"
-                onClick={onGoContracts}
-                className="min-h-[44px] px-4 py-2.5 bg-white/15 hover:bg-white/25 text-white border border-white/25 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
-              >
-                <FileText className="w-4 h-4 shrink-0" />
-                <span>ดูสัญญาของฉัน</span>
-              </button>
+              <div className="w-full h-full rounded-full bg-gradient-to-br from-[#EAF4FF] to-white flex items-center justify-center text-[#0866D8]">
+                <UserCircle2 className="w-8 h-8" />
+              </div>
             )}
           </div>
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="text-xs font-medium text-slate-500">สวัสดี</div>
+            <h1 className="text-base sm:text-xl font-extrabold text-[#062B59] tracking-tight">
+              <MarqueeText text={`คุณ ${displayName}`} />
+            </h1>
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#DCEEFF] text-[#0866D8] text-[11px] font-bold font-mono">
+              ผู้กู้ · {borrowerCode}
+            </span>
+          </div>
         </div>
-      </motion.section>
+
+        {nextInstallment && (
+          <button
+            type="button"
+            onClick={() =>
+              onGoSubmitPayment(nextInstallment.contract.id, nextInstallment.inst.id)
+            }
+            className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] rounded-full bg-[#0866D8] hover:bg-[#0756B8] text-white text-xs font-bold whitespace-nowrap cursor-pointer shadow-xs shrink-0"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            <span>ส่งสลิปงวดนี้</span>
+          </button>
+        )}
+      </motion.div>
+
+      {/* Hero Shield Banner matching Mockup Screen 1 */}
+      <BrandHeroShieldCard
+        title={'จัดการสัญญากู้ยืม\nอย่างมั่นใจ ปลอดภัย'}
+        subtitle="ตรวจสอบสัญญาอิเล็กทรอนิกส์ ตารางค่างวด และส่งหลักฐานการชำระเงินถึงผู้ให้กู้โดยตรง"
+      />
 
       {/* Pending Signature Banner */}
       {pendingSignatureContracts.length > 0 && (
@@ -263,7 +304,7 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
           <button
             type="button"
             onClick={() => onOpenContract(pendingSignatureContracts[0].id)}
-            className="min-h-[44px] px-4 bg-[#062B59] hover:bg-[#083874] text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            className="min-h-[42px] px-4 bg-[#062B59] hover:bg-[#083874] text-white rounded-full text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <span>
               {pendingSignatureContracts[0].status === 'pending_borrower'
@@ -275,147 +316,142 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
         </section>
       )}
 
-      {/* KPI Grid (Compact 2x2 / 4-col Real Data) */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
-        <motion.button
-          type="button"
-          onClick={onGoContracts}
-          whileHover={{ y: -2 }}
-          whileTap={{ scale: 0.985 }}
-          className="bg-white rounded-2xl border border-slate-200 hover:border-[#0866D8]/35 p-3.5 sm:p-4 text-left space-y-1 min-w-0 cursor-pointer sanya-card-interactive"
-        >
-          <div className="flex items-center justify-between text-[11px] sm:text-xs text-slate-500 font-semibold gap-1">
-            <span className="min-w-0 flex-1">
-              <MarqueeText text="สัญญาที่มีผล" />
-            </span>
-            <FileText className="w-4 h-4 text-[#0866D8] shrink-0" />
-          </div>
-          <div className="text-lg sm:text-2xl font-extrabold text-[#062B59] font-mono tabular-nums break-words">
-            {activeContracts.length} <span className="text-[11px] font-sans font-semibold text-slate-500">สัญญา</span>
-          </div>
-          <div className="text-[10px] sm:text-[11px] text-slate-500">
-            <MarqueeText text={`ทั้งหมด ${ownContracts.length} สัญญาในระบบ`} />
-          </div>
-        </motion.button>
-
-        <motion.button
-          type="button"
-          onClick={onGoSchedule}
-          whileHover={{ y: -2 }}
-          whileTap={{ scale: 0.985 }}
-          className="bg-gradient-to-br from-[#EAF4FF] to-[#F5F9FF] rounded-2xl border border-[#0866D8]/25 hover:border-[#0866D8]/50 p-3.5 sm:p-4 text-left space-y-1 min-w-0 cursor-pointer sanya-card-interactive"
-        >
-          <div className="flex items-center justify-between text-[11px] sm:text-xs text-[#062B59] font-semibold gap-1">
-            <span className="min-w-0 flex-1">
-              <MarqueeText text="เงินต้นคงเหลือ" />
-            </span>
-            <Wallet className="w-4 h-4 text-[#0866D8] shrink-0" />
-          </div>
-          <div className="text-lg sm:text-2xl font-extrabold text-[#0866D8] font-mono tabular-nums break-words">
-            {formatCurrencyTHB(remainingPrincipal)} <span className="text-[11px] font-sans font-semibold">฿</span>
-          </div>
-          <div className="text-[10px] sm:text-[11px] text-[#062B59]/75">
-            <MarqueeText text="เฉพาะสัญญาที่กำลังผ่อนชำระ" />
-          </div>
-        </motion.button>
-
-        <motion.button
-          type="button"
-          onClick={onGoSchedule}
-          whileHover={{ y: -2 }}
-          whileTap={{ scale: 0.985 }}
-          className={`rounded-2xl border p-3.5 sm:p-4 text-left space-y-1 min-w-0 cursor-pointer sanya-card-interactive ${
-            nextInstallment?.overdue
-              ? 'bg-red-50/70 border-red-200 hover:border-red-300'
-              : 'bg-white border-slate-200 hover:border-[#0866D8]/35'
-          }`}
-        >
-          <div className="flex items-center justify-between text-[11px] sm:text-xs text-slate-500 font-semibold gap-1">
-            <span className="min-w-0 flex-1">
-              <MarqueeText text="งวดถัดไป" />
-            </span>
-            <Calendar
-              className={`w-4 h-4 shrink-0 ${
-                nextInstallment?.overdue ? 'text-red-600' : 'text-[#0866D8]'
-              }`}
-            />
-          </div>
-          {nextInstallment ? (
-            <>
-              <div className="text-lg sm:text-2xl font-extrabold text-[#062B59] font-mono tabular-nums break-words">
-                {formatCurrencyTHB(nextInstallment.remainingDue)}{' '}
-                <span className="text-[11px] font-sans font-semibold text-slate-500">฿</span>
-              </div>
+      {/* 4-Tile Compact Icon KPI Strip matching Mockup Screen 1 */}
+      <section className="grid grid-cols-4 gap-2 sm:gap-3.5">
+        {[
+          {
+            label: 'สัญญาที่มีผล',
+            value: `${activeContracts.length} สัญญา`,
+            icon: FileText,
+            iconBg: 'bg-[#0866D8] text-white',
+            onClick: onGoContracts,
+          },
+          {
+            label: 'รอลงนาม',
+            value: `${pendingSignatureContracts.length} สัญญา`,
+            icon: PenTool,
+            iconBg: 'bg-[#1D74E8] text-white',
+            onClick: onGoContracts,
+          },
+          {
+            label: 'งวดถัดไป',
+            value: nextInstallment ? formatThaiDate(nextInstallment.inst.dueDate) : 'ไม่มีค้าง',
+            icon: Calendar,
+            iconBg: nextInstallment?.overdue ? 'bg-red-600 text-white' : 'bg-[#0EA5E9] text-white',
+            onClick: onGoSchedule,
+          },
+          {
+            label: 'รอตรวจสลิป',
+            value: `${pendingVerificationStats.count} รายการ`,
+            icon: Clock,
+            iconBg: 'bg-[#F59E0B] text-white',
+            onClick: onGoPaymentHistory,
+          },
+        ].map((tile, idx) => {
+          const Icon = tile.icon;
+          return (
+            <motion.button
+              key={tile.label}
+              type="button"
+              onClick={tile.onClick}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              whileHover={{ y: -2 }}
+              whileTap={{ scale: 0.97 }}
+              transition={{ duration: 0.24, delay: idx * 0.04 }}
+              className="bg-white rounded-2xl p-2.5 sm:p-4 border border-slate-200/80 shadow-[0_6px_20px_-10px_rgba(6,43,89,0.12)] flex flex-col items-center text-center gap-1.5 min-w-0 cursor-pointer hover:border-[#0866D8]/40 transition-all"
+            >
               <div
-                className={`text-[10px] sm:text-[11px] font-semibold ${
-                  nextInstallment.overdue ? 'text-red-700' : 'text-slate-600'
-                }`}
+                className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center shadow-xs shrink-0 ${tile.iconBg}`}
               >
-                <MarqueeText
-                  text={`งวดที่ ${nextInstallment.inst.installmentNumber} · ครบกำหนด ${formatThaiDate(
-                    nextInstallment.inst.dueDate
-                  )}${nextInstallment.overdue ? ' (เกินกำหนด)' : ''}`}
-                />
+                <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
-            </>
-          ) : (
-            <>
-              <div className="text-base sm:text-lg font-extrabold text-emerald-700">
-                <MarqueeText text="ไม่มีงวดค้างชำระ" />
+              <div className="text-[10px] sm:text-xs font-semibold text-slate-500 w-full min-w-0">
+                <MarqueeText text={tile.label} />
               </div>
-              <div className="text-[10px] sm:text-[11px] text-slate-500">
-                <MarqueeText text="ไม่พบงวดค้างชำระในขณะนี้" />
+              <div className="text-[11px] sm:text-sm font-extrabold text-[#062B59] tabular-nums w-full truncate">
+                {tile.value}
               </div>
-            </>
-          )}
-        </motion.button>
-
-        <motion.button
-          type="button"
-          onClick={onGoPaymentHistory}
-          whileHover={{ y: -2 }}
-          whileTap={{ scale: 0.985 }}
-          className="bg-white rounded-2xl border border-slate-200 hover:border-amber-300 p-3.5 sm:p-4 text-left space-y-1 min-w-0 cursor-pointer sanya-card-interactive"
-        >
-          <div className="flex items-center justify-between text-[11px] sm:text-xs text-slate-500 font-semibold gap-1">
-            <span className="min-w-0 flex-1">
-              <MarqueeText text="รอตรวจสอบสลิป" />
-            </span>
-            <Clock className="w-4 h-4 text-amber-600 shrink-0" />
-          </div>
-          <div className="text-lg sm:text-2xl font-extrabold text-[#062B59] font-mono tabular-nums break-words">
-            {pendingVerificationStats.count}{' '}
-            <span className="text-[11px] font-sans font-semibold text-slate-500">รายการ</span>
-          </div>
-          <div className="text-[10px] sm:text-[11px] text-slate-500 tabular-nums">
-            <MarqueeText text={`ยอดรวม ${formatCurrencyTHB(pendingVerificationStats.total)} บาท`} />
-          </div>
-        </motion.button>
+            </motion.button>
+          );
+        })}
       </section>
 
-      {/* Quick Actions */}
-      <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3">
-        <h2 className="text-sm font-extrabold text-[#062B59]">การดำเนินการด่วน</h2>
+      {/* Financial Overview 3-Column Card matching Mockup Screen 1 */}
+      <motion.section
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.3, delay: 0.08 }}
+        className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-[0_8px_24px_-12px_rgba(6,43,89,0.12)] space-y-3"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm sm:text-base font-extrabold text-[#062B59]">ภาพรวมทางการเงิน</h2>
+          <button
+            type="button"
+            onClick={onGoSchedule}
+            className="inline-flex items-center gap-0.5 text-xs font-bold text-[#0866D8] hover:underline cursor-pointer whitespace-nowrap"
+          >
+            <span>ดูตารางชำระ</span>
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-3 divide-x divide-slate-100 pt-1">
+          <div className="pr-2 sm:pr-4 text-center space-y-1 min-w-0">
+            <div className="text-[10px] sm:text-xs text-slate-500 font-medium truncate">
+              ยอดกู้ตามสัญญา
+            </div>
+            <div className="text-sm sm:text-xl font-extrabold text-[#062B59] font-mono tabular-nums truncate">
+              {formatCurrencyTHB(totalBorrowedPrincipal)}
+            </div>
+            <div className="text-[10px] sm:text-xs text-slate-500">บาท</div>
+          </div>
+
+          <div className="px-2 sm:px-4 text-center space-y-1 min-w-0">
+            <div className="text-[10px] sm:text-xs text-slate-500 font-medium truncate">
+              เงินต้นคงเหลือ
+            </div>
+            <div className="text-sm sm:text-xl font-extrabold text-[#0866D8] font-mono tabular-nums truncate">
+              {formatCurrencyTHB(remainingPrincipal)}
+            </div>
+            <div className="text-[10px] sm:text-xs text-slate-500">บาท</div>
+          </div>
+
+          <div className="pl-2 sm:pl-4 text-center space-y-1 min-w-0">
+            <div className="text-[10px] sm:text-xs text-slate-500 font-medium truncate">
+              ชำระแล้วทั้งหมด
+            </div>
+            <div className="text-sm sm:text-xl font-extrabold text-emerald-700 font-mono tabular-nums truncate">
+              {formatCurrencyTHB(totalVerifiedPaid)}
+            </div>
+            <div className="text-[10px] sm:text-xs text-slate-500">บาท</div>
+          </div>
+        </div>
+      </motion.section>
+
+      {/* Primary Pill CTA matching Mockup Screen 1 */}
+      <button
+        type="button"
+        onClick={onGoLoanRequest}
+        className="w-full min-h-[52px] rounded-full royal-btn text-sm sm:text-base font-extrabold flex items-center justify-center gap-2 shadow-[0_14px_30px_-10px_rgba(8,102,216,0.55)] cursor-pointer transition-transform active:scale-[0.985]"
+      >
+        <PlusCircle className="w-5 h-5 shrink-0" />
+        <span>ยื่นคำขอกู้เงินใหม่</span>
+      </button>
+
+      {/* Secondary Quick Actions */}
+      <section className="bg-white rounded-3xl border border-slate-200/80 p-4 space-y-3 shadow-[0_6px_20px_-10px_rgba(6,43,89,0.08)]">
         {pdfError && (
           <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
             {pdfError}
           </div>
         )}
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
-          <button
-            type="button"
-            onClick={onGoLoanRequest}
-            className="min-h-[46px] px-4 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-xs font-extrabold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
-          >
-            <FilePlus2 className="w-4 h-4 text-amber-700 shrink-0" />
-            <span>ยื่นคำขอกู้เงิน</span>
-          </button>
-
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <button
             type="button"
             disabled={!primaryActionContract}
             onClick={() => primaryActionContract && onOpenContract(primaryActionContract.id)}
-            className="min-h-[46px] px-4 rounded-xl bg-[#EAF4FF] hover:bg-sky-100 disabled:opacity-50 text-[#062B59] text-xs font-bold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+            className="min-h-[42px] px-3 rounded-2xl bg-[#EAF4FF] hover:bg-sky-100 disabled:opacity-50 text-[#062B59] text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
           >
             <FileText className="w-4 h-4 text-[#0866D8] shrink-0" />
             <span>ดูรายละเอียดสัญญา</span>
@@ -424,10 +460,10 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
           <button
             type="button"
             onClick={onGoSchedule}
-            className="min-h-[46px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#062B59] text-xs font-bold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+            className="min-h-[42px] px-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-[#062B59] text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
           >
             <Calendar className="w-4 h-4 text-[#0D9488] shrink-0" />
-            <span>ดูตารางชำระ</span>
+            <span>ตารางค่างวด</span>
           </button>
 
           <button
@@ -438,24 +474,75 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
                 nextInstallment?.inst.id
               )
             }
-            className="min-h-[46px] px-4 rounded-xl bg-[#0866D8] hover:bg-[#0756B8] text-white text-xs font-bold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+            className="min-h-[42px] px-3 rounded-2xl bg-[#0866D8] hover:bg-[#0756B8] text-white text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
           >
             <Upload className="w-4 h-4 shrink-0" />
-            <span>ส่งหลักฐานการชำระ</span>
+            <span>ส่งหลักฐานชำระ</span>
           </button>
 
           <button
             type="button"
             disabled={!primaryActionContract || downloadingContractId !== null}
             onClick={() => void handleDownloadPrimaryPdf()}
-            className="col-span-2 lg:col-span-1 min-h-[46px] px-4 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50 text-[#062B59] text-xs font-bold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+            className="min-h-[42px] px-3 rounded-2xl bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50 text-[#062B59] text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
           >
             <Download className="w-4 h-4 text-[#062B59] shrink-0" />
-            <span>
-              {downloadingContractId ? 'กำลังสร้าง PDF...' : 'ดาวน์โหลดสัญญา PDF'}
-            </span>
+            <span>{downloadingContractId ? 'กำลังสร้าง...' : 'PDF สัญญา'}</span>
           </button>
         </div>
+      </section>
+
+      {/* Recent Activity Card matching Mockup Screen 1 */}
+      <section className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-[0_8px_24px_-12px_rgba(6,43,89,0.1)] space-y-3">
+        <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+          <h2 className="text-sm sm:text-base font-extrabold text-[#062B59]">กิจกรรมล่าสุด</h2>
+          <button
+            type="button"
+            onClick={onGoNotifications || onGoPaymentHistory}
+            className="inline-flex items-center gap-0.5 text-xs font-bold text-[#0866D8] hover:underline cursor-pointer whitespace-nowrap"
+          >
+            <span>ดูทั้งหมด</span>
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+
+        {recentActivities.length === 0 ? (
+          <div className="py-5 text-center text-xs text-slate-500">
+            ยังไม่มีประวัติความเคลื่อนไหวของสัญญาในขณะนี้
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {recentActivities.map((act) => (
+              <button
+                key={act.id}
+                type="button"
+                onClick={() =>
+                  act.contractId
+                    ? onOpenContract(act.contractId)
+                    : (onGoNotifications || onGoContracts)()
+                }
+                className="w-full py-2.5 px-1.5 rounded-xl hover:bg-[#F4F7FC] flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <div className="w-9 h-9 rounded-full bg-[#EAF4FF] text-[#0866D8] flex items-center justify-center shrink-0">
+                    <Wallet className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="text-xs font-extrabold text-[#062B59]">
+                      <MarqueeText text={act.title} />
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      <MarqueeText text={act.subtitle} />
+                    </div>
+                  </div>
+                </div>
+                <span className="text-[11px] text-slate-400 font-medium shrink-0 whitespace-nowrap">
+                  {act.dateLabel}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* My Loan Requests Tracker */}

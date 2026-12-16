@@ -5,15 +5,18 @@ import {
   ArrowLeft,
   Bell,
   CheckCircle2,
+  ChevronRight,
   FilePlus2,
   FileText,
   History,
+  Mail,
   Pencil,
   Phone,
   Search,
   ShieldCheck,
   Trash2,
   UserCheck,
+  UserCircle2,
   Users,
   X,
 } from 'lucide-react';
@@ -47,6 +50,7 @@ import type {
   PersonDirectoryEntry,
 } from '../../types/loan';
 import { MarqueeText } from '../MarqueeText';
+import { RoyalWaveBackdrop } from '../RoyalWaveBanner';
 import { RtdbPermissionGuide } from '../RtdbPermissionGuide';
 
 export type { UnifiedBorrowerProfile };
@@ -117,6 +121,7 @@ export const BorrowerManagementView: React.FC<BorrowerManagementViewProps> = ({
   const [detailAuditLogs, setDetailAuditLogs] = useState<
     Array<AuditLogEntry & { contractNumber?: string }>
   >([]);
+  const [detailTab, setDetailTab] = useState<'general' | 'contracts' | 'payments'>('general');
 
   // Global feedback toast/banner for edit & delete operations
   const [actionBanner, setActionBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(
@@ -172,6 +177,7 @@ export const BorrowerManagementView: React.FC<BorrowerManagementViewProps> = ({
     setEditStatus(selectedBorrower.accountStatus);
     setEditNote(selectedBorrower.lenderNote || '');
     setStatusMessage(null);
+    setDetailTab('general');
 
     if (selectedBorrower.contracts.length > 0) {
       void fetchGlobalAuditLogs(selectedBorrower.contracts).then(setDetailAuditLogs);
@@ -639,8 +645,22 @@ export const BorrowerManagementView: React.FC<BorrowerManagementViewProps> = ({
       (n) => n.contractId && borrowerContractIds.has(n.contractId)
     );
 
+    const statusChipCls =
+      selectedBorrower.accountStatus === 'suspended'
+        ? 'bg-red-100 text-red-700'
+        : selectedBorrower.accountStatus === 'pending_kyc'
+          ? 'bg-amber-100 text-amber-800'
+          : 'bg-[#DFF5E8] text-[#177E49]';
+
+    const statusLabelShort =
+      selectedBorrower.accountStatus === 'suspended'
+        ? 'สถานะ ระงับสิทธิ์ชั่วคราว'
+        : selectedBorrower.accountStatus === 'pending_kyc'
+          ? 'สถานะ รออัปเดตตัวตน'
+          : 'สถานะ ปกติ';
+
     return (
-      <div className="space-y-5">
+      <div className="space-y-4 sm:space-y-5">
         {modalsMarkup}
 
         {actionBanner && (
@@ -669,303 +689,385 @@ export const BorrowerManagementView: React.FC<BorrowerManagementViewProps> = ({
           </div>
         )}
 
-        {/* Header Bar */}
-        <div className="royal-wave-header rounded-3xl p-5 text-white flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-start gap-3 min-w-0 flex-1">
-            <button
-              type="button"
-              onClick={() => onSelectBorrowerKey(null)}
-              aria-label="กลับไปรายชื่อผู้กู้"
-              className="min-w-[44px] min-h-[44px] rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center shrink-0 cursor-pointer"
-            >
-              <ArrowLeft className="w-5 h-5" />
-            </button>
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="text-xs font-mono text-[#E8B94F]">{selectedBorrower.borrowerCode}</div>
-              <h2 className="text-lg sm:text-xl font-extrabold">
-                <MarqueeText text={selectedBorrower.fullName} />
+        {/* Royal Blue & Gold Wave Subpage Header matching Mockup Screen 3 */}
+        <div className="relative overflow-hidden rounded-3xl shadow-[0_14px_34px_-14px_rgba(6,43,89,0.38)] bg-white border border-slate-200/80">
+          <div className="relative overflow-hidden pt-4 pb-10 px-4 sm:px-6 text-white">
+            <RoyalWaveBackdrop curvedBottom={true} />
+            <div className="relative z-10 flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => onSelectBorrowerKey(null)}
+                aria-label="กลับไปรายชื่อผู้กู้"
+                className="min-w-[42px] min-h-[42px] rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+
+              <h2 className="text-base sm:text-lg font-extrabold tracking-tight text-center">
+                รายละเอียดผู้กู้
               </h2>
-              <div className="text-xs text-sky-100">
-                <MarqueeText
-                  text={`${ACCOUNT_STATUS_LABELS[selectedBorrower.accountStatus]} · ${
-                    selectedBorrower.phone || '-'
-                  }${selectedBorrower.email ? ` · ${selectedBorrower.email}` : ''}`}
-                />
-              </div>
-            </div>
-          </div>
 
-          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full lg:w-auto shrink-0">
-            <button
-              type="button"
-              onClick={() => openEditModal(selectedBorrower)}
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[44px] rounded-2xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold whitespace-nowrap cursor-pointer"
-            >
-              <Pencil className="w-3.5 h-3.5" />
-              <span>แก้ไขข้อมูล</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => openDeleteModal(selectedBorrower)}
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[44px] rounded-2xl bg-red-600/90 hover:bg-red-700 text-white text-xs font-bold whitespace-nowrap cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>ลบผู้กู้</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onCreateContractForBorrower(toPersonDirectoryEntry(selectedBorrower))}
-              className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-2 px-4 min-h-[44px] rounded-2xl bg-[#E8B94F] hover:bg-[#dca93a] text-[#062B59] text-xs font-bold whitespace-nowrap cursor-pointer shadow-sm"
-            >
-              <FilePlus2 className="w-4 h-4" />
-              <span>สร้างสัญญาใหม่</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Summary Metrics */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="bg-white rounded-2xl p-4 border border-slate-200">
-            <div className="text-[11px] font-semibold text-slate-500">จำนวนสัญญา</div>
-            <div className="text-2xl font-extrabold font-mono text-[#062B59] mt-1 tabular-nums">
-              {selectedBorrower.contracts.length}
-            </div>
-          </div>
-          <div className="bg-[#EAF4FF] rounded-2xl p-4 border border-[#0866D8]/25">
-            <div className="text-[11px] font-semibold text-[#062B59]">เงินต้นคงเหลือ</div>
-            <div className="text-xl font-extrabold font-mono text-[#0866D8] mt-1 tabular-nums">
-              {formatCurrencyTHB(selectedBorrower.remainingPrincipal)} ฿
-            </div>
-          </div>
-          <div className="bg-white rounded-2xl p-4 border border-slate-200">
-            <div className="text-[11px] font-semibold text-slate-500">ยอดปล่อยกู้รวม</div>
-            <div className="text-xl font-extrabold font-mono text-[#062B59] mt-1 tabular-nums">
-              {formatCurrencyTHB(selectedBorrower.totalBorrowed)} ฿
-            </div>
-          </div>
-          <div className="bg-white rounded-2xl p-4 border border-slate-200">
-            <div className="text-[11px] font-semibold text-slate-500">ชำระแล้ว (ยืนยันแล้ว)</div>
-            <div className="text-xl font-extrabold font-mono text-emerald-700 mt-1 tabular-nums">
-              {formatCurrencyTHB(selectedBorrower.totalPaid)} ฿
-            </div>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          {/* Left Column: Profile Info & Status Control */}
-          <div className="lg:col-span-5 space-y-5">
-            <div className="bg-white rounded-3xl p-5 border border-slate-200 space-y-3">
-              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 text-[#062B59]">
-                <div className="flex items-center gap-2">
-                  <UserCheck className="w-4 h-4 text-[#0866D8]" />
-                  <h3 className="text-sm font-bold">ข้อมูลบัญชีและตัวตนผู้กู้</h3>
-                </div>
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => openEditModal(selectedBorrower)}
-                  className="text-xs font-semibold text-[#0866D8] hover:underline cursor-pointer whitespace-nowrap"
+                  aria-label="แก้ไขข้อมูลผู้กู้"
+                  className="min-w-[40px] min-h-[40px] rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer"
                 >
-                  แก้ไข
+                  <Pencil className="w-4 h-4" />
                 </button>
-              </div>
-              <dl className="space-y-2.5 text-xs">
-                <div className="flex justify-between gap-2">
-                  <dt className="text-slate-500 shrink-0">เลขบัตรประชาชน</dt>
-                  <dd className="font-mono font-semibold text-[#062B59]">
-                    {displayPartyNationalId({ nationalIdMasked: selectedBorrower.nationalIdMasked })}
-                  </dd>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <dt className="text-slate-500 shrink-0">โทรศัพท์</dt>
-                  <dd className="font-mono font-semibold text-[#062B59]">
-                    {selectedBorrower.phone || '-'}
-                  </dd>
-                </div>
-                <div className="flex justify-between gap-2 items-center">
-                  <dt className="text-slate-500 shrink-0">อีเมล</dt>
-                  <dd className="font-medium text-[#062B59] min-w-0 max-w-[220px] text-right">
-                    <MarqueeText text={selectedBorrower.email || '-'} />
-                  </dd>
-                </div>
-                <div className="flex justify-between gap-2 items-center">
-                  <dt className="text-slate-500 shrink-0">อาชีพ</dt>
-                  <dd className="font-medium text-[#062B59] min-w-0 max-w-[220px] text-right">
-                    <MarqueeText text={selectedBorrower.occupation || '-'} />
-                  </dd>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <dt className="text-slate-500 shrink-0">รายได้ต่อเดือน</dt>
-                  <dd className="font-mono font-semibold text-[#062B59] tabular-nums">
-                    {selectedBorrower.monthlyIncome !== undefined && selectedBorrower.monthlyIncome > 0
-                      ? `${formatCurrencyTHB(selectedBorrower.monthlyIncome)} ฿`
-                      : '-'}
-                  </dd>
-                </div>
-                <div className="pt-1 border-t border-slate-100">
-                  <dt className="text-slate-500 mb-0.5">ที่อยู่ตามทะเบียนบ้าน</dt>
-                  <dd className="text-slate-700 leading-relaxed">
-                    <MarqueeText text={selectedBorrower.registeredAddress || '-'} />
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-slate-500 mb-0.5">ที่อยู่ปัจจุบัน</dt>
-                  <dd className="text-slate-700 leading-relaxed">
-                    <MarqueeText
-                      text={
-                        selectedBorrower.currentAddress ||
-                        selectedBorrower.registeredAddress ||
-                        '-'
-                      }
-                    />
-                  </dd>
-                </div>
-              </dl>
-            </div>
-
-            {selectedBorrower.isRegisteredInRegistry && selectedBorrower.uid && (
-              <div className="bg-white rounded-3xl p-5 border border-slate-200 space-y-3">
-                <div className="flex items-center gap-2 pb-2.5 border-b border-slate-100 text-[#062B59]">
-                  <ShieldCheck className="w-4 h-4 text-[#0866D8]" />
-                  <h3 className="text-sm font-bold">จัดการสถานะบัญชีผู้กู้ด่วน</h3>
-                </div>
-                {statusMessage && (
-                  <div
-                    className={`p-3 rounded-xl text-xs flex items-start gap-2 ${
-                      statusMessage.type === 'ok'
-                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                        : 'bg-red-50 text-red-800 border border-red-200'
-                    }`}
-                  >
-                    {statusMessage.type === 'ok' ? (
-                      <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-                    ) : (
-                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                    )}
-                    <span>{statusMessage.text}</span>
-                  </div>
-                )}
-                <div className="space-y-2">
-                  <label className="block text-xs font-semibold text-slate-600">สถานะบัญชี</label>
-                  <select
-                    value={editStatus}
-                    onChange={(e) => setEditStatus(e.target.value as BorrowerAccountStatus)}
-                    className="glass-input text-xs font-semibold"
-                  >
-                    <option value="active">ใช้งานปกติ (ยืนยันแล้ว)</option>
-                    <option value="pending_kyc">รออัปเดตข้อมูลตัวตน</option>
-                    <option value="suspended">ระงับสิทธิ์ชั่วคราว</option>
-                  </select>
-                </div>
-                <div className="space-y-2">
-                  <label className="block text-xs font-semibold text-slate-600">
-                    หมายเหตุผู้ให้กู้ (เก็บเป็นการภายใน)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={editNote}
-                    onChange={(e) => setEditNote(e.target.value)}
-                    placeholder="บันทึกเพิ่มเติมเกี่ยวกับประวัติการติดต่อหรือการชำระเงิน..."
-                    className="glass-input text-xs"
-                  />
-                </div>
                 <button
                   type="button"
-                  disabled={savingStatus}
-                  onClick={handleSaveBorrowerStatus}
-                  className="w-full min-h-[44px] royal-btn rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
+                  onClick={() => openDeleteModal(selectedBorrower)}
+                  aria-label="ลบผู้กู้"
+                  className="min-w-[40px] min-h-[40px] rounded-full bg-red-500/80 hover:bg-red-600 flex items-center justify-center cursor-pointer"
                 >
-                  {savingStatus ? 'กำลังบันทึก...' : 'บันทึกการเปลี่ยนแปลงสถานะ'}
+                  <Trash2 className="w-4 h-4" />
                 </button>
               </div>
-            )}
+            </div>
           </div>
 
-          {/* Right Column: Contracts, Payments, Notifications & Audit */}
-          <div className="lg:col-span-7 space-y-5">
-            {/* Contracts */}
-            <div className="bg-white rounded-3xl p-5 border border-slate-200 space-y-3">
-              <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
-                <div className="flex items-center gap-2 text-[#062B59]">
-                  <FileText className="w-4 h-4 text-[#0866D8]" />
-                  <h3 className="text-sm font-bold">
-                    สัญญาทั้งหมดของผู้กู้ ({selectedBorrower.contracts.length})
+          {/* Profile Identity Section */}
+          <div className="relative z-10 -mt-5 px-4 sm:px-6 pb-4">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+              <div className="w-20 h-20 rounded-full bg-gradient-to-br from-[#DDF0FF] to-[#EAF4FF] border-4 border-white shadow-md flex items-center justify-center text-[#0866D8] shrink-0 mx-auto sm:mx-0">
+                <UserCircle2 className="w-12 h-12" />
+              </div>
+
+              <div className="min-w-0 flex-1 text-center sm:text-left space-y-1.5">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2.5">
+                  <h3 className="text-lg sm:text-xl font-extrabold text-[#062B59]">
+                    <MarqueeText text={selectedBorrower.fullName} />
                   </h3>
+                  <span className="text-[11px] font-mono text-slate-400">
+                    {selectedBorrower.borrowerCode}
+                  </span>
+                </div>
+
+                <div className="flex justify-center sm:justify-start">
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold ${statusChipCls}`}
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>{statusLabelShort}</span>
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-4 gap-y-1 text-xs text-slate-600 pt-0.5">
+                  <span className="inline-flex items-center gap-1.5 font-mono">
+                    <Phone className="w-3.5 h-3.5 text-[#0866D8] shrink-0" />
+                    <span>{selectedBorrower.phone || '-'}</span>
+                  </span>
+                  {selectedBorrower.email && (
+                    <span className="inline-flex items-center gap-1.5 min-w-0">
+                      <Mail className="w-3.5 h-3.5 text-[#0866D8] shrink-0" />
+                      <span className="truncate max-w-[220px]">{selectedBorrower.email}</span>
+                    </span>
+                  )}
                 </div>
               </div>
-              {selectedBorrower.contracts.length === 0 ? (
-                <p className="text-xs text-slate-500 py-4 text-center">
-                  ผู้กู้รายนี้ยังไม่มีสัญญากู้ยืมกับระบบ
-                </p>
-              ) : (
-                <div className="divide-y divide-slate-100">
-                  {selectedBorrower.contracts.map((c) => {
-                    const remP = Math.max(
-                      0,
-                      (c.principalAmount || 0) - (c.verifiedPaidPrincipal || 0)
-                    );
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        onClick={() => onSelectContract(c.id)}
-                        className="w-full py-3 px-2 rounded-xl hover:bg-[#F5F8FC] flex items-center justify-between gap-3 text-left cursor-pointer"
+            </div>
+          </div>
+
+          {/* 3-Tab Underline Navigation matching Mockup Screen 3 */}
+          <div className="grid grid-cols-3 border-t border-slate-100 bg-white px-2 sm:px-6">
+            {(
+              [
+                { id: 'general', label: 'ข้อมูลทั่วไป' },
+                { id: 'contracts', label: `สัญญา (${selectedBorrower.contracts.length})` },
+                { id: 'payments', label: `ประวัติการชำระ (${borrowerPayments.length})` },
+              ] as const
+            ).map((tab) => {
+              const active = detailTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setDetailTab(tab.id)}
+                  className={`min-h-[46px] text-xs sm:text-sm font-bold border-b-2 transition-colors cursor-pointer whitespace-nowrap px-2 ${
+                    active
+                      ? 'border-[#0866D8] text-[#0866D8]'
+                      : 'border-transparent text-slate-500 hover:text-[#062B59]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Tab 1: General Info & Account Summary (matching Mockup Screen 3) */}
+        {detailTab === 'general' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+            <div className="lg:col-span-7 space-y-4">
+              {/* ข้อมูลส่วนตัว */}
+              <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-[0_6px_20px_-10px_rgba(6,43,89,0.1)] space-y-3.5">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                  <div className="flex items-center gap-2 text-[#062B59]">
+                    <UserCheck className="w-4 h-4 text-[#0866D8]" />
+                    <h4 className="text-sm font-extrabold">ข้อมูลส่วนตัว</h4>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(selectedBorrower)}
+                    className="text-xs font-bold text-[#0866D8] hover:underline cursor-pointer"
+                  >
+                    แก้ไขข้อมูล
+                  </button>
+                </div>
+
+                <dl className="space-y-3 text-xs">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+                    <dt className="text-slate-500 font-medium">เลขประจำตัวประชาชน</dt>
+                    <dd className="px-3 py-1.5 rounded-xl bg-[#F4F7FC] font-mono font-bold text-[#062B59] inline-block w-fit">
+                      {displayPartyNationalId({
+                        nationalIdMasked: selectedBorrower.nationalIdMasked,
+                      })}
+                    </dd>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-1.5 pt-2 border-t border-slate-100">
+                    <dt className="text-slate-500 font-medium shrink-0">ที่อยู่</dt>
+                    <dd className="text-[#062B59] font-medium sm:text-right leading-relaxed max-w-md">
+                      {selectedBorrower.currentAddress || selectedBorrower.registeredAddress || '-'}
+                    </dd>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                    <dt className="text-slate-500 font-medium">อาชีพ</dt>
+                    <dd className="font-semibold text-[#062B59] text-right">
+                      {selectedBorrower.occupation || '-'}
+                    </dd>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                    <dt className="text-slate-500 font-medium">รายได้ต่อเดือน</dt>
+                    <dd className="font-mono font-bold text-[#062B59] tabular-nums">
+                      {selectedBorrower.monthlyIncome !== undefined &&
+                      selectedBorrower.monthlyIncome > 0
+                        ? `${formatCurrencyTHB(selectedBorrower.monthlyIncome)} บาท`
+                        : '-'}
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+
+              {/* Status & Internal Note Control */}
+              {selectedBorrower.isRegisteredInRegistry && selectedBorrower.uid && (
+                <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-[0_6px_20px_-10px_rgba(6,43,89,0.1)] space-y-3">
+                  <div className="flex items-center gap-2 pb-2 border-b border-slate-100 text-[#062B59]">
+                    <ShieldCheck className="w-4 h-4 text-[#0866D8]" />
+                    <h4 className="text-sm font-extrabold">จัดการสถานะบัญชีผู้กู้</h4>
+                  </div>
+                  {statusMessage && (
+                    <div
+                      className={`p-3 rounded-xl text-xs flex items-start gap-2 ${
+                        statusMessage.type === 'ok'
+                          ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                          : 'bg-red-50 text-red-800 border border-red-200'
+                      }`}
+                    >
+                      {statusMessage.type === 'ok' ? (
+                        <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                      ) : (
+                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      )}
+                      <span>{statusMessage.text}</span>
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-semibold text-slate-600">
+                        สถานะบัญชี
+                      </label>
+                      <select
+                        value={editStatus}
+                        onChange={(e) => setEditStatus(e.target.value as BorrowerAccountStatus)}
+                        className="glass-input text-xs font-semibold"
                       >
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-bold font-mono text-[#062B59]">
-                            <MarqueeText text={c.contractNumber} />
-                          </div>
-                          <div className="text-[11px] text-slate-500">
-                            <MarqueeText
-                              text={`${CONTRACT_STATUS_LABELS[c.status] || c.status} · วันทำสัญญา ${formatThaiDate(
-                                c.contractDate
-                              )} · ครบกำหนด ${formatThaiDate(c.maturityDate)}`}
-                            />
-                          </div>
-                        </div>
-                        <div className="text-right shrink-0">
-                          <div className="text-xs font-mono font-bold text-[#062B59] tabular-nums">
-                            {formatCurrencyTHB(c.principalAmount)} ฿
-                          </div>
-                          <div className="text-[11px] font-mono text-slate-500 tabular-nums">
-                            คงเหลือ {formatCurrencyTHB(remP)} ฿
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })}
+                        <option value="active">ใช้งานปกติ (ยืนยันแล้ว)</option>
+                        <option value="pending_kyc">รออัปเดตข้อมูลตัวตน</option>
+                        <option value="suspended">ระงับสิทธิ์ชั่วคราว</option>
+                      </select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-semibold text-slate-600">
+                        หมายเหตุผู้ให้กู้
+                      </label>
+                      <input
+                        type="text"
+                        value={editNote}
+                        onChange={(e) => setEditNote(e.target.value)}
+                        placeholder="บันทึกภายใน..."
+                        className="glass-input text-xs"
+                      />
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={savingStatus}
+                    onClick={handleSaveBorrowerStatus}
+                    className="w-full min-h-[44px] royal-btn rounded-full text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    {savingStatus ? 'กำลังบันทึก...' : 'บันทึกการเปลี่ยนแปลงสถานะ'}
+                  </button>
                 </div>
               )}
             </div>
 
-            {/* Payments Queue & History */}
-            <div className="bg-white rounded-3xl p-5 border border-slate-200 space-y-3">
+            <div className="lg:col-span-5 space-y-4">
+              {/* สรุปยอดบัญชี matching Mockup Screen 3 */}
+              <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-[0_6px_20px_-10px_rgba(6,43,89,0.1)] space-y-3">
+                <h4 className="text-sm font-extrabold text-[#062B59] pb-2 border-b border-slate-100">
+                  สรุปยอดบัญชี
+                </h4>
+                <dl className="space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F4F7FC]">
+                    <dt className="text-slate-600 font-medium">จำนวนสัญญาทั้งหมด</dt>
+                    <dd className="font-mono font-extrabold text-[#062B59] tabular-nums">
+                      {selectedBorrower.contracts.length} สัญญา
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#EAF4FF]">
+                    <dt className="text-[#062B59] font-medium">ยอดเงินต้นคงเหลือ</dt>
+                    <dd className="font-mono font-extrabold text-[#0866D8] tabular-nums">
+                      {formatCurrencyTHB(selectedBorrower.remainingPrincipal)} บาท
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-emerald-50/70">
+                    <dt className="text-emerald-900 font-medium">ยอดที่ชำระแล้ว</dt>
+                    <dd className="font-mono font-extrabold text-emerald-700 tabular-nums">
+                      {formatCurrencyTHB(selectedBorrower.totalPaid)} บาท
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 px-2.5 pt-1 text-[11px] text-slate-500">
+                    <dt>ยอดปล่อยกู้รวมสะสม</dt>
+                    <dd className="font-mono font-bold text-[#062B59] tabular-nums">
+                      {formatCurrencyTHB(selectedBorrower.totalBorrowed)} บาท
+                    </dd>
+                  </div>
+                </dl>
+
+                <button
+                  type="button"
+                  onClick={() => onCreateContractForBorrower(toPersonDirectoryEntry(selectedBorrower))}
+                  className="w-full min-h-[48px] rounded-full royal-btn text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer mt-2 shadow-md"
+                >
+                  <FilePlus2 className="w-4 h-4" />
+                  <span>สร้างสัญญาใหม่กับผู้กู้รายนี้</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Tab 2: Contracts List */}
+        {detailTab === 'contracts' && (
+          <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-[0_6px_20px_-10px_rgba(6,43,89,0.1)] space-y-3">
+            <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
+              <div className="flex items-center gap-2 text-[#062B59]">
+                <FileText className="w-4 h-4 text-[#0866D8]" />
+                <h4 className="text-sm font-extrabold">
+                  สัญญาทั้งหมดของผู้กู้ ({selectedBorrower.contracts.length})
+                </h4>
+              </div>
+              <button
+                type="button"
+                onClick={() => onCreateContractForBorrower(toPersonDirectoryEntry(selectedBorrower))}
+                className="px-3.5 min-h-[36px] rounded-full royal-btn text-[11px] font-bold cursor-pointer inline-flex items-center gap-1"
+              >
+                <FilePlus2 className="w-3.5 h-3.5" />
+                <span>สร้างสัญญา</span>
+              </button>
+            </div>
+
+            {selectedBorrower.contracts.length === 0 ? (
+              <p className="text-xs text-slate-500 py-8 text-center">
+                ผู้กู้รายนี้ยังไม่มีสัญญากู้ยืมกับระบบ
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {selectedBorrower.contracts.map((c) => {
+                  const remP = Math.max(
+                    0,
+                    (c.principalAmount || 0) - (c.verifiedPaidPrincipal || 0)
+                  );
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => onSelectContract(c.id)}
+                      className="w-full p-3.5 rounded-2xl border border-slate-200/80 hover:border-[#0866D8]/40 hover:bg-[#F4F7FC] flex items-center justify-between gap-3 text-left transition-all cursor-pointer"
+                    >
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <div className="w-10 h-10 rounded-xl bg-[#EAF4FF] text-[#0866D8] flex items-center justify-center shrink-0">
+                          <FileText className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="text-xs sm:text-sm font-extrabold text-[#062B59]">
+                            <MarqueeText text={c.contractNumber} />
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            <MarqueeText
+                              text={`${CONTRACT_STATUS_LABELS[c.status] || c.status} · ครบกำหนด ${formatThaiDate(
+                                c.maturityDate
+                              )}`}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <div className="text-right">
+                          <div className="text-xs sm:text-sm font-mono font-extrabold text-[#062B59] tabular-nums">
+                            {formatCurrencyTHB(c.principalAmount)} บาท
+                          </div>
+                          <div className="text-[10px] font-mono text-slate-500 tabular-nums">
+                            คงเหลือ {formatCurrencyTHB(remP)} ฿
+                          </div>
+                        </div>
+                        <ChevronRight className="w-4 h-4 text-[#0866D8]" />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Tab 3: Payments, Notifications & Audit */}
+        {detailTab === 'payments' && (
+          <div className="space-y-4">
+            <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-[0_6px_20px_-10px_rgba(6,43,89,0.1)] space-y-3">
               <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
-                <h3 className="text-sm font-bold text-[#062B59]">
+                <h4 className="text-sm font-extrabold text-[#062B59]">
                   ประวัติการชำระและรายการรอตรวจสอบ ({borrowerPayments.length})
-                </h3>
+                </h4>
                 {selectedBorrower.pendingPaymentCount > 0 && (
                   <button
                     type="button"
                     onClick={onNavigatePayments}
-                    className="text-xs font-semibold text-amber-700 hover:underline cursor-pointer whitespace-nowrap"
+                    className="text-xs font-bold text-amber-700 hover:underline cursor-pointer whitespace-nowrap"
                   >
                     ตรวจสลิป ({selectedBorrower.pendingPaymentCount})
                   </button>
                 )}
               </div>
               {borrowerPayments.length === 0 ? (
-                <p className="text-xs text-slate-500 py-4 text-center">
+                <p className="text-xs text-slate-500 py-6 text-center">
                   ยังไม่มีรายการชำระเงินจากผู้กู้รายนี้
                 </p>
               ) : (
-                <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto">
+                <div className="divide-y divide-slate-100">
                   {borrowerPayments.map(({ payment, contractNumber }) => (
                     <div
                       key={payment.id}
-                      className="py-2.5 flex items-center justify-between gap-3 text-xs"
+                      className="py-3 flex items-center justify-between gap-3 text-xs"
                     >
                       <div className="min-w-0 flex-1">
-                        <div className="font-semibold text-[#062B59] font-mono">
+                        <div className="font-bold text-[#062B59] font-mono">
                           <MarqueeText
                             text={`${contractNumber} · งวดที่ ${payment.installmentNumber}`}
                           />
@@ -975,8 +1077,8 @@ export const BorrowerManagementView: React.FC<BorrowerManagementViewProps> = ({
                           {PAYMENT_STATUS_LABELS[payment.status]}
                         </div>
                       </div>
-                      <div className="font-mono font-bold text-[#062B59] shrink-0 tabular-nums">
-                        {formatCurrencyTHB(payment.amount)} ฿
+                      <div className="font-mono font-extrabold text-[#062B59] shrink-0 tabular-nums">
+                        {formatCurrencyTHB(payment.amount)} บาท
                       </div>
                     </div>
                   ))}
@@ -984,9 +1086,8 @@ export const BorrowerManagementView: React.FC<BorrowerManagementViewProps> = ({
               )}
             </div>
 
-            {/* Notifications & Audit */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="bg-white rounded-3xl p-4 border border-slate-200 space-y-2.5">
+              <div className="bg-white rounded-3xl p-4 border border-slate-200/80 space-y-2.5">
                 <div className="flex items-center gap-2 text-[#062B59] pb-2 border-b border-slate-100">
                   <Bell className="w-4 h-4 text-[#0866D8]" />
                   <h4 className="text-xs font-bold">
@@ -998,7 +1099,10 @@ export const BorrowerManagementView: React.FC<BorrowerManagementViewProps> = ({
                 ) : (
                   <div className="space-y-2 max-h-48 overflow-y-auto">
                     {relatedNotifications.slice(0, 6).map((n) => (
-                      <div key={n.id} className="text-[11px] border-b border-slate-100 pb-1.5 min-w-0">
+                      <div
+                        key={n.id}
+                        className="text-[11px] border-b border-slate-100 pb-1.5 min-w-0"
+                      >
                         <div className="font-semibold text-[#062B59]">
                           <MarqueeText text={n.title} />
                         </div>
@@ -1011,7 +1115,7 @@ export const BorrowerManagementView: React.FC<BorrowerManagementViewProps> = ({
                 )}
               </div>
 
-              <div className="bg-white rounded-3xl p-4 border border-slate-200 space-y-2.5">
+              <div className="bg-white rounded-3xl p-4 border border-slate-200/80 space-y-2.5">
                 <div className="flex items-center gap-2 text-[#062B59] pb-2 border-b border-slate-100">
                   <History className="w-4 h-4 text-[#0866D8]" />
                   <h4 className="text-xs font-bold">
@@ -1023,7 +1127,10 @@ export const BorrowerManagementView: React.FC<BorrowerManagementViewProps> = ({
                 ) : (
                   <div className="space-y-2 max-h-48 overflow-y-auto">
                     {detailAuditLogs.slice(0, 8).map((log) => (
-                      <div key={log.id} className="text-[11px] border-b border-slate-100 pb-1.5 min-w-0">
+                      <div
+                        key={log.id}
+                        className="text-[11px] border-b border-slate-100 pb-1.5 min-w-0"
+                      >
                         <div className="font-semibold text-[#062B59]">
                           <MarqueeText text={`${log.contractNumber || ''} · ${log.action}`} />
                         </div>
@@ -1037,7 +1144,7 @@ export const BorrowerManagementView: React.FC<BorrowerManagementViewProps> = ({
               </div>
             </div>
           </div>
-        </div>
+        )}
       </div>
     );
   }

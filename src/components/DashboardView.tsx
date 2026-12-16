@@ -19,6 +19,7 @@ import {
   Phone,
   Search,
   Trash2,
+  User,
   UserCheck,
   Users,
   X,
@@ -60,13 +61,13 @@ const THAI_MONTHS_FULL = [
 ];
 
 const STATUS_BADGE_CLASSES: Record<DetailedContractStatus, string> = {
-  draft: 'bg-slate-100 text-slate-700 border-slate-200',
-  pending_borrower: 'bg-amber-50 text-amber-800 border-amber-200',
-  pending_lender: 'bg-amber-50 text-amber-800 border-amber-200',
-  signed_ready: 'bg-[#EAF4FF] text-[#0866D8] border-[#0866D8]/25',
-  repaying: 'bg-[#EAF4FF] text-[#062B59] border-[#0866D8]/30',
-  completed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  cancelled: 'bg-red-50 text-red-700 border-red-200',
+  draft: 'bg-slate-100 text-slate-600 border-transparent',
+  pending_borrower: 'bg-slate-100 text-slate-700 border-transparent',
+  pending_lender: 'bg-amber-50 text-amber-700 border-transparent',
+  signed_ready: 'bg-[#DCEEFF] text-[#0866D8] border-transparent',
+  repaying: 'bg-[#DCEEFF] text-[#0866D8] border-transparent',
+  completed: 'bg-emerald-50 text-emerald-700 border-transparent',
+  cancelled: 'bg-red-50 text-red-700 border-transparent',
 };
 
 interface DashboardViewProps {
@@ -818,12 +819,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       )}
 
       {/* Main Contract Repository */}
-      <div className="bg-white rounded-3xl p-4 sm:p-6 border border-slate-200/80 shadow-xs space-y-4">
+      <div className="bg-white rounded-3xl p-4 sm:p-6 border border-slate-200/80 shadow-[0_8px_24px_-12px_rgba(6,43,89,0.1)] space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
-            <h3 className="text-base font-bold text-[#062B59] flex items-center gap-2">
+            <h3 className="text-lg sm:text-xl font-extrabold text-[#062B59] flex items-center gap-2 tracking-tight">
               <Database className="w-4 h-4 text-[#0866D8]" />
-              <span>แฟ้มรายการสัญญาและข้อมูลบุคคล</span>
+              <span>รายการสัญญาทั้งหมด</span>
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               แยกหมวดหมู่ตามวันเดือนปี แบบร่าง สัญญา และสมุดคู่สัญญา พร้อมสถานะ 7 ขั้นตอน
@@ -936,9 +937,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           })}
         </div>
 
-        {/* 7 Detailed Contract Status Filter Pills */}
+        {/* 7 Detailed Contract Status Filter Pills matching Mockup Screen 2 */}
         {categoryTab !== 'people' && categoryTab !== 'drafts' && (
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          <div className="flex items-center gap-2 overflow-x-auto pb-1">
             {(
               [
                 'all',
@@ -952,22 +953,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               ] as const
             ).map((key) => {
               const active = statusFilter === key;
-              const label = key === 'all' ? 'ทุกสถานะ' : DETAILED_CONTRACT_STATUS_LABELS[key];
+              const label = key === 'all' ? 'ทั้งหมด' : DETAILED_CONTRACT_STATUS_LABELS[key];
               return (
                 <button
                   key={key}
                   type="button"
                   onClick={() => setStatusFilter(key)}
-                  className={`px-3 min-h-[36px] rounded-xl text-xs font-semibold border transition-all whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 ${
+                  className={`px-4 min-h-[38px] rounded-full text-xs font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-2 ${
                     active
-                      ? 'bg-[#0866D8] text-white border-[#0866D8] shadow-xs'
-                      : 'bg-[#F5F8FC] text-slate-700 border-slate-200/80 hover:bg-[#EAF4FF]'
+                      ? 'bg-[#0866D8] text-white shadow-[0_8px_18px_-6px_rgba(8,102,216,0.45)]'
+                      : 'bg-[#F4F7FC] text-slate-600 border border-slate-200/80 hover:border-[#0866D8]/40'
                   }`}
                 >
                   <span>{label}</span>
                   <span
-                    className={`font-mono text-[10px] px-1.5 py-0.2 rounded-md ${
-                      active ? 'bg-white/20 text-white' : 'bg-white text-slate-600'
+                    className={`font-mono text-[11px] px-2 py-0.2 rounded-full tabular-nums ${
+                      active ? 'bg-white/25 text-white' : 'bg-white text-[#062B59]'
                     }`}
                   >
                     {statusCounts[key]}
@@ -982,7 +983,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative flex-1 sm:flex-initial">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5 pointer-events-none" />
+              <Search className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
@@ -990,9 +991,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 placeholder={
                   categoryTab === 'people'
                     ? 'ค้นหาชื่อ เบอร์โทร หรือเลขบัตร...'
-                    : 'ค้นหาชื่อคู่สัญญา หรือเลขที่สัญญา...'
+                    : 'ค้นหาสัญญา ชื่อคู่สัญญา หรือเลขที่สัญญา...'
                 }
-                className="glass-input !pl-10 sm:!w-64"
+                className="w-full sm:w-72 min-h-[42px] pl-10 pr-4 rounded-full bg-[#F4F7FC] border border-slate-200/80 text-xs text-[#062B59] focus:outline-none focus:border-[#0866D8] focus:bg-white transition-colors"
               />
             </div>
 
@@ -1354,7 +1355,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         ) : (
           <>
-            {/* Mobile Cards */}
+            {/* Mobile Cards matching Mockup Screen 2 */}
             <div className="md:hidden space-y-3">
               {filteredItems.map(
                 ({ contract: c, isLender, counterpartyName, detailedStatus }) => {
@@ -1363,65 +1364,77 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     round2(c.totalRepayable - (c.verifiedPaidTotal || 0))
                   );
                   const isDraft = c.status === 'draft';
+                  const isCompleted = detailedStatus === 'completed';
+                  const isOverdue =
+                    detailedStatus === 'pending_lender' || detailedStatus === 'cancelled';
+
+                  const iconWrapCls = isOverdue
+                    ? 'bg-amber-50 text-amber-600'
+                    : isCompleted
+                      ? 'bg-emerald-50 text-emerald-600'
+                      : 'bg-[#DCEEFF] text-[#0866D8]';
+
                   return (
                     <div
                       key={c.id}
                       onClick={() =>
                         isDraft && isLender ? onEditDraft(c.id) : onSelectContract(c.id)
                       }
-                      className="bg-[#F5F8FC] rounded-2xl p-4 border border-slate-200/80 space-y-2.5 cursor-pointer"
+                      className="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-[0_6px_18px_-10px_rgba(6,43,89,0.12)] hover:border-[#0866D8]/40 space-y-3 cursor-pointer transition-all"
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="font-bold text-sm text-[#062B59] min-w-0 flex-1">
-                              <MarqueeText text={counterpartyName} />
-                            </span>
-                            <span
-                              className={`text-[10px] font-bold px-2 py-0.5 rounded shrink-0 ${
-                                isLender
-                                  ? 'bg-[#062B59] text-[#E8B94F]'
-                                  : 'bg-[#0D9488] text-white'
-                              }`}
-                            >
-                              {isLender ? 'ฉันเป็นผู้ให้กู้' : 'ฉันเป็นผู้กู้'}
-                            </span>
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="flex items-start gap-3 min-w-0 flex-1">
+                          <div
+                            className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${iconWrapCls}`}
+                          >
+                            <FileText className="w-5 h-5" />
                           </div>
-                          <div className="text-xs font-mono text-slate-500 mt-0.5">
-                            {c.contractNumber} · {formatThaiDateTime(c.contractDate, c.contractTime)}
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="text-sm font-extrabold text-[#062B59] tracking-tight">
+                              <MarqueeText text={`สัญญาเลขที่ ${c.contractNumber}`} />
+                            </div>
+                            <div className="text-xs text-slate-600 flex items-center gap-1.5 min-w-0">
+                              <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                              <span className="min-w-0 flex-1">
+                                <MarqueeText text={counterpartyName} />
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
+                              <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
+                              <span>
+                                ครบกำหนด {formatThaiDate(c.maturityDate || c.contractDate)}
+                              </span>
+                            </div>
                           </div>
                         </div>
-                        <span
-                          className={`text-[11px] font-semibold px-2 py-0.5 rounded-lg border whitespace-nowrap shrink-0 ${
-                            STATUS_BADGE_CLASSES[detailedStatus]
-                          }`}
-                        >
-                          {DETAILED_CONTRACT_STATUS_LABELS[detailedStatus]}
-                        </span>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <div className="text-right space-y-1">
+                            <span
+                              className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded-lg whitespace-nowrap ${STATUS_BADGE_CLASSES[detailedStatus]}`}
+                            >
+                              {DETAILED_CONTRACT_STATUS_LABELS[detailedStatus]}
+                            </span>
+                            <div className="text-sm font-extrabold font-mono text-[#062B59] tabular-nums">
+                              {formatCurrencyTHB(remaining)}
+                            </div>
+                            <div className="text-[10px] text-slate-500">บาท</div>
+                          </div>
+                          <ChevronRight className="w-4 h-4 text-[#0866D8] shrink-0" />
+                        </div>
                       </div>
 
-                      <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-200/70">
-                        <span className="text-slate-500">
-                          เงินต้น{' '}
-                          <strong className="font-mono text-[#062B59] tabular-nums">
-                            {formatCurrencyTHB(c.principalAmount)} ฿
-                          </strong>
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[11px]">
+                        <span className="text-slate-500 font-mono tabular-nums">
+                          ต้น {formatCurrencyTHB(c.principalAmount)} ฿ ·{' '}
+                          {isLender ? 'ผู้ให้กู้' : 'ผู้กู้'}
                         </span>
-                        <span className="text-slate-500">
-                          คงเหลือ{' '}
-                          <strong className="font-mono text-[#0866D8] tabular-nums">
-                            {formatCurrencyTHB(remaining)} ฿
-                          </strong>
-                        </span>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2 pt-1">
                         {isDraft && isLender ? (
                           <button
                             type="button"
                             disabled={deletingDraftId === c.id}
                             onClick={(e) => void handleDeleteDraftClick(e, c.id)}
-                            className="inline-flex items-center gap-1 text-xs font-medium text-red-600 cursor-pointer"
+                            className="inline-flex items-center gap-1 font-semibold text-red-600 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                             <span>{deletingDraftId === c.id ? 'กำลังลบ...' : 'ลบร่าง'}</span>
@@ -1433,16 +1446,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               e.stopPropagation();
                               setPreviewContractId(c.id);
                             }}
-                            className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 cursor-pointer"
+                            className="inline-flex items-center gap-1 font-bold text-[#0866D8] cursor-pointer"
                           >
                             <Eye className="w-3.5 h-3.5" />
                             <span>ดูตัวอย่าง</span>
                           </button>
                         )}
-                        <span className="text-xs font-semibold text-[#0866D8] inline-flex items-center gap-1">
-                          {isDraft && isLender ? 'แก้ไขต่อ' : 'เปิดดูสัญญา'}
-                          <ChevronRight className="w-3.5 h-3.5" />
-                        </span>
                       </div>
                     </div>
                   );

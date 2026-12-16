@@ -20,7 +20,7 @@
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: #F5F8FC;
+    background-color: #F4F7FC;
     color: #062B59;
     -webkit-font-smoothing: antialiased;
     -webkit-tap-highlight-color: transparent;
@@ -31,11 +31,11 @@
   body {
     margin: 0;
     min-height: 100dvh;
-    background-color: #F5F8FC;
+    background-color: #F4F7FC;
     background-image:
-      radial-gradient(circle at 8% 0%, rgba(8, 102, 216, 0.08) 0%, transparent 42%),
-      radial-gradient(circle at 92% 4%, rgba(232, 185, 79, 0.08) 0%, transparent 36%),
-      linear-gradient(180deg, #F5F8FC 0%, #EEF4FB 100%);
+      radial-gradient(circle at 8% 0%, rgba(8, 102, 216, 0.06) 0%, transparent 42%),
+      radial-gradient(circle at 92% 4%, rgba(232, 185, 79, 0.07) 0%, transparent 36%),
+      linear-gradient(180deg, #F4F7FC 0%, #EDF3FA 100%);
     background-attachment: fixed;
     color: #0F172A;
     overflow-x: clip;

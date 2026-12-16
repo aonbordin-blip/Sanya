@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   createUserWithEmailAndPassword,
   reload,
@@ -31,6 +32,7 @@ import {
 } from 'lucide-react';
 import heroAdvisorImg from '../assets/images/hero_advisor_trust_1797419212175.jpg';
 import { auth, googleProvider } from '../lib/firebase';
+import { RoyalWaveBackdrop } from './RoyalWaveBanner';
 
 export const PENDING_SIGNUP_STORAGE_KEY = 'sanyatrust_pending_signup_v1';
 
@@ -416,38 +418,68 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       <div className="lg:col-span-6 flex-1 flex flex-col justify-between min-h-dvh">
         {/* SCREEN B: Welcome Screen */}
         {step === 'welcome' && (
-          <div className="relative flex-1 flex flex-col justify-between overflow-hidden bg-[#F5F8FC]">
-            <div className="px-6 pt-6 flex items-center justify-between max-w-md mx-auto w-full">
-              <button
-                type="button"
-                onClick={() => setStep('splash')}
-                className="min-w-[42px] min-h-[42px] flex items-center justify-center rounded-xl text-[#062B59] hover:bg-white cursor-pointer"
-                aria-label="แสดงหน้าเริ่มต้น"
-              >
-                <ArrowLeft className="w-5 h-5" />
-              </button>
-              <span className="text-xs font-semibold text-slate-500">SanyaTrust Direct Contract</span>
-              <div className="w-[42px]" />
+          <div className="relative flex-1 flex flex-col justify-between overflow-hidden bg-[#F4F7FC]">
+            {/* Dimensional Royal Cobalt + Gold Satin Wave Curved Header */}
+            <div className="relative overflow-hidden pt-4 pb-11 px-5 text-white shrink-0 sanya-hero-shimmer">
+              <RoyalWaveBackdrop curvedBottom={true} />
+              <div className="relative z-10 max-w-md mx-auto flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setStep('splash')}
+                    className="min-w-[40px] min-h-[40px] rounded-full bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white cursor-pointer shrink-0 transition-colors"
+                    aria-label="แสดงหน้าเริ่มต้น"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+                  <img
+                    src="/app-icon.png?v=2"
+                    alt="SanyaTrust"
+                    className="w-10 h-10 rounded-xl object-cover bg-white p-0.5 shadow-[0_8px_20px_rgba(3,29,78,0.4)] shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <div className="font-display text-lg font-extrabold tracking-tight leading-none">
+                      <span className="text-white">Sanya</span>
+                      <span className="text-[#F6C85F]">Trust</span>
+                    </div>
+                    <p className="text-[11px] text-sky-100/95 mt-0.5 truncate">
+                      เชื่อมั่นได้...ในทุกการเงิน
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShowPdpaModal(true)}
+                  aria-label="ความปลอดภัยและ PDPA"
+                  className="min-w-[40px] min-h-[40px] rounded-full bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-[#F6C85F] cursor-pointer shrink-0 transition-colors"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
-            <div className="flex-1 flex flex-col justify-between max-w-md mx-auto w-full px-6 pb-8 pt-2">
-              <BrandLockup />
-
-              {/* FinTech Service Introduction Card */}
-              <div className="my-5 bg-white rounded-3xl overflow-hidden border border-slate-200/80 shadow-[0_18px_40px_-18px_rgba(6,43,89,0.18)]">
-                <div className="grid grid-cols-12 items-center min-h-[190px] bg-gradient-to-br from-[#062B59] via-[#093F82] to-[#0866D8] text-white">
-                  <div className="col-span-7 p-5 space-y-2">
-                    <div className="text-lg sm:text-xl font-extrabold leading-snug">
+            <div className="relative z-10 -mt-6 flex-1 flex flex-col justify-between max-w-md mx-auto w-full px-5 pb-7">
+              {/* FinTech Service Introduction Card with Layered Elevation */}
+              <motion.div
+                initial={{ opacity: 0, y: 14 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.36, ease: [0.16, 1, 0.3, 1] }}
+                className="bg-white rounded-3xl overflow-hidden border border-sky-100/80 shadow-[0_22px_48px_-18px_rgba(6,43,89,0.25)]"
+              >
+                <div className="relative grid grid-cols-12 items-center min-h-[192px] bg-gradient-to-br from-[#042158] via-[#0856D0] to-[#147BF6] text-white overflow-hidden">
+                  <div className="col-span-7 p-5 space-y-2 relative z-10">
+                    <div className="text-lg sm:text-xl font-extrabold leading-snug tracking-tight">
                       สัญญากู้ยืมเงิน
                       <br />
                       ระหว่างบุคคล
                     </div>
-                    <div className="w-16 h-1 rounded-full bg-[#E8B94F]" />
-                    <p className="text-[11px] text-sky-100 leading-relaxed">
+                    <div className="w-16 h-1 rounded-full bg-gradient-to-r from-[#F6D06F] to-[#D89B25]" />
+                    <p className="text-[11px] text-sky-100/95 leading-relaxed">
                       ไม่ใช่นายหน้า ไม่มีตลาดจับคู่ — จัดทำสัญญาตรงกับคู่สัญญาที่ท่านรู้จัก
                     </p>
                   </div>
-                  <div className="col-span-5 h-full min-h-[190px] relative">
+                  <div className="col-span-5 h-full min-h-[192px] relative">
                     <img
                       src={heroAdvisorImg}
                       alt="SanyaTrust บริหารสัญญากู้ยืม"
@@ -455,21 +487,27 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       className="absolute inset-0 w-full h-full object-cover object-top"
                     />
                     <div
-                      className="absolute inset-0 bg-gradient-to-r from-[#083D82] via-transparent to-transparent"
+                      className="absolute inset-0 bg-gradient-to-r from-[#084BB8] via-[#084BB8]/30 to-transparent"
                       aria-hidden="true"
                     />
                   </div>
                 </div>
 
                 <div className="p-4 sm:p-5 space-y-3 bg-white">
-                  <div className="space-y-1">
-                    <h2 className="text-sm font-bold text-[#062B59]">
+                  <motion.div
+                    key={slideIdx}
+                    initial={{ opacity: 0, x: 8 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                    className="space-y-1"
+                  >
+                    <h2 className="text-sm font-extrabold text-[#062B59]">
                       {WELCOME_HIGHLIGHTS[slideIdx].title}
                     </h2>
                     <p className="text-xs text-slate-600 leading-relaxed">
                       {WELCOME_HIGHLIGHTS[slideIdx].subtitle}
                     </p>
-                  </div>
+                  </motion.div>
                   <div className="flex items-center gap-1.5 pt-1">
                     {WELCOME_HIGHLIGHTS.map((item, idx) => (
                       <button
@@ -479,41 +517,53 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                         onClick={() => setSlideIdx(idx)}
                         className={`h-2 rounded-full transition-all cursor-pointer ${
                           slideIdx === idx
-                            ? 'w-6 bg-[#0866D8]'
-                            : 'w-2 bg-slate-300 hover:bg-slate-400'
+                            ? 'w-7 bg-[#0866D8]'
+                            : 'w-2 bg-slate-200 hover:bg-slate-300'
                         }`}
                       />
                     ))}
                   </div>
                 </div>
-              </div>
+              </motion.div>
 
               {(pendingInviteToken || pendingLenderUid) && (
-                <div className="mb-4 p-3.5 rounded-2xl bg-[#EAF4FF] border border-[#0866D8]/25 text-xs text-[#062B59] leading-relaxed">
+                <div className="mt-4 p-3.5 rounded-2xl bg-[#EAF4FF] border border-[#0866D8]/25 text-xs text-[#062B59] leading-relaxed">
                   {pendingInviteToken
                     ? 'ท่านกำลังเปิดลิงก์เชิญในฐานะผู้กู้ กรุณาเข้าสู่ระบบหรือสมัครสมาชิกบัญชีผู้กู้เพื่ออ่านและลงนามสัญญา'
                     : 'กรุณาเข้าสู่ระบบเพื่อเข้าถึงพื้นที่จัดการสัญญากู้ยืมส่วนบุคคลของท่าน'}
                 </div>
               )}
 
-              <div className="mb-4 p-3.5 rounded-2xl bg-white border border-slate-200/80 text-xs text-slate-600 leading-relaxed flex items-start gap-2.5">
-                <ShieldCheck className="w-4 h-4 text-[#0866D8] shrink-0 mt-0.5" />
+              <motion.div
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.36, delay: 0.06, ease: [0.16, 1, 0.3, 1] }}
+                className="my-4 p-3.5 rounded-2xl bg-white border border-slate-200/80 shadow-xs text-xs text-slate-600 leading-relaxed flex items-start gap-2.5"
+              >
+                <div className="w-8 h-8 rounded-xl bg-[#EAF4FF] flex items-center justify-center shrink-0 mt-0.5">
+                  <ShieldCheck className="w-4 h-4 text-[#0866D8]" />
+                </div>
                 <div>
                   <div className="font-bold text-[#062B59]">การจำแนกสิทธิ์อัตโนมัติ (Single-Lender RBAC)</div>
                   <p className="mt-0.5">
                     บัญชีที่ลงทะเบียนใหม่จะได้รับสิทธิ์ฝั่ง<strong>ผู้กู้ (Borrower)</strong> โดยอัตโนมัติ ส่วนผู้ให้กู้เข้าสู่ระบบด้วยบัญชีเจ้าของระบบที่กำหนดไว้
                   </p>
                 </div>
-              </div>
+              </motion.div>
 
-              <div className="space-y-3">
+              <motion.div
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.36, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
+                className="space-y-2.5"
+              >
                 <button
                   type="button"
                   onClick={() => {
                     setErrorMsg(null);
                     setStep('login');
                   }}
-                  className="w-full min-h-[50px] royal-btn rounded-2xl text-sm font-bold flex items-center justify-center gap-2.5 cursor-pointer"
+                  className="w-full min-h-[50px] royal-btn rounded-full text-sm font-bold flex items-center justify-center gap-2.5 cursor-pointer"
                 >
                   <LogIn className="w-4 h-4" />
                   <span>เข้าสู่ระบบ</span>
@@ -525,7 +575,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     setErrorMsg(null);
                     setStep('register');
                   }}
-                  className="w-full min-h-[50px] royal-outline-btn rounded-2xl text-sm font-bold flex items-center justify-center gap-2.5 cursor-pointer"
+                  className="w-full min-h-[50px] royal-outline-btn rounded-full text-sm font-bold flex items-center justify-center gap-2.5 cursor-pointer"
                 >
                   <UserPlus className="w-4 h-4" />
                   <span>สมัครสมาชิกบัญชีผู้กู้</span>
@@ -535,7 +585,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   type="button"
                   disabled={loading}
                   onClick={handleGoogleLogin}
-                  className="w-full min-h-[46px] bg-white hover:bg-slate-50 border border-slate-200 rounded-2xl text-xs font-semibold text-slate-700 flex items-center justify-center gap-2.5 shadow-xs cursor-pointer"
+                  className="w-full min-h-[46px] bg-white hover:bg-slate-50 border border-slate-200 rounded-full text-xs font-semibold text-slate-700 flex items-center justify-center gap-2.5 shadow-xs cursor-pointer transition-transform active:scale-[0.985]"
                 >
                   <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                     <path
@@ -557,35 +607,43 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   </svg>
                   <span>ดำเนินการต่อด้วยบัญชี Google</span>
                 </button>
-              </div>
+              </motion.div>
             </div>
           </div>
         )}
 
         {/* Register & Login Form */}
         {(step === 'register' || step === 'login') && (
-          <div className="flex-1 flex flex-col bg-[#F5F8FC]">
-            <div className="royal-wave-header rounded-b-[28px] px-4 py-4 text-white flex items-center justify-between">
-              <button
-                type="button"
-                onClick={() => {
-                  setErrorMsg(null);
-                  setInfoMsg(null);
-                  setStep('welcome');
-                }}
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-white/15 cursor-pointer"
-                aria-label="ย้อนกลับ"
-              >
-                <ArrowLeft className="w-5 h-5" />
-              </button>
-              <h2 className="text-base sm:text-lg font-bold">
-                {step === 'register' ? 'สมัครสมาชิก (บัญชีผู้กู้)' : 'เข้าสู่ระบบ'}
-              </h2>
-              <div className="w-[44px]" />
+          <div className="flex-1 flex flex-col bg-[#F4F7FC]">
+            <div className="relative overflow-hidden pt-4 pb-10 px-4 text-white sanya-hero-shimmer">
+              <RoyalWaveBackdrop curvedBottom={true} />
+              <div className="relative z-10 max-w-md mx-auto flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setErrorMsg(null);
+                    setInfoMsg(null);
+                    setStep('welcome');
+                  }}
+                  className="min-w-[42px] min-h-[42px] flex items-center justify-center rounded-full bg-white/15 hover:bg-white/25 border border-white/20 cursor-pointer"
+                  aria-label="ย้อนกลับ"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+                <h2 className="text-base sm:text-lg font-extrabold tracking-tight">
+                  {step === 'register' ? 'สมัครสมาชิก (บัญชีผู้กู้)' : 'เข้าสู่ระบบ'}
+                </h2>
+                <div className="w-[42px]" />
+              </div>
             </div>
 
-            <div className="flex-1 flex items-start sm:items-center justify-center p-4 sm:p-8">
-              <div className="w-full max-w-md bg-white rounded-3xl p-5 sm:p-7 shadow-[0_18px_42px_-18px_rgba(6,43,89,0.18)] border border-slate-200/80">
+            <div className="relative z-10 -mt-5 flex-1 flex items-start sm:items-center justify-center p-4 sm:p-8">
+              <motion.div
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+                className="w-full max-w-md bg-white rounded-3xl p-5 sm:p-7 shadow-[0_18px_42px_-18px_rgba(6,43,89,0.18)] border border-slate-200/80"
+              >
                 <div className="text-center mb-4">
                   <BrandLockup />
                   <p className="text-xs text-slate-500 mt-2">
@@ -802,7 +860,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       : 'ยังไม่มีบัญชี? สมัครสมาชิกใหม่'}
                   </button>
                 </div>
-              </div>
+              </motion.div>
             </div>
           </div>
         )}

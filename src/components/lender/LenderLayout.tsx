@@ -9,11 +9,14 @@ import {
   FilePlus2,
   FileText,
   History,
+  Home,
   Landmark,
   LayoutDashboard,
   LogOut,
   Menu,
+  MessageSquare,
   Receipt,
+  Search,
   Settings,
   ShieldCheck,
   UserCircle,
@@ -41,6 +44,7 @@ import type {
 import { AboutUsView } from '../AboutUsView';
 import { ContactUsView } from '../ContactUsView';
 import { ContractDetailView } from '../ContractDetailView';
+import { ContractNotificationPopup } from '../ContractNotificationPopup';
 import { ContractWizard } from '../ContractWizard';
 import { DashboardView } from '../DashboardView';
 import { FaqView } from '../FaqView';
@@ -50,6 +54,7 @@ import { MessagesView } from '../MessagesView';
 import { NotificationSettingsView } from '../NotificationSettingsView';
 import { ProfileAndPdpaView } from '../ProfileAndPdpaView';
 import { ProfileHubView, type ProfileSubRoute } from '../ProfileHubView';
+import { RoyalWaveBackdrop } from '../RoyalWaveBanner';
 import { AccountClosureView } from './AccountClosureView';
 import { BorrowerManagementView } from './BorrowerManagementView';
 import { FinancialReportsView } from './FinancialReportsView';
@@ -126,6 +131,7 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
   );
   const [wizardInitialMonths, setWizardInitialMonths] = useState<number | undefined>(undefined);
   const [focusRequestId, setFocusRequestId] = useState<string | null>(null);
+  const [notifPopupOpen, setNotifPopupOpen] = useState(false);
 
   const lenderName =
     pii?.fullName || profile?.displayName || user.displayName || user.email?.split('@')[0] || 'ผู้ให้กู้';
@@ -334,8 +340,78 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
     </div>
   );
 
+  const totalUnreadAlerts = unreadNotificationsCount + pendingLoanRequestsCount;
+
+  const mobileBottomTabs = [
+    {
+      id: 'dashboard' as const,
+      label: 'หน้าหลัก',
+      icon: Home,
+      isActive: route === 'dashboard',
+      onClick: () => handleNavigate('dashboard'),
+    },
+    {
+      id: 'contracts' as const,
+      label: 'สัญญา',
+      icon: FileText,
+      isActive: route === 'contracts' || route === 'contract' || route === 'create',
+      onClick: () => handleNavigate('contracts'),
+    },
+    {
+      id: 'payments' as const,
+      label: 'การชำระเงิน',
+      icon: Receipt,
+      badge: pendingPaymentsCount,
+      isActive: route === 'payments' || route === 'schedules' || route === 'closure',
+      onClick: () => handleNavigate('payments'),
+    },
+    {
+      id: 'notifications' as const,
+      label: 'ข้อความ',
+      icon: MessageSquare,
+      badge: totalUnreadAlerts,
+      isActive: route === 'notifications' || route === 'requests',
+      onClick: () => handleNavigate('notifications'),
+    },
+    {
+      id: 'profile' as const,
+      label: 'โปรไฟล์',
+      icon: UserCircle,
+      isActive:
+        route === 'profile' ||
+        route === 'borrowers' ||
+        route === 'reports' ||
+        route === 'audit' ||
+        route === 'settings' ||
+        ['personal-info', 'notification-settings', 'faq', 'about', 'contact'].includes(route),
+      onClick: () => handleNavigate('profile'),
+    },
+  ];
+
   return (
-    <div className="min-h-screen bg-[#F5F8FC] flex">
+    <div className="min-h-screen bg-[#F4F7FC] flex">
+      {/* Real-time Popup Notification Center */}
+      <ContractNotificationPopup
+        uid={user.uid}
+        role="lender"
+        notifications={notifications}
+        loanRequests={loanRequests}
+        externalOpen={notifPopupOpen}
+        onCloseExternal={() => setNotifPopupOpen(false)}
+        onOpenContract={openContract}
+        onOpenLoanRequest={(reqId) => {
+          setFocusRequestId(reqId);
+          handleNavigate('requests');
+        }}
+        onOpenPayments={() => handleNavigate('payments')}
+        onOpenAllMessages={() => handleNavigate('notifications')}
+        onMarkRead={(notifId) => void markNotificationRead(user.uid, notifId)}
+        onMarkAllRead={() => {
+          const unreadIds = notifications.filter((n) => !n.isRead).map((n) => n.id);
+          if (unreadIds.length > 0) void markAllNotificationsRead(user.uid, unreadIds);
+        }}
+      />
+
       {/* Desktop Fixed Sidebar */}
       <aside className="hidden lg:block w-[264px] shrink-0 sticky top-0 h-screen">
         <SidebarNavContent />
@@ -358,44 +434,92 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Top Bar */}
-        <header className="sticky top-0 z-30 h-14 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              aria-label="เปิดเมนูผู้ดูแลระบบ"
-              className="lg:hidden min-w-[42px] min-h-[42px] -ml-1 rounded-xl hover:bg-slate-100 flex items-center justify-center text-[#062B59] cursor-pointer"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-            <div className="text-sm font-bold text-[#062B59] min-w-0 flex-1">
-              <MarqueeText
-                text={`พอร์ตผู้ให้กู้ (Lender Admin) · ${
-                  navItems.find((i) => i.id === route)?.label || 'รายละเอียด'
-                }`}
-              />
+        {/* Mobile Royal Blue & Gold Wave App Bar */}
+        <header className="no-print lg:hidden relative overflow-hidden pt-3 pb-7 px-4 text-white shrink-0">
+          <RoyalWaveBackdrop curvedBottom={true} />
+          <div className="relative z-10 flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                aria-label="เปิดเมนูผู้ดูแลระบบ"
+                className="min-w-[40px] min-h-[40px] rounded-full bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white cursor-pointer shrink-0"
+              >
+                <Menu className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleNavigate('dashboard')}
+                className="flex items-center gap-2 min-w-0 text-left cursor-pointer"
+              >
+                <div className="w-8 h-8 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-4 h-4 text-[#F5C758]" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-extrabold tracking-tight leading-none">
+                    Sanya<span className="text-[#F5C758]">Trust</span>
+                  </div>
+                  <div className="text-[10px] text-sky-100/95 font-medium mt-0.5 truncate">
+                    เชื่อมั่นได้...ในทุกการเงิน
+                  </div>
+                </div>
+              </button>
             </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleNavigate('contracts')}
+                aria-label="ค้นหาสัญญา"
+                className="min-w-[40px] min-h-[40px] rounded-full bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white cursor-pointer"
+              >
+                <Search className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setNotifPopupOpen(true)}
+                aria-label="เปิดศูนย์แจ้งเตือน"
+                className="relative min-w-[40px] min-h-[40px] rounded-full bg-white/15 hover:bg-white/25 border border-white/20 flex items-center justify-center text-white cursor-pointer"
+              >
+                <Bell className="w-4 h-4" />
+                {totalUnreadAlerts > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-extrabold flex items-center justify-center font-mono border border-white">
+                    {totalUnreadAlerts > 9 ? '9+' : totalUnreadAlerts}
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* Desktop Compact Top Bar */}
+        <header className="no-print hidden lg:flex sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-slate-200 px-6 items-center justify-between gap-3">
+          <div className="text-sm font-bold text-[#062B59] min-w-0 flex-1">
+            <MarqueeText
+              text={`พอร์ตผู้ให้กู้ (Lender Admin) · ${
+                navItems.find((i) => i.id === route)?.label || 'รายละเอียด'
+              }`}
+            />
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => handleNavigate('notifications')}
+              onClick={() => setNotifPopupOpen(true)}
               aria-label="การแจ้งเตือน"
-              className="relative min-w-[42px] min-h-[42px] rounded-xl hover:bg-slate-100 flex items-center justify-center text-[#062B59] cursor-pointer"
+              className="relative min-w-[40px] min-h-[40px] rounded-full hover:bg-slate-100 flex items-center justify-center text-[#062B59] cursor-pointer"
             >
               <Bell className="w-4 h-4" />
-              {unreadNotificationsCount > 0 && (
-                <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center font-mono">
-                  {unreadNotificationsCount}
+              {totalUnreadAlerts > 0 && (
+                <span className="absolute top-1 right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center font-mono">
+                  {totalUnreadAlerts > 9 ? '9+' : totalUnreadAlerts}
                 </span>
               )}
             </button>
             <button
               type="button"
               onClick={() => handleNavigate('create')}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 min-h-[38px] rounded-xl royal-btn text-xs font-bold whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 min-h-[38px] rounded-full royal-btn text-xs font-bold whitespace-nowrap cursor-pointer"
             >
               <FilePlus2 className="w-3.5 h-3.5" />
               <span>สร้างสัญญา</span>
@@ -403,11 +527,12 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
+        <main className="flex-1 px-3.5 pb-24 pt-1 sm:p-6 lg:pb-8 max-w-7xl w-full mx-auto">
           {route === 'dashboard' && (
             <LenderDashboardView
               lenderUid={user.uid}
               lenderName={lenderName}
+              photoURL={user.photoURL}
               contracts={contracts}
               borrowersCount={distinctBorrowersCount}
               pendingRequestsCount={pendingLoanRequestsCount}
@@ -415,6 +540,7 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
               borrowers={borrowers}
               installmentsMap={installmentsMap}
               paymentsMap={paymentsMap}
+              notifications={notifications}
               loading={loadingContracts}
               onNavigate={(target) => handleNavigate(target)}
               onOpenLoanRequest={(reqId) => {
@@ -650,6 +776,42 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
           )}
         </main>
       </div>
+
+      {/* Mobile 5-Tab Bottom Navigation Bar matching Mockup */}
+      <nav
+        aria-label="เมนูหลักผู้ให้กู้บนมือถือ"
+        className="no-print lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/80 pb-safe shadow-[0_-6px_24px_rgba(6,43,89,0.06)]"
+      >
+        <div className="grid grid-cols-5 max-w-lg mx-auto px-1.5 pt-1.5 pb-1">
+          {mobileBottomTabs.map((tab) => {
+            const Icon = tab.icon;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={tab.onClick}
+                className={`relative flex flex-col items-center justify-center min-h-[50px] py-1 rounded-2xl transition-colors cursor-pointer ${
+                  tab.isActive
+                    ? 'text-[#0866D8]'
+                    : 'text-slate-500 hover:text-[#062B59]'
+                }`}
+              >
+                <div className="relative">
+                  <Icon className="w-5 h-5 mb-0.5" />
+                  {typeof tab.badge === 'number' && tab.badge > 0 && (
+                    <span className="absolute -top-1 -right-2 min-w-[16px] h-[16px] px-1 rounded-full bg-red-600 text-white text-[9px] font-extrabold flex items-center justify-center tabular-nums">
+                      {tab.badge > 9 ? '9+' : tab.badge}
+                    </span>
+                  )}
+                </div>
+                <span className="text-[10px] font-bold leading-tight whitespace-nowrap">
+                  {tab.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 };
