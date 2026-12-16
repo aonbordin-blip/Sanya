@@ -743,6 +743,34 @@ service cloud.firestore {
               'disbursementNote', 'updatedAt'
             ])
           )
+          ||
+          // Action 8: Lender edits any created contract (including pending_lender, active, completed, cancelled)
+          (
+            existing().lenderId == request.auth.uid
+            && isLender()
+            && incoming().borrowerId == existing().borrowerId
+            && incoming().isLocked == existing().isLocked
+            && incoming().version >= existing().version
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'activeInviteId', 'lenderSnapshot', 'borrowerSnapshot',
+              'witnessName', 'witnessRelation', 'contractDate', 'contractTime', 'contractLocation',
+              'disbursementDate', 'disbursementMethod', 'repaymentStartDate', 'maturityDate',
+              'repaymentType', 'principalAmount', 'principalThaiText', 'annualInterestRate',
+              'durationDays', 'totalInterest', 'totalRepayable', 'stampDutyAmount',
+              'additionalTerms', 'status', 'version', 'documentHash', 'updatedAt'
+            ])
+          )
+          ||
+          // Action 9: Lender cancels any owned contract
+          (
+            existing().lenderId == request.auth.uid
+            && isLender()
+            && incoming().borrowerId == existing().borrowerId
+            && incoming().status == 'cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'activeInviteId', 'closedAt', 'closedNote', 'updatedAt'
+            ])
+          )
         );
 
       allow delete: if isValidId(contractId)

@@ -38,6 +38,7 @@ import {
   createContractWithSchedule,
   fetchContractDetailBundle,
   saveOrUpdateContractDraft,
+  updateContractByLender,
 } from '../lib/firestoreService';
 import { downloadContractPdf } from '../lib/pdfClient';
 import { MarqueeText } from './MarqueeText';
@@ -87,7 +88,10 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [activeDraftId, setActiveDraftId] = useState<string | undefined>(draftContractId);
   const [activeContractNumber, setActiveContractNumber] = useState<string | undefined>(undefined);
+  const [loadedContract, setLoadedContract] = useState<LoanContract | null>(null);
+  const [loadedInstallments, setLoadedInstallments] = useState<LoanInstallment[]>([]);
   const [loadingDraft, setLoadingDraft] = useState<boolean>(Boolean(draftContractId));
+  const isEditingOfficial = Boolean(loadedContract && loadedContract.status !== 'draft');
 
   // Existing formatted/hashed IDs from PII or loaded draft
   const [existingLenderMasked, setExistingLenderMasked] = useState<string>(
@@ -162,6 +166,7 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
     installments: LoanInstallment[];
     inviteToken?: string;
     verificationPin?: string;
+    isUpdated?: boolean;
   } | null>(null);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
@@ -174,9 +179,11 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
     });
   };
 
-  // Load existing draft when editing a saved draft
+  // Load existing draft or contract when editing
   useEffect(() => {
     if (!draftContractId) {
+      setLoadedContract(null);
+      setLoadedInstallments([]);
       setLoadingDraft(false);
       return;
     }
@@ -186,8 +193,14 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
       .then((bundle) => {
         if (cancelled || !bundle) return;
         const c = bundle.contract;
+        setLoadedContract(c);
+        setLoadedInstallments(bundle.installments || []);
         setActiveDraftId(c.id);
         setActiveContractNumber(c.contractNumber);
+        if (c.status !== 'draft') {
+          setOccasionalConfirmed(true);
+          setCreateInviteNow(false);
+        }
 
         setLenderName(c.lenderSnapshot.fullName || userPii?.fullName || '');
         const lenderDisplay = displayPartyNationalId(c.lenderSnapshot);
@@ -508,48 +521,92 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
 
     setSubmitting(true);
     try {
-      const res = await createContractWithSchedule({
-        draftContractId: activeDraftId,
-        existingContractNumber: activeContractNumber,
-        lenderUid,
-        lenderInfo: {
-          fullName: lenderName,
-          rawNationalId: lenderNationalId,
-          existingNationalIdMasked: existingLenderMasked,
-          existingNationalIdHash: existingLenderHash,
-          registeredAddress: lenderAddress,
-          phone: lenderPhone,
-          email: lenderEmail,
-        },
-        borrowerInfo: {
-          fullName: borrowerName,
-          rawNationalId: borrowerNationalId,
-          existingNationalIdMasked: existingBorrowerMasked,
-          existingNationalIdHash: existingBorrowerHash,
-          registeredAddress: borrowerRegAddress,
-          currentAddress: borrowerCurAddress || borrowerRegAddress,
-          phone: borrowerPhone,
-          email: borrowerEmail,
-        },
-        witnessName,
-        witnessRelation,
-        contractDate,
-        contractTime,
-        contractLocation,
-        disbursementDate,
-        disbursementMethod,
-        repaymentStartDate,
-        maturityDate: effectiveMaturityDate,
-        repaymentType,
-        additionalTerms,
-        calculation,
-        createInviteImmediately: createInviteNow,
-        inviteExpiresInDays: inviteExpireDays,
-      });
-      setCreatedResult(res);
+      if (isEditingOfficial && loadedContract) {
+        const res = await updateContractByLender({
+          existingContract: loadedContract,
+          existingInstallments: loadedInstallments,
+          lenderUid,
+          lenderInfo: {
+            fullName: lenderName,
+            rawNationalId: lenderNationalId,
+            existingNationalIdMasked: existingLenderMasked,
+            existingNationalIdHash: existingLenderHash,
+            registeredAddress: lenderAddress,
+            phone: lenderPhone,
+            email: lenderEmail,
+          },
+          borrowerInfo: {
+            fullName: borrowerName,
+            rawNationalId: borrowerNationalId,
+            existingNationalIdMasked: existingBorrowerMasked,
+            existingNationalIdHash: existingBorrowerHash,
+            registeredAddress: borrowerRegAddress,
+            currentAddress: borrowerCurAddress || borrowerRegAddress,
+            phone: borrowerPhone,
+            email: borrowerEmail,
+          },
+          witnessName,
+          witnessRelation,
+          contractDate,
+          contractTime,
+          contractLocation,
+          disbursementDate,
+          disbursementMethod,
+          repaymentStartDate,
+          maturityDate: effectiveMaturityDate,
+          repaymentType,
+          additionalTerms,
+          calculation,
+          createInviteIfMissing: !loadedContract.borrowerId && createInviteNow,
+          inviteExpiresInDays: inviteExpireDays,
+        });
+        setCreatedResult({ ...res, isUpdated: true });
+      } else {
+        const res = await createContractWithSchedule({
+          draftContractId: activeDraftId,
+          existingContractNumber: activeContractNumber,
+          lenderUid,
+          lenderInfo: {
+            fullName: lenderName,
+            rawNationalId: lenderNationalId,
+            existingNationalIdMasked: existingLenderMasked,
+            existingNationalIdHash: existingLenderHash,
+            registeredAddress: lenderAddress,
+            phone: lenderPhone,
+            email: lenderEmail,
+          },
+          borrowerInfo: {
+            fullName: borrowerName,
+            rawNationalId: borrowerNationalId,
+            existingNationalIdMasked: existingBorrowerMasked,
+            existingNationalIdHash: existingBorrowerHash,
+            registeredAddress: borrowerRegAddress,
+            currentAddress: borrowerCurAddress || borrowerRegAddress,
+            phone: borrowerPhone,
+            email: borrowerEmail,
+          },
+          witnessName,
+          witnessRelation,
+          contractDate,
+          contractTime,
+          contractLocation,
+          disbursementDate,
+          disbursementMethod,
+          repaymentStartDate,
+          maturityDate: effectiveMaturityDate,
+          repaymentType,
+          additionalTerms,
+          calculation,
+          createInviteImmediately: createInviteNow,
+          inviteExpiresInDays: inviteExpireDays,
+        });
+        setCreatedResult(res);
+      }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err: any) {
-      reportError(`ไม่สามารถสร้างสัญญาได้: ${formatFirestoreErrorMessage(err)}`);
+      reportError(
+        `${isEditingOfficial ? 'ไม่สามารถบันทึกการแก้ไขสัญญาได้' : 'ไม่สามารถสร้างสัญญาได้'}: ${formatFirestoreErrorMessage(err)}`
+      );
     } finally {
       setSubmitting(false);
     }
@@ -604,9 +661,13 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
             <CheckCircle2 className="w-6 h-6" />
           </div>
           <div>
-            <h2 className="text-lg sm:text-xl font-bold text-[#0F2547]">สร้างสัญญากู้ยืมเงินสำเร็จ</h2>
+            <h2 className="text-lg sm:text-xl font-bold text-[#0F2547]">
+              {createdResult.isUpdated ? 'บันทึกการแก้ไขสัญญาสำเร็จ' : 'สร้างสัญญากู้ยืมเงินสำเร็จ'}
+            </h2>
             <p className="text-xs text-slate-600">
-              จัดเก็บเข้าแฟ้มสัญญาเรียลไทม์รายบุคคลเรียบร้อยแล้ว
+              {createdResult.isUpdated
+                ? 'อัปเดตข้อมูลสัญญาและตารางผ่อนชำระเรียลไทม์เรียบร้อยแล้ว'
+                : 'จัดเก็บเข้าแฟ้มสัญญาเรียลไทม์รายบุคคลเรียบร้อยแล้ว'}
             </p>
           </div>
         </div>
@@ -731,25 +792,31 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
           <div className="min-w-0">
             <h2 className="text-lg sm:text-xl font-bold text-[#0F2547]">
               {activeContractNumber
-                ? `แก้ไขแบบร่างสัญญา (${activeContractNumber})`
+                ? isEditingOfficial
+                  ? `แก้ไขสัญญากู้ยืม (${activeContractNumber})`
+                  : `แก้ไขแบบร่างสัญญา (${activeContractNumber})`
                 : 'สร้างสัญญากู้ยืมเงินส่วนบุคคล'}
             </h2>
             <p className="text-xs text-slate-600 mt-1">
-              กรอกข้อมูลให้ครบทั้ง 3 ขั้นตอน ระบบตรวจสอบดอกเบี้ยตามกฎหมายไทยและบันทึกแบบร่างได้ทันที
+              {isEditingOfficial
+                ? 'ปรับปรุงข้อมูลคู่สัญญา ยอดเงินต้น ดอกเบี้ย หรือตารางงวด แล้วกดบันทึกการแก้ไขในขั้นตอนที่ 3'
+                : 'กรอกข้อมูลให้ครบทั้ง 3 ขั้นตอน ระบบตรวจสอบดอกเบี้ยตามกฎหมายไทยและบันทึกแบบร่างได้ทันที'}
             </p>
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-            <motion.button
-              whileTap={{ scale: 0.97 }}
-              type="button"
-              disabled={savingDraft || submitting}
-              onClick={handleSaveDraft}
-              className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] glass-btn-ghost text-[#0284C7] text-xs font-semibold rounded-2xl transition-all whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
-            >
-              <Save className="w-4 h-4" />
-              {savingDraft ? 'กำลังบันทึกร่าง...' : 'บันทึกแบบร่าง'}
-            </motion.button>
+            {!isEditingOfficial && (
+              <motion.button
+                whileTap={{ scale: 0.97 }}
+                type="button"
+                disabled={savingDraft || submitting}
+                onClick={handleSaveDraft}
+                className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] glass-btn-ghost text-[#0284C7] text-xs font-semibold rounded-2xl transition-all whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
+              >
+                <Save className="w-4 h-4" />
+                {savingDraft ? 'กำลังบันทึกร่าง...' : 'บันทึกแบบร่าง'}
+              </motion.button>
+            )}
 
             <div className="grid grid-cols-3 gap-1 p-1 glass-inset rounded-2xl w-full sm:w-auto">
               {[
@@ -1677,34 +1744,42 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
               </div>
             </div>
 
-            <div className="p-4 glass-inset rounded-2xl space-y-3">
-              <label className="flex items-start gap-3 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={createInviteNow}
-                  onChange={(e) => setCreateInviteNow(e.target.checked)}
-                  className="mt-0.5 w-5 h-5 rounded border-slate-300 text-[#0284C7] shrink-0"
-                />
-                <span className="text-sm font-semibold text-[#0F2547]">
-                  สร้างลิงก์เชิญเฉพาะสำหรับผู้กู้และรหัสยืนยัน 6 หลักทันทีหลังบันทึกสัญญา
-                </span>
-              </label>
-              {createInviteNow && (
-                <div className="pl-8 flex flex-wrap items-center gap-3 text-xs text-slate-700">
-                  <span>ระยะเวลาหมดอายุของลิงก์เชิญ:</span>
-                  <select
-                    value={inviteExpireDays}
-                    onChange={(e) => setInviteExpireDays(parseInt(e.target.value, 10))}
-                    className="glass-input !w-auto min-w-[120px] !py-1.5"
-                  >
-                    <option value={3}>3 วัน</option>
-                    <option value={7}>7 วัน</option>
-                    <option value={14}>14 วัน</option>
-                    <option value={30}>30 วัน</option>
-                  </select>
-                </div>
-              )}
-            </div>
+            {isEditingOfficial && loadedContract?.borrowerId ? (
+              <div className="p-4 glass-inset rounded-2xl text-xs text-slate-700 leading-relaxed">
+                สัญญานี้เชื่อมโยงกับบัญชีผู้กู้แล้ว ({loadedContract.borrowerSnapshot.fullName}) เมื่อบันทึกการแก้ไข ระบบจะอัปเดตตารางผ่อนชำระและแจ้งเตือนผู้กู้โดยอัตโนมัติ
+              </div>
+            ) : (
+              <div className="p-4 glass-inset rounded-2xl space-y-3">
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={createInviteNow}
+                    onChange={(e) => setCreateInviteNow(e.target.checked)}
+                    className="mt-0.5 w-5 h-5 rounded border-slate-300 text-[#0284C7] shrink-0"
+                  />
+                  <span className="text-sm font-semibold text-[#0F2547]">
+                    {isEditingOfficial
+                      ? 'สร้างลิงก์เชิญใหม่เฉพาะสำหรับผู้กู้และรหัสยืนยัน 6 หลัก (แทนที่ลิงก์เดิม)'
+                      : 'สร้างลิงก์เชิญเฉพาะสำหรับผู้กู้และรหัสยืนยัน 6 หลักทันทีหลังบันทึกสัญญา'}
+                  </span>
+                </label>
+                {createInviteNow && (
+                  <div className="pl-8 flex flex-wrap items-center gap-3 text-xs text-slate-700">
+                    <span>ระยะเวลาหมดอายุของลิงก์เชิญ:</span>
+                    <select
+                      value={inviteExpireDays}
+                      onChange={(e) => setInviteExpireDays(parseInt(e.target.value, 10))}
+                      className="glass-input !w-auto min-w-[120px] !py-1.5"
+                    >
+                      <option value={3}>3 วัน</option>
+                      <option value={7}>7 วัน</option>
+                      <option value={14}>14 วัน</option>
+                      <option value={30}>30 วัน</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="p-4 rounded-2xl bg-amber-50/85 border border-amber-200 text-xs text-amber-950 leading-relaxed">
               <strong>คำเตือนทางกฎหมาย:</strong> ร่างสัญญานี้จัดทำขึ้นตามแบบมาตรฐานเพื่อช่วยอำนวยความสะดวกในการกู้ยืมระหว่างบุคคลเป็นครั้งคราว ควรให้ผู้เชี่ยวชาญด้านกฎหมายตรวจสอบความเหมาะสมของข้อความก่อนนำไปใช้บังคับจริง และระบบไม่ได้รับรองโดยหน่วยงานรัฐ
@@ -1742,16 +1817,18 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
           </motion.button>
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 order-1 sm:order-2">
-            <motion.button
-              whileTap={{ scale: 0.98 }}
-              type="button"
-              disabled={savingDraft || submitting}
-              onClick={handleSaveDraft}
-              className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[46px] glass-btn-ghost text-[#0284C7] text-sm font-semibold rounded-2xl transition-all disabled:opacity-50 cursor-pointer whitespace-nowrap"
-            >
-              <Save className="w-4 h-4" />
-              {savingDraft ? 'กำลังบันทึก...' : 'บันทึกแบบร่าง'}
-            </motion.button>
+            {!isEditingOfficial && (
+              <motion.button
+                whileTap={{ scale: 0.98 }}
+                type="button"
+                disabled={savingDraft || submitting}
+                onClick={handleSaveDraft}
+                className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[46px] glass-btn-ghost text-[#0284C7] text-sm font-semibold rounded-2xl transition-all disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              >
+                <Save className="w-4 h-4" />
+                {savingDraft ? 'กำลังบันทึก...' : 'บันทึกแบบร่าง'}
+              </motion.button>
+            )}
 
             {step < 3 ? (
               <motion.button
@@ -1771,7 +1848,11 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
                 onClick={handleCreateContract}
                 className="inline-flex items-center justify-center gap-2 px-6 min-h-[48px] glass-btn-primary text-sm font-semibold rounded-2xl transition-all disabled:opacity-50 cursor-pointer whitespace-nowrap"
               >
-                {submitting ? 'กำลังบันทึกสัญญา...' : 'ยืนยันและสร้างสัญญากู้ยืมเงิน'}
+                {submitting
+                  ? 'กำลังบันทึกสัญญา...'
+                  : isEditingOfficial
+                    ? 'บันทึกการแก้ไขสัญญา'
+                    : 'ยืนยันและสร้างสัญญากู้ยืมเงิน'}
               </motion.button>
             )}
           </div>

@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUpDown,
+  Ban,
   Bell,
   Calendar,
   ChevronRight,
@@ -83,7 +84,10 @@ interface DashboardViewProps {
   onCreateNew: () => void;
   onCreateWithPerson?: (person: PersonDirectoryEntry) => void;
   onEditDraft: (contractId: string) => void;
+  onEditContract?: (contractId: string) => void;
   onDeleteDraft: (contractId: string) => Promise<void>;
+  onCancelContract?: (contract: LoanContract, reason?: string) => Promise<void>;
+  onDeleteContract?: (contract: LoanContract) => Promise<void>;
   onSelectContract: (contractId: string) => void;
   onMarkNotificationRead: (notifId: string) => void;
   onMarkAllNotificationsRead: () => void;
@@ -107,7 +111,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onCreateNew,
   onCreateWithPerson,
   onEditDraft,
+  onEditContract,
   onDeleteDraft,
+  onCancelContract,
+  onDeleteContract,
   onSelectContract,
   onMarkNotificationRead,
   onMarkAllNotificationsRead,
@@ -130,6 +137,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [dayFilter, setDayFilter] = useState<string>('all');
   const [viewMode, setViewMode] = useState<'timeline' | 'list'>('list');
   const [deletingDraftId, setDeletingDraftId] = useState<string | null>(null);
+  const [actionBusyId, setActionBusyId] = useState<string | null>(null);
+  const [confirmCancelTarget, setConfirmCancelTarget] = useState<LoanContract | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<LoanContract | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [previewContractId, setPreviewContractId] = useState<string | null>(null);
 
@@ -405,6 +416,60 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       setActionError(`ไม่สามารถลบแบบร่างได้: ${formatFirestoreErrorMessage(err)}`);
     } finally {
       setDeletingDraftId(null);
+    }
+  };
+
+  const handleEditAction = (e: React.MouseEvent, contractId: string) => {
+    e.stopPropagation();
+    (onEditContract || onEditDraft)(contractId);
+  };
+
+  const openCancelModal = (e: React.MouseEvent, contract: LoanContract) => {
+    e.stopPropagation();
+    setActionError(null);
+    setCancelReason('');
+    setConfirmCancelTarget(contract);
+  };
+
+  const openDeleteModal = (e: React.MouseEvent, contract: LoanContract) => {
+    e.stopPropagation();
+    setActionError(null);
+    setConfirmDeleteTarget(contract);
+  };
+
+  const confirmCancelAction = async () => {
+    if (!confirmCancelTarget || !onCancelContract) return;
+    const target = confirmCancelTarget;
+    setActionBusyId(target.id);
+    setActionError(null);
+    try {
+      await onCancelContract(target, cancelReason.trim() || undefined);
+      setConfirmCancelTarget(null);
+      setCancelReason('');
+    } catch (err: unknown) {
+      setActionError(`ไม่สามารถยกเลิกสัญญาได้: ${formatFirestoreErrorMessage(err)}`);
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
+  const confirmDeleteAction = async () => {
+    if (!confirmDeleteTarget) return;
+    const target = confirmDeleteTarget;
+    setActionBusyId(target.id);
+    setActionError(null);
+    try {
+      if (onDeleteContract) {
+        await onDeleteContract(target);
+      } else if (target.status === 'draft') {
+        await onDeleteDraft(target.id);
+      }
+      if (previewContractId === target.id) setPreviewContractId(null);
+      setConfirmDeleteTarget(null);
+    } catch (err: unknown) {
+      setActionError(`ไม่สามารถลบสัญญาได้: ${formatFirestoreErrorMessage(err)}`);
+    } finally {
+      setActionBusyId(null);
     }
   };
 
@@ -798,22 +863,59 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </span>
             </div>
 
-            <button
-              type="button"
-              onClick={() =>
-                previewItem.contract.status === 'draft' && previewItem.isLender
-                  ? onEditDraft(previewItem.contract.id)
-                  : onSelectContract(previewItem.contract.id)
-              }
-              className="inline-flex items-center gap-1.5 px-5 min-h-[42px] royal-btn rounded-xl text-xs font-bold cursor-pointer"
-            >
-              <FileCheck2 className="w-4 h-4" />
-              <span>
-                {previewItem.contract.status === 'draft' && previewItem.isLender
-                  ? 'แก้ไขแบบร่างต่อ'
-                  : 'เปิดเอกสารฉบับเต็ม / จัดการ'}
-              </span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {previewItem.isLender && (
+                <>
+                  <button
+                    type="button"
+                    onClick={(e) => handleEditAction(e, previewItem.contract.id)}
+                    className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] rounded-xl border border-[#0866D8]/30 bg-[#EAF4FF] hover:bg-sky-100 text-[#0866D8] text-xs font-bold cursor-pointer"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>แก้ไข</span>
+                  </button>
+                  {previewItem.contract.status !== 'cancelled' && onCancelContract && (
+                    <button
+                      type="button"
+                      disabled={actionBusyId === previewItem.contract.id}
+                      onClick={(e) => openCancelModal(e, previewItem.contract)}
+                      className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      <Ban className="w-3.5 h-3.5" />
+                      <span>ยกเลิก</span>
+                    </button>
+                  )}
+                  {(onDeleteContract || previewItem.contract.status === 'draft') && (
+                    <button
+                      type="button"
+                      disabled={actionBusyId === previewItem.contract.id}
+                      onClick={(e) => openDeleteModal(e, previewItem.contract)}
+                      className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>ลบ</span>
+                    </button>
+                  )}
+                </>
+              )}
+
+              <button
+                type="button"
+                onClick={() =>
+                  previewItem.contract.status === 'draft' && previewItem.isLender
+                    ? (onEditContract || onEditDraft)(previewItem.contract.id)
+                    : onSelectContract(previewItem.contract.id)
+                }
+                className="inline-flex items-center gap-1.5 px-5 min-h-[42px] royal-btn rounded-xl text-xs font-bold cursor-pointer"
+              >
+                <FileCheck2 className="w-4 h-4" />
+                <span>
+                  {previewItem.contract.status === 'draft' && previewItem.isLender
+                    ? 'แก้ไขแบบร่างต่อ'
+                    : 'เปิดเอกสารฉบับเต็ม / จัดการ'}
+                </span>
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1303,21 +1405,65 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                                       </div>
                                     </div>
 
-                                    <div className="flex items-center justify-between gap-2 pt-1">
-                                      {isDraft && isLender ? (
+                                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                      {isLender ? (
                                         <>
-                                          <button
-                                            type="button"
-                                            disabled={deletingDraftId === c.id}
-                                            onClick={(e) => void handleDeleteDraftClick(e, c.id)}
-                                            className="inline-flex items-center gap-1 px-2.5 min-h-[36px] text-xs font-medium text-red-600 hover:bg-red-50 rounded-xl transition-colors cursor-pointer"
-                                          >
-                                            <Trash2 className="w-3.5 h-3.5" />
-                                            {deletingDraftId === c.id ? 'กำลังลบ...' : 'ลบร่าง'}
-                                          </button>
-                                          <span className="inline-flex items-center gap-1.5 px-3 min-h-[36px] text-[#0866D8] text-xs font-semibold">
-                                            <Edit3 className="w-3.5 h-3.5" />
-                                            แก้ไขแบบร่างต่อ
+                                          <div className="flex flex-wrap items-center gap-1.5">
+                                            {!isDraft && (
+                                              <button
+                                                type="button"
+                                                onClick={(e) => {
+                                                  e.stopPropagation();
+                                                  setPreviewContractId(c.id);
+                                                }}
+                                                className="inline-flex items-center gap-1 px-2 min-h-[32px] text-[11px] font-semibold text-slate-600 hover:text-[#062B59] hover:bg-slate-100 rounded-xl cursor-pointer"
+                                              >
+                                                <Eye className="w-3.5 h-3.5" />
+                                                ตัวอย่าง
+                                              </button>
+                                            )}
+                                            <button
+                                              type="button"
+                                              onClick={(e) => handleEditAction(e, c.id)}
+                                              className="inline-flex items-center gap-1 px-2.5 min-h-[32px] text-[11px] font-semibold text-[#0866D8] bg-[#EAF4FF] hover:bg-sky-100 rounded-xl cursor-pointer"
+                                            >
+                                              <Edit3 className="w-3 h-3" />
+                                              แก้ไข
+                                            </button>
+                                            {c.status !== 'cancelled' && onCancelContract && (
+                                              <button
+                                                type="button"
+                                                disabled={actionBusyId === c.id}
+                                                onClick={(e) => openCancelModal(e, c)}
+                                                className="inline-flex items-center gap-1 px-2.5 min-h-[32px] text-[11px] font-semibold text-amber-700 bg-amber-50 hover:bg-amber-100 rounded-xl cursor-pointer disabled:opacity-50"
+                                              >
+                                                <Ban className="w-3 h-3" />
+                                                ยกเลิก
+                                              </button>
+                                            )}
+                                            {(onDeleteContract || isDraft) && (
+                                              <button
+                                                type="button"
+                                                disabled={
+                                                  deletingDraftId === c.id || actionBusyId === c.id
+                                                }
+                                                onClick={(e) =>
+                                                  onDeleteContract
+                                                    ? openDeleteModal(e, c)
+                                                    : void handleDeleteDraftClick(e, c.id)
+                                                }
+                                                className="inline-flex items-center gap-1 px-2.5 min-h-[32px] text-[11px] font-semibold text-red-600 bg-red-50 hover:bg-red-100 rounded-xl cursor-pointer disabled:opacity-50"
+                                              >
+                                                <Trash2 className="w-3 h-3" />
+                                                {deletingDraftId === c.id || actionBusyId === c.id
+                                                  ? 'กำลังลบ...'
+                                                  : 'ลบ'}
+                                              </button>
+                                            )}
+                                          </div>
+                                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#0866D8] ml-auto">
+                                            {isDraft ? 'แก้ไขร่างต่อ' : 'เปิดดู'}
+                                            <ChevronRight className="w-4 h-4" />
                                           </span>
                                         </>
                                       ) : (
@@ -1429,17 +1575,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           ต้น {formatCurrencyTHB(c.principalAmount)} ฿ ·{' '}
                           {isLender ? 'ผู้ให้กู้' : 'ผู้กู้'}
                         </span>
-                        {isDraft && isLender ? (
-                          <button
-                            type="button"
-                            disabled={deletingDraftId === c.id}
-                            onClick={(e) => void handleDeleteDraftClick(e, c.id)}
-                            className="inline-flex items-center gap-1 font-semibold text-red-600 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            <span>{deletingDraftId === c.id ? 'กำลังลบ...' : 'ลบร่าง'}</span>
-                          </button>
-                        ) : (
+                        {!isDraft && (
                           <button
                             type="button"
                             onClick={(e) => {
@@ -1453,6 +1589,49 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           </button>
                         )}
                       </div>
+
+                      {isLender && (
+                        <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-slate-100 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={(e) => handleEditAction(e, c.id)}
+                            className="inline-flex items-center gap-1 px-3 min-h-[34px] rounded-xl bg-[#EAF4FF] hover:bg-sky-100 text-[#0866D8] text-[11px] font-bold cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>แก้ไข</span>
+                          </button>
+                          {c.status !== 'cancelled' && onCancelContract && (
+                            <button
+                              type="button"
+                              disabled={actionBusyId === c.id}
+                              onClick={(e) => openCancelModal(e, c)}
+                              className="inline-flex items-center gap-1 px-3 min-h-[34px] rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              <Ban className="w-3.5 h-3.5" />
+                              <span>ยกเลิก</span>
+                            </button>
+                          )}
+                          {(onDeleteContract || isDraft) && (
+                            <button
+                              type="button"
+                              disabled={deletingDraftId === c.id || actionBusyId === c.id}
+                              onClick={(e) =>
+                                onDeleteContract
+                                  ? openDeleteModal(e, c)
+                                  : void handleDeleteDraftClick(e, c.id)
+                              }
+                              className="inline-flex items-center gap-1 px-3 min-h-[34px] rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>
+                                {deletingDraftId === c.id || actionBusyId === c.id
+                                  ? 'กำลังลบ...'
+                                  : 'ลบ'}
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   );
                 }
@@ -1530,29 +1709,60 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             </span>
                           </td>
                           <td className="py-3.5 px-3 text-right">
-                            <div className="inline-flex items-center gap-2 justify-end">
-                              {isDraft && isLender ? (
-                                <button
-                                  type="button"
-                                  disabled={deletingDraftId === c.id}
-                                  onClick={(e) => void handleDeleteDraftClick(e, c.id)}
-                                  className="text-red-600 hover:underline font-semibold cursor-pointer"
-                                >
-                                  {deletingDraftId === c.id ? 'กำลังลบ...' : 'ลบร่าง'}
-                                </button>
-                              ) : (
+                            <div className="inline-flex items-center gap-1.5 justify-end flex-wrap">
+                              {!isDraft && (
                                 <button
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     setPreviewContractId(c.id);
                                   }}
-                                  className="text-slate-600 hover:text-[#062B59] font-semibold cursor-pointer"
+                                  className="px-2 py-1 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-[#062B59] font-semibold cursor-pointer"
                                 >
                                   ตัวอย่าง
                                 </button>
                               )}
-                              <span className="inline-flex items-center gap-1 text-[#0866D8] font-semibold">
+                              {isLender && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleEditAction(e, c.id)}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[#0866D8] hover:bg-[#EAF4FF] font-semibold cursor-pointer"
+                                  >
+                                    <Edit3 className="w-3 h-3" />
+                                    แก้ไข
+                                  </button>
+                                  {c.status !== 'cancelled' && onCancelContract && (
+                                    <button
+                                      type="button"
+                                      disabled={actionBusyId === c.id}
+                                      onClick={(e) => openCancelModal(e, c)}
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-amber-700 hover:bg-amber-50 font-semibold cursor-pointer disabled:opacity-50"
+                                    >
+                                      <Ban className="w-3 h-3" />
+                                      ยกเลิก
+                                    </button>
+                                  )}
+                                  {(onDeleteContract || isDraft) && (
+                                    <button
+                                      type="button"
+                                      disabled={deletingDraftId === c.id || actionBusyId === c.id}
+                                      onClick={(e) =>
+                                        onDeleteContract
+                                          ? openDeleteModal(e, c)
+                                          : void handleDeleteDraftClick(e, c.id)
+                                      }
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-red-600 hover:bg-red-50 font-semibold cursor-pointer disabled:opacity-50"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                      {deletingDraftId === c.id || actionBusyId === c.id
+                                        ? 'กำลังลบ...'
+                                        : 'ลบ'}
+                                    </button>
+                                  )}
+                                </>
+                              )}
+                              <span className="inline-flex items-center gap-0.5 text-[#0866D8] font-semibold pl-1">
                                 {isDraft && isLender ? 'แก้ไขร่างต่อ' : 'เปิดดู'}
                                 <ChevronRight className="w-3.5 h-3.5" />
                               </span>
@@ -1568,6 +1778,117 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </>
         )}
       </div>
+
+      {/* Cancel Contract Confirmation Modal */}
+      {confirmCancelTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => actionBusyId === null && setConfirmCancelTarget(null)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
+                <Ban className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h4 className="text-base font-extrabold text-[#062B59]">ยืนยันการยกเลิกสัญญา</h4>
+                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                  คุณต้องการยกเลิกสัญญา{' '}
+                  <strong className="font-mono text-[#062B59]">
+                    {confirmCancelTarget.contractNumber}
+                  </strong>{' '}
+                  ({confirmCancelTarget.borrowerSnapshot.fullName || 'ผู้กู้'}) ใช่หรือไม่?
+                  ระบบจะปิดคำเชิญที่ค้างอยู่และเปลี่ยนสถานะสัญญาเป็นยกเลิกทันที
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-[#062B59] mb-1.5">
+                เหตุผลในการยกเลิก (ไม่บังคับ)
+              </label>
+              <input
+                type="text"
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                placeholder="เช่น ผู้กู้ขอเปลี่ยนเงื่อนไข หรือยกเลิกรายการ"
+                className="w-full min-h-[42px] px-3.5 rounded-xl border border-slate-200 text-xs text-[#062B59] focus:outline-none focus:border-[#0866D8]"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={actionBusyId !== null}
+                onClick={() => setConfirmCancelTarget(null)}
+                className="px-4 min-h-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                ปิด
+              </button>
+              <button
+                type="button"
+                disabled={actionBusyId !== null}
+                onClick={() => void confirmCancelAction()}
+                className="px-4 min-h-[40px] rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {actionBusyId === confirmCancelTarget.id ? 'กำลังยกเลิก...' : 'ยืนยันยกเลิกสัญญา'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Contract Confirmation Modal */}
+      {confirmDeleteTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => actionBusyId === null && setConfirmDeleteTarget(null)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h4 className="text-base font-extrabold text-[#062B59]">ยืนยันการลบสัญญาถาวร</h4>
+                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                  คุณต้องการลบสัญญา{' '}
+                  <strong className="font-mono text-[#062B59]">
+                    {confirmDeleteTarget.contractNumber}
+                  </strong>{' '}
+                  ({confirmDeleteTarget.borrowerSnapshot.fullName || 'ผู้กู้'}) ออกจากระบบใช่หรือไม่?
+                  ข้อมูลสัญญา ตารางค่างวด คำเชิญ และประวัติการชำระของสัญญานี้จะถูกลบถาวรและไม่สามารถกู้คืนได้
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={actionBusyId !== null}
+                onClick={() => setConfirmDeleteTarget(null)}
+                className="px-4 min-h-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                ปิด
+              </button>
+              <button
+                type="button"
+                disabled={actionBusyId !== null}
+                onClick={() => void confirmDeleteAction()}
+                className="px-4 min-h-[40px] rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {actionBusyId === confirmDeleteTarget.id ? 'กำลังลบ...' : 'ยืนยันลบสัญญา'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

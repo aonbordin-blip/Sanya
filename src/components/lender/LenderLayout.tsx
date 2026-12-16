@@ -18,12 +18,13 @@ import {
   Receipt,
   Search,
   Settings,
-  ShieldCheck,
   UserCircle,
   Users,
   X,
 } from 'lucide-react';
 import {
+  cancelContractByLender,
+  deleteContractByLender,
   deleteDraftContract,
   markAllNotificationsRead,
   markNotificationRead,
@@ -244,9 +245,11 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
       {/* Brand */}
       <div className="px-5 py-5 border-b border-white/10 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center shrink-0">
-            <ShieldCheck className="w-5 h-5 text-[#E8B94F]" />
-          </div>
+          <img
+            src="/app-icon.png?v=3"
+            alt="SanyaTrust"
+            className="w-9 h-9 rounded-xl object-cover border border-white/25 bg-black shrink-0"
+          />
           <div className="min-w-0 flex-1">
             <div className="text-sm font-extrabold tracking-tight">
               <MarqueeText text="SanyaTrust" />
@@ -452,9 +455,11 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
                 onClick={() => handleNavigate('dashboard')}
                 className="flex items-center gap-2 min-w-0 text-left cursor-pointer"
               >
-                <div className="w-8 h-8 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
-                  <ShieldCheck className="w-4 h-4 text-[#F5C758]" />
-                </div>
+                <img
+                  src="/app-icon.png?v=3"
+                  alt="SanyaTrust"
+                  className="w-8 h-8 rounded-xl object-cover border border-white/25 bg-black shrink-0"
+                />
                 <div className="min-w-0">
                   <div className="text-sm font-extrabold tracking-tight leading-none">
                     Sanya<span className="text-[#F5C758]">Trust</span>
@@ -611,8 +616,20 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
               onCreateNew={() => handleNavigate('create')}
               onCreateWithPerson={handleCreateWithBorrower}
               onEditDraft={openEditDraft}
+              onEditContract={openEditDraft}
               onDeleteDraft={async (cid) => {
                 await deleteDraftContract(cid, user.uid);
+              }}
+              onCancelContract={async (c, reason) => {
+                await cancelContractByLender({
+                  contract: c,
+                  lenderUid: user.uid,
+                  lenderName,
+                  reason,
+                });
+              }}
+              onDeleteContract={async (c) => {
+                await deleteContractByLender(c.id, user.uid, c);
               }}
               onSelectContract={openContract}
               onMarkNotificationRead={(notifId) => {
@@ -771,6 +788,8 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
               currentUid={user.uid}
               currentUserName={lenderName}
               onEditDraft={openEditDraft}
+              onEditContract={openEditDraft}
+              onDeleted={() => handleNavigate('contracts')}
               onBack={() => handleNavigate('contracts')}
             />
           )}

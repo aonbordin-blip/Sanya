@@ -29,6 +29,7 @@ import {
   getDetailedContractStatus,
   isInstallmentOverdue,
   PAYMENT_STATUS_LABELS,
+  round2,
 } from '../../lib/thaiLegal';
 import type {
   AppNotification,
@@ -204,6 +205,30 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
 
   const totalVerifiedPaid = useMemo(() => {
     return ownContracts.reduce((sum, c) => sum + (Number(c.verifiedPaidTotal) || 0), 0);
+  }, [ownContracts]);
+
+  const totalContractInterest = useMemo(() => {
+    return round2(
+      ownContracts
+        .filter((c) => c.status !== 'draft' && c.status !== 'cancelled')
+        .reduce((sum, c) => sum + (Number(c.totalInterest) || 0), 0)
+    );
+  }, [ownContracts]);
+
+  const remainingInterest = useMemo(() => {
+    return round2(
+      activeContracts.reduce(
+        (sum, c) =>
+          sum + Math.max(0, (Number(c.totalInterest) || 0) - (Number(c.verifiedPaidInterest) || 0)),
+        0
+      )
+    );
+  }, [activeContracts]);
+
+  const totalVerifiedPaidInterest = useMemo(() => {
+    return round2(
+      ownContracts.reduce((sum, c) => sum + (Number(c.verifiedPaidInterest) || 0), 0)
+    );
   }, [ownContracts]);
 
   const recentActivities = useMemo(() => {
@@ -423,6 +448,38 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
             </div>
             <div className="text-sm sm:text-xl font-extrabold text-emerald-700 font-mono tabular-nums truncate">
               {formatCurrencyTHB(totalVerifiedPaid)}
+            </div>
+            <div className="text-[10px] sm:text-xs text-slate-500">บาท</div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-3 divide-x divide-slate-100 pt-3 border-t border-slate-100">
+          <div className="pr-2 sm:pr-4 text-center space-y-1 min-w-0">
+            <div className="text-[10px] sm:text-xs text-slate-500 font-medium truncate">
+              ดอกเบี้ยตามสัญญา
+            </div>
+            <div className="text-sm sm:text-lg font-extrabold text-[#062B59] font-mono tabular-nums truncate">
+              {formatCurrencyTHB(totalContractInterest)}
+            </div>
+            <div className="text-[10px] sm:text-xs text-slate-500">บาท</div>
+          </div>
+
+          <div className="px-2 sm:px-4 text-center space-y-1 min-w-0">
+            <div className="text-[10px] sm:text-xs text-slate-500 font-medium truncate">
+              ดอกเบี้ยคงเหลือ
+            </div>
+            <div className="text-sm sm:text-lg font-extrabold text-amber-600 font-mono tabular-nums truncate">
+              {formatCurrencyTHB(remainingInterest)}
+            </div>
+            <div className="text-[10px] sm:text-xs text-slate-500">บาท</div>
+          </div>
+
+          <div className="pl-2 sm:pl-4 text-center space-y-1 min-w-0">
+            <div className="text-[10px] sm:text-xs text-slate-500 font-medium truncate">
+              ชำระดอกเบี้ยแล้ว
+            </div>
+            <div className="text-sm sm:text-lg font-extrabold text-emerald-700 font-mono tabular-nums truncate">
+              {formatCurrencyTHB(totalVerifiedPaidInterest)}
             </div>
             <div className="text-[10px] sm:text-xs text-slate-500">บาท</div>
           </div>

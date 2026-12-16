@@ -41,7 +41,7 @@ export const AboutUsView: React.FC<AboutUsViewProps> = ({ onBack }) => {
       {/* Brand Identity Summary */}
       <div className="bg-white rounded-3xl p-5 sm:p-6 shadow-xs border border-slate-200/80 flex items-start gap-4">
         <img
-          src="/app-icon.png?v=2"
+          src="/app-icon.png?v=3"
           alt="SanyaTrust"
           className="w-14 h-14 rounded-2xl object-cover shrink-0 border border-slate-200 p-0.5 bg-white"
         />

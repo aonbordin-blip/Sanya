@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  Ban,
   Calculator,
   CheckCircle2,
   Clock,
@@ -18,13 +19,16 @@ import {
   Receipt,
   Send,
   ShieldCheck,
+  Trash2,
   Upload,
   XCircle,
 } from 'lucide-react';
 import { formatFirestoreErrorMessage } from '../lib/firebase';
 import {
+  cancelContractByLender,
   confirmLoanDisbursement,
   createBorrowerInvite,
+  deleteContractByLender,
   fetchLenderInvites,
   proposeAmendment,
   respondToAmendment,
@@ -77,6 +81,8 @@ interface ContractDetailViewProps {
   currentUserName: string;
   initialTab?: 'document' | 'payments' | 'amendments' | 'audit';
   onEditDraft?: (contractId: string) => void;
+  onEditContract?: (contractId: string) => void;
+  onDeleted?: () => void;
   onBack: () => void;
 }
 
@@ -123,6 +129,8 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
   currentUserName,
   initialTab,
   onEditDraft,
+  onEditContract,
+  onDeleted,
   onBack,
 }) => {
   const [bundle, setBundle] = useState<ContractDetailBundle | null>(null);
@@ -185,6 +193,11 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
   const [transferRef, setTransferRef] = useState('');
   const [transferNote, setTransferNote] = useState('');
   const [transferSlipDataUrl, setTransferSlipDataUrl] = useState('');
+
+  // Lender cancel / delete modals
+  const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [cancelReasonInput, setCancelReasonInput] = useState('');
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
 
   const refreshInvitesOnly = useCallback(async (lenderId?: string) => {
     if (lenderId === currentUid) {
@@ -265,6 +278,43 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
       payoffDate: earlyPayoffDate,
     });
   }, [bundle, earlyPayoffDate]);
+
+  const handleConfirmCancelContract = async () => {
+    if (!bundle) return;
+    setBusy(true);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      await cancelContractByLender({
+        contract: bundle.contract,
+        lenderUid: currentUid,
+        lenderName: currentUserName,
+        reason: cancelReasonInput.trim() || undefined,
+      });
+      setCancelModalOpen(false);
+      setCancelReasonInput('');
+      setActionSuccess('ยกเลิกสัญญาเรียบร้อยแล้ว');
+    } catch (err: unknown) {
+      setActionError(`ไม่สามารถยกเลิกสัญญาได้: ${formatFirestoreErrorMessage(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConfirmDeleteContract = async () => {
+    if (!bundle) return;
+    setBusy(true);
+    setActionError(null);
+    try {
+      await deleteContractByLender(bundle.contract.id, currentUid, bundle.contract);
+      setDeleteModalOpen(false);
+      (onDeleted || onBack)();
+    } catch (err: unknown) {
+      setActionError(`ไม่สามารถลบสัญญาได้: ${formatFirestoreErrorMessage(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleDownloadContractPdf = async () => {
     if (!bundle) return;
@@ -772,14 +822,39 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
         </div>
 
         <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5">
-          {role === 'lender' && contract.status === 'draft' && !contract.isLocked && onEditDraft && (
+          {role === 'lender' && (onEditContract || onEditDraft) && (
             <button
               type="button"
-              onClick={() => onEditDraft(contract.id)}
+              onClick={() => (onEditContract || onEditDraft)!(contract.id)}
               className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] glass-btn-ghost text-[#0284C7] text-xs font-semibold rounded-2xl transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
               <FilePenLine className="w-4 h-4" />
-              แก้ไขแบบร่างต่อ
+              {contract.status === 'draft' ? 'แก้ไขแบบร่างต่อ' : 'แก้ไขสัญญา'}
+            </button>
+          )}
+          {role === 'lender' && contract.status !== 'cancelled' && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setCancelReasonInput('');
+                setCancelModalOpen(true);
+              }}
+              className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-xs font-semibold rounded-2xl transition-all whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
+            >
+              <Ban className="w-4 h-4" />
+              ยกเลิกสัญญา
+            </button>
+          )}
+          {role === 'lender' && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setDeleteModalOpen(true)}
+              className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-xs font-semibold rounded-2xl transition-all whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" />
+              ลบสัญญา
             </button>
           )}
           <button
@@ -951,7 +1026,10 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
           </div>
 
           {/* Lender Invite Box if borrower not yet bound */}
-          {role === 'lender' && !contract.borrowerId && !contract.isLocked && (
+          {role === 'lender' &&
+            !contract.borrowerId &&
+            !contract.isLocked &&
+            contract.status !== 'cancelled' && (
             <div className="no-print glass-panel rounded-3xl p-5 sm:p-6 space-y-4">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div className="flex items-start gap-3">
@@ -2376,6 +2454,111 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
               alt={previewTitle}
               className="w-full max-h-[70vh] object-contain rounded-2xl border border-white/80 bg-white"
             />
+          </div>
+        </div>
+      )}
+
+      {/* Cancel Contract Confirmation Modal */}
+      {cancelModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-md flex items-center justify-center p-4"
+          onClick={() => !busy && setCancelModalOpen(false)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
+                <Ban className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h4 className="text-base font-extrabold text-[#062B59]">ยืนยันการยกเลิกสัญญา</h4>
+                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                  คุณต้องการยกเลิกสัญญา{' '}
+                  <strong className="font-mono text-[#062B59]">{contract.contractNumber}</strong>{' '}
+                  ใช่หรือไม่? ระบบจะยกเลิกคำเชิญที่ค้างอยู่และบันทึกประวัติการยกเลิกไว้ในสัญญา
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-[#062B59] mb-1.5">
+                เหตุผลในการยกเลิก (ไม่บังคับ)
+              </label>
+              <input
+                type="text"
+                value={cancelReasonInput}
+                onChange={(e) => setCancelReasonInput(e.target.value)}
+                placeholder="เช่น ปรับเงื่อนไขใหม่ หรือคู่สัญญายกเลิก"
+                className="w-full min-h-[42px] px-3.5 rounded-xl border border-slate-200 text-xs text-[#062B59] focus:outline-none focus:border-[#0866D8]"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setCancelModalOpen(false)}
+                className="px-4 min-h-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                ปิด
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleConfirmCancelContract()}
+                className="px-4 min-h-[40px] rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {busy ? 'กำลังยกเลิก...' : 'ยืนยันยกเลิกสัญญา'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Contract Confirmation Modal */}
+      {deleteModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-md flex items-center justify-center p-4"
+          onClick={() => !busy && setDeleteModalOpen(false)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h4 className="text-base font-extrabold text-[#062B59]">ยืนยันการลบสัญญาถาวร</h4>
+                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                  คุณต้องการลบสัญญา{' '}
+                  <strong className="font-mono text-[#062B59]">{contract.contractNumber}</strong>{' '}
+                  ออกจากระบบใช่หรือไม่? ข้อมูลสัญญา ตารางงวด คำเชิญ และประวัติการชำระทั้งหมดจะถูกลบถาวร
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setDeleteModalOpen(false)}
+                className="px-4 min-h-[40px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                ปิด
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleConfirmDeleteContract()}
+                className="px-4 min-h-[40px] rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {busy ? 'กำลังลบ...' : 'ยืนยันลบสัญญา'}
+              </button>
+            </div>
           </div>
         </div>
       )}

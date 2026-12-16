@@ -121,6 +121,18 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
     [contracts, installmentsMap, paymentsMap]
   );
 
+  const activeRemainingInterest = useMemo(() => {
+    return round2(
+      contracts
+        .filter((c) => c.status === 'active')
+        .reduce(
+          (sum, c) =>
+            sum + Math.max(0, (Number(c.totalInterest) || 0) - (Number(c.verifiedPaidInterest) || 0)),
+          0
+        )
+    );
+  }, [contracts]);
+
   // Build real 6-month cashflow dataset (rolling last 6 months including current month)
   const monthlyCashflow = useMemo(() => {
     const now = new Date();
@@ -529,6 +541,38 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
             </div>
             <div className="text-sm sm:text-xl font-extrabold text-emerald-700 font-mono tabular-nums truncate">
               {loading ? '...' : formatCurrencyTHB(summary.verifiedPaidTotal)}
+            </div>
+            <div className="text-[10px] sm:text-xs text-slate-500">บาท</div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-3 divide-x divide-slate-100 pt-3 border-t border-slate-100">
+          <div className="pr-2 sm:pr-4 text-center space-y-1 min-w-0">
+            <div className="text-[10px] sm:text-xs text-slate-500 font-medium truncate">
+              ดอกเบี้ยตามสัญญา
+            </div>
+            <div className="text-sm sm:text-lg font-extrabold text-[#062B59] font-mono tabular-nums truncate">
+              {loading ? '...' : formatCurrencyTHB(summary.scheduledInterestTotal)}
+            </div>
+            <div className="text-[10px] sm:text-xs text-slate-500">บาท</div>
+          </div>
+
+          <div className="px-2 sm:px-4 text-center space-y-1 min-w-0">
+            <div className="text-[10px] sm:text-xs text-slate-500 font-medium truncate">
+              ดอกเบี้ยคงเหลือ
+            </div>
+            <div className="text-sm sm:text-lg font-extrabold text-amber-600 font-mono tabular-nums truncate">
+              {loading ? '...' : formatCurrencyTHB(activeRemainingInterest)}
+            </div>
+            <div className="text-[10px] sm:text-xs text-slate-500">บาท</div>
+          </div>
+
+          <div className="pl-2 sm:pl-4 text-center space-y-1 min-w-0">
+            <div className="text-[10px] sm:text-xs text-slate-500 font-medium truncate">
+              ดอกเบี้ยที่ได้รับแล้ว
+            </div>
+            <div className="text-sm sm:text-lg font-extrabold text-emerald-700 font-mono tabular-nums truncate">
+              {loading ? '...' : formatCurrencyTHB(summary.verifiedPaidInterest)}
             </div>
             <div className="text-[10px] sm:text-xs text-slate-500">บาท</div>
           </div>

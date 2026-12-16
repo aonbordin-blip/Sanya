@@ -104,7 +104,7 @@ function getToneClasses(tone: PopupItem['badgeTone']): {
 }
 
 function renderItemIcon(category: PopupItem['category'], notifType?: AppNotificationType) {
-  if (notifType === 'loan_request_rejected') {
+  if (notifType === 'loan_request_rejected' || notifType === 'contract_cancelled') {
     return <XCircle className="w-4 h-4 shrink-0" />;
   }
   if (notifType === 'disbursement_transferred') {
@@ -257,6 +257,14 @@ export const ContractNotificationPopup: React.FC<ContractNotificationPopupProps>
         badgeText = 'ปิดบัญชีครบถ้วน';
         badgeTone = 'emerald';
         ctaLabel = 'ดูสรุปสัญญา';
+      } else if (n.type === 'contract_updated') {
+        badgeText = 'แก้ไขข้อมูลสัญญา';
+        badgeTone = 'blue';
+        ctaLabel = 'ตรวจสอบสัญญา';
+      } else if (n.type === 'contract_cancelled') {
+        badgeText = 'ยกเลิกสัญญา';
+        badgeTone = 'red';
+        ctaLabel = 'ดูรายละเอียด';
       }
 
       list.push({

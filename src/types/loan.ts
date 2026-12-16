@@ -49,7 +49,9 @@ export type AppNotificationType =
   | 'disbursement_transferred'
   | 'payment_submitted'
   | 'payment_reviewed'
-  | 'contract_closed';
+  | 'contract_closed'
+  | 'contract_updated'
+  | 'contract_cancelled';
 
 export type BorrowerAccountStatus = 'active' | 'pending_kyc' | 'suspended';
 

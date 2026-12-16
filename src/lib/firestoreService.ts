@@ -958,7 +958,11 @@ export function subscribeUserContracts(
         const obj = snap.val() as Record<string, { info?: LoanContract }>;
         for (const [id, entry] of Object.entries(obj)) {
           if (entry?.info) {
-            draftMap.set(id, { ...entry.info, id, status: 'draft' });
+            draftMap.set(id, {
+              ...entry.info,
+              id,
+              status: entry.info.status === 'cancelled' ? 'cancelled' : 'draft',
+            });
           }
         }
       }
@@ -2103,6 +2107,713 @@ export async function createContractWithSchedule(params: CreateContractParams): 
     installments: installmentsList,
     ...(inviteToken ? { inviteToken, verificationPin } : {}),
   };
+}
+
+export interface UpdateContractByLenderParams {
+  existingContract: LoanContract;
+  existingInstallments: LoanInstallment[];
+  lenderUid: string;
+  lenderInfo: CreateContractParams['lenderInfo'];
+  borrowerInfo: CreateContractParams['borrowerInfo'];
+  witnessName: string;
+  witnessRelation: string;
+  contractDate: string;
+  contractTime?: string;
+  contractLocation: string;
+  disbursementDate: string;
+  disbursementMethod: LoanContract['disbursementMethod'];
+  repaymentStartDate: string;
+  maturityDate: string;
+  repaymentType: LoanContract['repaymentType'];
+  additionalTerms: string;
+  calculation: LoanCalculationResult;
+  createInviteIfMissing?: boolean;
+  inviteExpiresInDays?: number;
+}
+
+export async function updateContractByLender(
+  params: UpdateContractByLenderParams
+): Promise<{
+  contractId: string;
+  contractNumber: string;
+  contract: LoanContract;
+  installments: LoanInstallment[];
+  inviteToken?: string;
+  verificationPin?: string;
+}> {
+  const { existingContract, existingInstallments } = params;
+  if (existingContract.lenderId !== params.lenderUid) {
+    throw new Error('เฉพาะผู้ให้กู้เจ้าของสัญญาเท่านั้นที่สามารถแก้ไขสัญญานี้ได้');
+  }
+
+  const contractId = existingContract.id;
+  const contractNumber = existingContract.contractNumber;
+
+  const lenderIdClean = normalizeThaiIdInput(params.lenderInfo.rawNationalId);
+  const borrowerIdClean = normalizeThaiIdInput(params.borrowerInfo.rawNationalId);
+
+  const lenderHash =
+    lenderIdClean.length === 13
+      ? await sha256Hex(lenderIdClean)
+      : params.lenderInfo.existingNationalIdHash || existingContract.lenderSnapshot.nationalIdHash || '';
+  const borrowerHash =
+    borrowerIdClean.length === 13
+      ? await sha256Hex(borrowerIdClean)
+      : params.borrowerInfo.existingNationalIdHash || existingContract.borrowerSnapshot.nationalIdHash || '';
+
+  const lenderDisplayId =
+    lenderIdClean.length === 13
+      ? formatThaiNationalId(lenderIdClean)
+      : params.lenderInfo.existingNationalIdMasked ||
+        existingContract.lenderSnapshot.nationalId ||
+        existingContract.lenderSnapshot.nationalIdMasked ||
+        '';
+  const borrowerDisplayId =
+    borrowerIdClean.length === 13
+      ? formatThaiNationalId(borrowerIdClean)
+      : params.borrowerInfo.existingNationalIdMasked ||
+        existingContract.borrowerSnapshot.nationalId ||
+        existingContract.borrowerSnapshot.nationalIdMasked ||
+        '';
+
+  const lenderSnapshot = {
+    fullName: params.lenderInfo.fullName.trim().slice(0, 150),
+    nationalId: lenderDisplayId,
+    nationalIdMasked: lenderDisplayId,
+    nationalIdHash: lenderHash,
+    registeredAddress: params.lenderInfo.registeredAddress.trim().slice(0, 500),
+    phone: params.lenderInfo.phone.trim().slice(0, 20),
+    email: params.lenderInfo.email.trim().slice(0, 150),
+  };
+
+  const borrowerSnapshot = {
+    fullName: params.borrowerInfo.fullName.trim().slice(0, 150),
+    nationalId: borrowerDisplayId,
+    nationalIdMasked: borrowerDisplayId,
+    nationalIdHash: borrowerHash,
+    registeredAddress: params.borrowerInfo.registeredAddress.trim().slice(0, 500),
+    currentAddress: (params.borrowerInfo.currentAddress || params.borrowerInfo.registeredAddress)
+      .trim()
+      .slice(0, 500),
+    phone: params.borrowerInfo.phone.trim().slice(0, 20),
+    email: params.borrowerInfo.email.trim().slice(0, 150),
+  };
+
+  const safeContractDate = parseDateParts(params.contractDate).contractDate;
+  const safeContractTime = normalizeTimeHHMM(params.contractTime);
+  const safeDisbursementDate = parseDateParts(params.disbursementDate).contractDate;
+  const safeRepaymentStartDate = parseDateParts(params.repaymentStartDate).contractDate;
+  const safeMaturityDate = parseDateParts(params.maturityDate).contractDate;
+
+  const nextVersion = existingContract.isLocked
+    ? Math.min(100, (existingContract.version || 1) + 1)
+    : existingContract.version || 1;
+
+  const docHash = await computeCanonicalDocumentHash({
+    contractNumber,
+    lenderId: params.lenderUid,
+    borrowerId: existingContract.borrowerId || '',
+    lenderSnapshot,
+    borrowerSnapshot,
+    contractDate: safeContractDate,
+    contractTime: safeContractTime,
+    contractLocation: params.contractLocation.trim().slice(0, 200),
+    disbursementDate: safeDisbursementDate,
+    disbursementMethod: params.disbursementMethod,
+    repaymentStartDate: safeRepaymentStartDate,
+    maturityDate: safeMaturityDate,
+    repaymentType: params.repaymentType,
+    principalAmount: params.calculation.principalAmount,
+    annualInterestRate: params.calculation.annualInterestRate,
+    durationDays: params.calculation.durationDays,
+    totalInterest: params.calculation.totalInterest,
+    totalRepayable: params.calculation.totalRepayable,
+    additionalTerms: params.additionalTerms.trim().slice(0, 3000),
+    version: nextVersion,
+  });
+
+  const nowIso = new Date().toISOString();
+  let inviteToken: string | undefined;
+  let verificationPin: string | undefined;
+  let inviteRecord: Record<string, unknown> | undefined;
+  let inviteAuditEntry: AuditLogEntry | undefined;
+
+  if (!existingContract.borrowerId && params.createInviteIfMissing) {
+    if (!/^[a-f0-9]{64}$/.test(borrowerHash)) {
+      throw new Error(
+        'ข้อมูลเลขประจำตัวประชาชนของผู้กู้ยังไม่สมบูรณ์ กรุณาระบุเลขบัตร 13 หลักของผู้กู้ก่อนสร้างลิงก์เชิญ'
+      );
+    }
+    inviteToken = generateRandomToken(28);
+    verificationPin = generateSixDigitPin();
+    const verificationCodeHash = await sha256Hex(`${verificationPin}:${inviteToken}`);
+    const expiresDays = Math.max(1, params.inviteExpiresInDays || 7);
+    const expiresAt = new Date(Date.now() + expiresDays * 86400000).toISOString();
+    inviteRecord = {
+      id: inviteToken,
+      contractId,
+      lenderId: params.lenderUid,
+      contractNumber,
+      lenderDisplayName: lenderSnapshot.fullName.slice(0, 150),
+      borrowerDisplayName: borrowerSnapshot.fullName.slice(0, 150),
+      principalAmount: params.calculation.principalAmount,
+      annualInterestRate: params.calculation.annualInterestRate,
+      borrowerNationalIdHash: borrowerHash,
+      verificationCodeHash,
+      claimedByUid: '',
+      expiresAt,
+      status: 'active',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    const invLogId = generateRandomToken(16);
+    inviteAuditEntry = {
+      id: invLogId,
+      contractId,
+      actorUid: params.lenderUid,
+      actorRole: 'lender',
+      actorName: lenderSnapshot.fullName,
+      action: 'CREATE_INVITE',
+      details: `สร้างลิงก์เชิญใหม่หลังแก้ไขสัญญา (หมดอายุ ${expiresAt.slice(0, 10)})`,
+      timestamp: nowIso,
+    };
+  }
+
+  const nextStatus: ContractStatus =
+    inviteToken && existingContract.status === 'cancelled'
+      ? 'pending_borrower'
+      : existingContract.status;
+  const nextActiveInviteId = inviteToken || existingContract.activeInviteId || '';
+
+  const updatedContractObj: LoanContract = stripUndefined({
+    ...existingContract,
+    id: contractId,
+    contractNumber,
+    lenderId: params.lenderUid,
+    borrowerId: existingContract.borrowerId || '',
+    activeInviteId: nextActiveInviteId,
+    lenderSnapshot,
+    borrowerSnapshot,
+    witnessName: params.witnessName.trim().slice(0, 150),
+    witnessRelation: params.witnessRelation.trim().slice(0, 100),
+    contractDate: safeContractDate,
+    contractTime: safeContractTime,
+    contractLocation: params.contractLocation.trim().slice(0, 200),
+    disbursementDate: safeDisbursementDate,
+    disbursementMethod: params.disbursementMethod,
+    repaymentStartDate: safeRepaymentStartDate,
+    maturityDate: safeMaturityDate,
+    repaymentType: params.repaymentType,
+    principalAmount: params.calculation.principalAmount,
+    principalThaiText: params.calculation.principalThaiText.slice(0, 300),
+    annualInterestRate: params.calculation.annualInterestRate,
+    durationDays: params.calculation.durationDays,
+    totalInterest: params.calculation.totalInterest,
+    totalRepayable: params.calculation.totalRepayable,
+    stampDutyAmount: params.calculation.stampDutyAmount,
+    additionalTerms: params.additionalTerms.trim().slice(0, 3000),
+    status: nextStatus,
+    version: nextVersion,
+    documentHash: docHash,
+    updatedAt: nowIso,
+  });
+
+  // Rebuild installments while preserving verifiedPaidTotal allocation & borrowerId
+  let remainingVerifiedPaid = round2(Math.max(0, existingContract.verifiedPaidTotal || 0));
+  const installmentsList: LoanInstallment[] = [];
+  const nextInstIds = new Set<string>();
+
+  for (const item of params.calculation.schedule) {
+    const instId = `inst_${String(item.installmentNumber).padStart(3, '0')}`;
+    nextInstIds.add(instId);
+    let allocatedPaid = 0;
+    if (remainingVerifiedPaid > 0 && item.totalDue > 0) {
+      allocatedPaid = round2(Math.min(item.totalDue, remainingVerifiedPaid));
+      remainingVerifiedPaid = round2(Math.max(0, remainingVerifiedPaid - allocatedPaid));
+    }
+    const instStatus: LoanInstallment['status'] =
+      allocatedPaid >= round2(item.totalDue - 0.01) && item.totalDue > 0
+        ? 'paid'
+        : allocatedPaid > 0
+          ? 'partial'
+          : 'unpaid';
+
+    installmentsList.push({
+      id: instId,
+      contractId,
+      lenderId: params.lenderUid,
+      borrowerId: existingContract.borrowerId || '',
+      installmentNumber: item.installmentNumber,
+      dueDate: item.dueDate,
+      principalDue: item.principalDue,
+      interestDue: item.interestDue,
+      totalDue: item.totalDue,
+      paidAmount: allocatedPaid,
+      status: instStatus,
+      updatedAt: nowIso,
+    });
+  }
+
+  const editLogId = generateRandomToken(16);
+  const editAuditEntry: AuditLogEntry = {
+    id: editLogId,
+    contractId,
+    actorUid: params.lenderUid,
+    actorRole: 'lender',
+    actorName: (lenderSnapshot.fullName || 'ผู้ให้กู้').slice(0, 120),
+    action: 'EDIT_CONTRACT',
+    details: `ผู้ให้กู้แก้ไขข้อมูลสัญญาเลขที่ ${contractNumber} (เงินต้น ${params.calculation.principalAmount.toLocaleString('th-TH')} บาท ดอกเบี้ย ${params.calculation.annualInterestRate}%/ปี · v${nextVersion}.0)`.slice(0, 500),
+    documentHash: docHash,
+    timestamp: nowIso,
+  };
+
+  if (rtdb) {
+    const contractPath = `สัญญา/${contractId}`;
+    try {
+      const dateRecord = buildDateEntry({
+        contractId,
+        contractNumber,
+        contractDate: safeContractDate,
+        contractTime: safeContractTime,
+        role: 'lender',
+        status: nextStatus,
+        lenderName: lenderSnapshot.fullName,
+        borrowerName: borrowerSnapshot.fullName,
+        principalAmount: params.calculation.principalAmount,
+        annualInterestRate: params.calculation.annualInterestRate,
+        totalInterest: params.calculation.totalInterest,
+        totalRepayable: params.calculation.totalRepayable,
+      });
+
+      const updates: Record<string, unknown> = {
+        [`${contractPath}/info`]: updatedContractObj,
+        [`${contractPath}/auditLogs/${editLogId}`]: editAuditEntry,
+        [`สัญญาตามผู้ใช้/${params.lenderUid}/${contractId}`]: {
+          contractId,
+          contractNumber,
+          role: 'lender',
+          status: nextStatus,
+          contractDate: safeContractDate,
+          contractTime: safeContractTime,
+          counterpartyName: borrowerSnapshot.fullName,
+          principalAmount: params.calculation.principalAmount,
+          updatedAt: nowIso,
+        },
+        [`วันเดือนปี/${params.lenderUid}/${dateRecord.pathSuffix}`]: dateRecord.entry,
+      };
+
+      // Write each installment individually & null out removed keys per RTDB rules
+      for (const oldInst of existingInstallments) {
+        if (!nextInstIds.has(oldInst.id)) {
+          updates[`${contractPath}/installments/${oldInst.id}`] = null;
+        }
+      }
+      for (const inst of installmentsList) {
+        updates[`${contractPath}/installments/${inst.id}`] = inst;
+      }
+
+      if (existingContract.contractDate && existingContract.contractDate !== safeContractDate) {
+        const oldD = parseDateParts(existingContract.contractDate);
+        updates[
+          `วันเดือนปี/${params.lenderUid}/${oldD.yearStr}/${oldD.monthStr}/${oldD.dayStr}/${contractId}`
+        ] = null;
+      }
+
+      if (existingContract.borrowerId) {
+        updates[`สัญญาตามผู้ใช้/${existingContract.borrowerId}/${contractId}`] = {
+          contractId,
+          contractNumber,
+          role: 'borrower',
+          status: nextStatus,
+          contractDate: safeContractDate,
+          contractTime: safeContractTime,
+          counterpartyName: lenderSnapshot.fullName,
+          principalAmount: params.calculation.principalAmount,
+          updatedAt: nowIso,
+        };
+        const notifId = generateRandomToken(18);
+        updates[`การแจ้งเตือน/${existingContract.borrowerId}/${notifId}`] = stripUndefined({
+          id: notifId,
+          recipientUid: existingContract.borrowerId,
+          type: 'contract_updated' as AppNotificationType,
+          title: 'ผู้ให้กู้ปรับปรุงข้อมูลสัญญา',
+          message: `สัญญา ${contractNumber} ได้รับการแก้ไขข้อมูลโดย ${lenderSnapshot.fullName} (เงินต้น ${params.calculation.principalAmount.toLocaleString('th-TH')} บาท)`,
+          contractId,
+          isRead: false,
+          createdAt: nowIso,
+        });
+      }
+
+      if (inviteToken && inviteRecord && inviteAuditEntry) {
+        updates[`invites/${inviteToken}`] = inviteRecord;
+        updates[`${contractPath}/invites/${inviteToken}`] = inviteRecord;
+        updates[`${contractPath}/auditLogs/${inviteAuditEntry.id}`] = inviteAuditEntry;
+        if (
+          existingContract.activeInviteId &&
+          existingContract.activeInviteId !== inviteToken &&
+          (await rtdbPathExists(`invites/${existingContract.activeInviteId}`))
+        ) {
+          updates[`invites/${existingContract.activeInviteId}/status`] = 'revoked';
+          updates[`invites/${existingContract.activeInviteId}/updatedAt`] = nowIso;
+        }
+      }
+
+      const lenderPerson = buildPersonDirectoryPayload({
+        uid: params.lenderUid,
+        roleTag: 'lender',
+        snapshot: lenderSnapshot,
+        contractId,
+        contractNumber,
+        contractDate: safeContractDate,
+        contractTime: safeContractTime,
+      });
+      if (lenderPerson) {
+        updates[`ข้อมูลบุคคล/${params.lenderUid}/directory/${lenderPerson.key}`] =
+          lenderPerson.entry;
+      }
+      const borrowerPerson = buildPersonDirectoryPayload({
+        uid: params.lenderUid,
+        counterpartyUid: existingContract.borrowerId || '',
+        roleTag: 'borrower',
+        snapshot: borrowerSnapshot,
+        contractId,
+        contractNumber,
+        contractDate: safeContractDate,
+        contractTime: safeContractTime,
+      });
+      if (borrowerPerson) {
+        updates[`ข้อมูลบุคคล/${params.lenderUid}/directory/${borrowerPerson.key}`] =
+          borrowerPerson.entry;
+      }
+
+      await rtdbUpdate(ref(rtdb), updates);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, contractPath);
+    }
+  }
+
+  await runFirestoreMirror(async () => {
+    const contractRef = doc(db, 'contracts', contractId);
+    await updateDoc(contractRef, {
+      activeInviteId: nextActiveInviteId,
+      lenderSnapshot,
+      borrowerSnapshot,
+      witnessName: params.witnessName.trim().slice(0, 150),
+      witnessRelation: params.witnessRelation.trim().slice(0, 100),
+      contractDate: safeContractDate,
+      contractTime: safeContractTime,
+      contractLocation: params.contractLocation.trim().slice(0, 200),
+      disbursementDate: safeDisbursementDate,
+      disbursementMethod: params.disbursementMethod,
+      repaymentStartDate: safeRepaymentStartDate,
+      maturityDate: safeMaturityDate,
+      repaymentType: params.repaymentType,
+      principalAmount: params.calculation.principalAmount,
+      principalThaiText: params.calculation.principalThaiText.slice(0, 300),
+      annualInterestRate: params.calculation.annualInterestRate,
+      durationDays: params.calculation.durationDays,
+      totalInterest: params.calculation.totalInterest,
+      totalRepayable: params.calculation.totalRepayable,
+      stampDutyAmount: params.calculation.stampDutyAmount,
+      additionalTerms: params.additionalTerms.trim().slice(0, 3000),
+      status: nextStatus,
+      version: nextVersion,
+      documentHash: docHash,
+      updatedAt: serverTimestamp(),
+    });
+
+    const existingFsSnap = await getDocs(
+      query(collection(db, 'contracts', contractId, 'installments'), limit(360))
+    );
+    if (!existingFsSnap.empty) {
+      for (let i = 0; i < existingFsSnap.docs.length; i += 400) {
+        const delBatch = writeBatch(db);
+        existingFsSnap.docs.slice(i, i + 400).forEach((d) => delBatch.delete(d.ref));
+        await delBatch.commit();
+      }
+    }
+    for (let i = 0; i < installmentsList.length; i += 400) {
+      const instBatch = writeBatch(db);
+      for (const inst of installmentsList.slice(i, i + 400)) {
+        instBatch.set(doc(db, 'contracts', contractId, 'installments', inst.id), {
+          contractId,
+          lenderId: params.lenderUid,
+          borrowerId: inst.borrowerId,
+          installmentNumber: inst.installmentNumber,
+          dueDate: inst.dueDate,
+          principalDue: inst.principalDue,
+          interestDue: inst.interestDue,
+          totalDue: inst.totalDue,
+          paidAmount: inst.paidAmount,
+          status: inst.status,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await instBatch.commit();
+    }
+
+    await setDoc(doc(db, 'contracts', contractId, 'auditLogs', editLogId), {
+      ...editAuditEntry,
+      timestamp: serverTimestamp(),
+    });
+
+    if (inviteToken && inviteRecord) {
+      await setDoc(doc(db, 'invites', inviteToken), {
+        ...inviteRecord,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    await syncUserContractRecord(params.lenderUid, {
+      contractId,
+      contractNumber,
+      role: 'lender',
+      counterpartyName: borrowerSnapshot.fullName,
+      contractDate: safeContractDate,
+      contractTime: safeContractTime,
+      principalAmount: params.calculation.principalAmount,
+      status: nextStatus,
+    });
+  });
+
+  return {
+    contractId,
+    contractNumber,
+    contract: updatedContractObj,
+    installments: installmentsList,
+    ...(inviteToken ? { inviteToken, verificationPin } : {}),
+  };
+}
+
+export async function cancelContractByLender(params: {
+  contract: LoanContract;
+  lenderUid: string;
+  lenderName: string;
+  reason?: string;
+}): Promise<void> {
+  const { contract, lenderUid } = params;
+  if (contract.lenderId !== lenderUid) {
+    throw new Error('เฉพาะผู้ให้กู้เจ้าของสัญญาเท่านั้นที่สามารถยกเลิกสัญญานี้ได้');
+  }
+  if (contract.status === 'cancelled') {
+    return;
+  }
+
+  const nowIso = new Date().toISOString();
+  const closedAt = nowIso.slice(0, 10);
+  const cleanReason = (params.reason || 'ผู้ให้กู้ยกเลิกสัญญา').trim().slice(0, 500);
+  const logId = generateRandomToken(16);
+
+  if (rtdb) {
+    const isDraft = contract.status === 'draft';
+    const targetPath = isDraft
+      ? `แบบร่าง/${lenderUid}/${contract.id}`
+      : `สัญญา/${contract.id}`;
+
+    try {
+      const updates: Record<string, unknown> = {};
+
+      if (isDraft) {
+        updates[`${targetPath}/info/status`] = 'cancelled';
+        updates[`${targetPath}/info/closedAt`] = closedAt;
+        updates[`${targetPath}/info/closedNote`] = cleanReason;
+        updates[`${targetPath}/info/updatedAt`] = nowIso;
+        updates[`${targetPath}/auditLogs/${logId}`] = {
+          id: logId,
+          contractId: contract.id,
+          actorUid: lenderUid,
+          actorRole: 'lender',
+          actorName: params.lenderName.slice(0, 120),
+          action: 'CANCEL_CONTRACT',
+          details: `ผู้ให้กู้ยกเลิกแบบร่างสัญญา ${contract.contractNumber} (${cleanReason})`,
+          timestamp: nowIso,
+        };
+      } else {
+        updates[`${targetPath}/info/status`] = 'cancelled';
+        updates[`${targetPath}/info/activeInviteId`] = '';
+        updates[`${targetPath}/info/closedAt`] = closedAt;
+        updates[`${targetPath}/info/closedNote`] = cleanReason;
+        updates[`${targetPath}/info/updatedAt`] = nowIso;
+        updates[`${targetPath}/auditLogs/${logId}`] = {
+          id: logId,
+          contractId: contract.id,
+          actorUid: lenderUid,
+          actorRole: 'lender',
+          actorName: params.lenderName.slice(0, 120),
+          action: 'CANCEL_CONTRACT',
+          details: `ผู้ให้กู้ยกเลิกสัญญา ${contract.contractNumber} (${cleanReason})`,
+          timestamp: nowIso,
+        };
+
+        if (await rtdbPathExists(`สัญญาตามผู้ใช้/${lenderUid}/${contract.id}`)) {
+          updates[`สัญญาตามผู้ใช้/${lenderUid}/${contract.id}/status`] = 'cancelled';
+          updates[`สัญญาตามผู้ใช้/${lenderUid}/${contract.id}/updatedAt`] = nowIso;
+        }
+        if (
+          contract.borrowerId &&
+          (await rtdbPathExists(`สัญญาตามผู้ใช้/${contract.borrowerId}/${contract.id}`))
+        ) {
+          updates[`สัญญาตามผู้ใช้/${contract.borrowerId}/${contract.id}/status`] = 'cancelled';
+          updates[`สัญญาตามผู้ใช้/${contract.borrowerId}/${contract.id}/updatedAt`] = nowIso;
+        }
+        if (contract.borrowerId) {
+          const notifId = generateRandomToken(18);
+          updates[`การแจ้งเตือน/${contract.borrowerId}/${notifId}`] = stripUndefined({
+            id: notifId,
+            recipientUid: contract.borrowerId,
+            type: 'contract_cancelled' as AppNotificationType,
+            title: 'สัญญากู้ยืมถูกยกเลิก',
+            message: `${params.lenderName} ยกเลิกสัญญาเลขที่ ${contract.contractNumber} (${cleanReason})`,
+            contractId: contract.id,
+            isRead: false,
+            createdAt: nowIso,
+          });
+        }
+        if (
+          contract.activeInviteId &&
+          (await rtdbPathExists(`invites/${contract.activeInviteId}`))
+        ) {
+          updates[`invites/${contract.activeInviteId}/status`] = 'revoked';
+          updates[`invites/${contract.activeInviteId}/updatedAt`] = nowIso;
+        }
+        if (
+          contract.activeInviteId &&
+          (await rtdbPathExists(`${targetPath}/invites/${contract.activeInviteId}`))
+        ) {
+          updates[`${targetPath}/invites/${contract.activeInviteId}/status`] = 'revoked';
+          updates[`${targetPath}/invites/${contract.activeInviteId}/updatedAt`] = nowIso;
+        }
+      }
+
+      if (contract.contractDate) {
+        const d = parseDateParts(contract.contractDate);
+        const datePath = `วันเดือนปี/${lenderUid}/${d.yearStr}/${d.monthStr}/${d.dayStr}/${contract.id}`;
+        if (await rtdbPathExists(datePath)) {
+          updates[`${datePath}/status`] = 'cancelled';
+          updates[`${datePath}/isDraft`] = false;
+          updates[`${datePath}/updatedAt`] = nowIso;
+        }
+      }
+
+      await rtdbUpdate(ref(rtdb), updates);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, targetPath);
+    }
+  }
+
+  await runFirestoreMirror(async () => {
+    await updateDoc(doc(db, 'contracts', contract.id), {
+      status: 'cancelled',
+      activeInviteId: '',
+      closedAt,
+      closedNote: cleanReason,
+      updatedAt: serverTimestamp(),
+    });
+    await setDoc(doc(db, 'contracts', contract.id, 'auditLogs', logId), {
+      contractId: contract.id,
+      actorUid: lenderUid,
+      actorRole: 'lender',
+      actorName: params.lenderName.slice(0, 120),
+      action: 'CANCEL_CONTRACT',
+      details: `ผู้ให้กู้ยกเลิกสัญญา ${contract.contractNumber} (${cleanReason})`,
+      timestamp: serverTimestamp(),
+    });
+    if (contract.activeInviteId) {
+      try {
+        await updateDoc(doc(db, 'invites', contract.activeInviteId), {
+          status: 'revoked',
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // Ignore if invite already absent
+      }
+    }
+    await syncUserContractRecord(lenderUid, {
+      contractId: contract.id,
+      contractNumber: contract.contractNumber,
+      role: 'lender',
+      counterpartyName: contract.borrowerSnapshot.fullName || 'ผู้กู้',
+      contractDate: contract.contractDate,
+      contractTime: contract.contractTime,
+      principalAmount: contract.principalAmount,
+      status: 'cancelled',
+    });
+  });
+}
+
+export async function deleteContractByLender(
+  contractId: string,
+  lenderUid: string,
+  contractHint?: LoanContract
+): Promise<void> {
+  let info: Partial<LoanContract> | undefined = contractHint;
+  if (rtdb && !info) {
+    try {
+      const cSnap = await rtdbGet(ref(rtdb, `สัญญา/${contractId}/info`));
+      if (cSnap.exists()) {
+        info = cSnap.val() as LoanContract;
+      } else {
+        const dSnap = await rtdbGet(ref(rtdb, `แบบร่าง/${lenderUid}/${contractId}/info`));
+        if (dSnap.exists()) {
+          info = dSnap.val() as LoanContract;
+        }
+      }
+    } catch {
+      // Fallback to path existence checks below
+    }
+  }
+
+  if (info?.lenderId && info.lenderId !== lenderUid) {
+    throw new Error('เฉพาะผู้ให้กู้เจ้าของสัญญาเท่านั้นที่สามารถลบสัญญานี้ได้');
+  }
+
+  const borrowerId = info?.borrowerId || '';
+  const contractDate = info?.contractDate || '';
+  const activeInviteId = info?.activeInviteId || '';
+
+  if (rtdb) {
+    const updates: Record<string, null> = {};
+    if (await rtdbPathExists(`แบบร่าง/${lenderUid}/${contractId}`)) {
+      updates[`แบบร่าง/${lenderUid}/${contractId}`] = null;
+    }
+    if (await rtdbPathExists(`สัญญา/${contractId}`)) {
+      updates[`สัญญา/${contractId}`] = null;
+    }
+    if (await rtdbPathExists(`สัญญาตามผู้ใช้/${lenderUid}/${contractId}`)) {
+      updates[`สัญญาตามผู้ใช้/${lenderUid}/${contractId}`] = null;
+    }
+    if (borrowerId && (await rtdbPathExists(`สัญญาตามผู้ใช้/${borrowerId}/${contractId}`))) {
+      updates[`สัญญาตามผู้ใช้/${borrowerId}/${contractId}`] = null;
+    }
+    if (contractDate) {
+      const d = parseDateParts(contractDate);
+      const datePath = `วันเดือนปี/${lenderUid}/${d.yearStr}/${d.monthStr}/${d.dayStr}/${contractId}`;
+      if (await rtdbPathExists(datePath)) {
+        updates[datePath] = null;
+      }
+    }
+    if (activeInviteId && (await rtdbPathExists(`invites/${activeInviteId}`))) {
+      updates[`invites/${activeInviteId}`] = null;
+    }
+
+    await applySafeRtdbDeletions(updates, ['สัญญา', 'แบบร่าง']);
+  }
+
+  await runFirestoreMirror(async () => {
+    await deleteFirestoreContractWithSubcollections(contractId);
+    await deleteDoc(doc(db, 'users', lenderUid, 'contractRecords', contractId));
+    if (borrowerId) {
+      await deleteDoc(doc(db, 'users', borrowerId, 'contractRecords', contractId));
+    }
+    if (activeInviteId) {
+      try {
+        await deleteDoc(doc(db, 'invites', activeInviteId));
+      } catch {
+        // Ignore if already absent
+      }
+    }
+  });
 }
 
 // ---------------------------------------------------------------------------

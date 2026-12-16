@@ -232,7 +232,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const BrandLockup = ({ centered = true }: { centered?: boolean }) => (
     <div className={`flex flex-col ${centered ? 'items-center text-center' : 'items-start'}`}>
       <img
-        src="/app-icon.png?v=2"
+        src="/app-icon.png?v=3"
         alt="SanyaTrust"
         className="w-16 h-16 rounded-2xl object-cover bg-white p-1 shadow-[0_12px_28px_-10px_rgba(6,43,89,0.28)] border border-[#EAF4FF] mb-2.5"
       />
@@ -319,7 +319,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         <div className="relative z-10 flex flex-col items-center text-center max-w-sm space-y-5">
           <div className="w-24 h-24 rounded-3xl bg-white p-2 shadow-[0_24px_48px_-14px_rgba(0,0,0,0.45)] flex items-center justify-center">
             <img
-              src="/app-icon.png?v=2"
+              src="/app-icon.png?v=3"
               alt="SanyaTrust"
               className="w-full h-full object-cover rounded-2xl"
             />
@@ -367,7 +367,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         <div className="relative z-10 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <img
-              src="/app-icon.png?v=2"
+              src="/app-icon.png?v=3"
               alt="SanyaTrust"
               className="w-10 h-10 rounded-xl object-cover bg-white p-0.5"
             />
@@ -433,7 +433,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     <ArrowLeft className="w-4 h-4" />
                   </button>
                   <img
-                    src="/app-icon.png?v=2"
+                    src="/app-icon.png?v=3"
                     alt="SanyaTrust"
                     className="w-10 h-10 rounded-xl object-cover bg-white p-0.5 shadow-[0_8px_20px_rgba(3,29,78,0.4)] shrink-0"
                   />

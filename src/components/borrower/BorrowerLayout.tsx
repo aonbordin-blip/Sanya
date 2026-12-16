@@ -304,9 +304,11 @@ export const BorrowerLayout: React.FC<BorrowerLayoutProps> = ({
             onClick={() => navigate('dashboard')}
             className="flex items-center gap-2.5 min-w-0 cursor-pointer text-left"
           >
-            <div className="w-8 h-8 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-4 h-4 text-[#F5C758]" />
-            </div>
+            <img
+              src="/app-icon.png?v=3"
+              alt="SanyaTrust"
+              className="w-8 h-8 rounded-xl object-cover border border-white/25 bg-black shrink-0"
+            />
             <div className="min-w-0 flex-1">
               <span className="font-extrabold text-sm tracking-tight block leading-none">
                 Sanya<span className="text-[#F5C758]">Trust</span>
@@ -351,9 +353,11 @@ export const BorrowerLayout: React.FC<BorrowerLayoutProps> = ({
             onClick={() => navigate('dashboard')}
             className="flex items-center gap-2 min-w-0 cursor-pointer text-left"
           >
-            <div className="w-8 h-8 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-4 h-4 text-[#E8B94F]" />
-            </div>
+            <img
+              src="/app-icon.png?v=3"
+              alt="SanyaTrust"
+              className="w-8 h-8 rounded-xl object-cover border border-white/25 bg-black shrink-0"
+            />
             <div className="min-w-0 flex-1">
               <span className="font-extrabold text-sm tracking-tight block leading-none">
                 SanyaTrust
