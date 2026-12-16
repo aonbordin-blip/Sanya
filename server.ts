@@ -36,8 +36,18 @@ const FIREBASE_JWKS = createRemoteJWKSet(
 interface AuthenticatedRequest extends Request {
   authUid?: string;
   authEmail?: string;
+  authEmailVerified?: boolean;
+  authName?: string;
   authToken?: string;
 }
+
+const PRIMARY_LENDER_BOOTSTRAP_EMAILS = new Set(
+  [
+    'aon.bordin@gmail.com',
+    'thongban1993@gmail.com',
+    (process.env.LENDER_EMAIL || '').trim().toLowerCase(),
+  ].filter(Boolean)
+);
 
 function isValidFirebaseId(id: unknown): id is string {
   return typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id);
@@ -224,6 +234,8 @@ async function verifyFirebaseToken(
     }
     req.authUid = uid;
     req.authEmail = typeof payload.email === 'string' ? payload.email : undefined;
+    req.authEmailVerified = payload.email_verified === true;
+    req.authName = typeof payload.name === 'string' ? payload.name : undefined;
     req.authToken = token;
     next();
   } catch (err) {
@@ -238,6 +250,62 @@ async function startServer(): Promise<void> {
 
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok', timestamp: new Date().toISOString() });
+  });
+
+  app.get('/api/auth/role', verifyFirebaseToken, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!req.authUid || !req.authToken) {
+        res.status(401).json({ error: 'ไม่พบข้อมูลยืนยันตัวตน' });
+        return;
+      }
+      if (!req.authEmailVerified) {
+        res.status(403).json({ error: 'กรุณายืนยันอีเมลก่อนเข้าใช้งานระบบ' });
+        return;
+      }
+
+      const rtdbLenderConfig = await fetchRtdbJson('system/lenderConfig', req.authToken);
+      let lenderConfig: Record<string, any> | null =
+        rtdbLenderConfig && typeof rtdbLenderConfig === 'object' && rtdbLenderConfig.uid
+          ? rtdbLenderConfig
+          : null;
+
+      if (!lenderConfig) {
+        const fsDoc = await fetchFirestoreJson('system/lenderConfig', req.authToken);
+        const decoded = decodeFirestoreDocument(fsDoc);
+        if (decoded && decoded.uid) {
+          lenderConfig = decoded;
+        }
+      }
+
+      const normalizedEmail = (req.authEmail || '').trim().toLowerCase();
+      const primaryLenderUid = lenderConfig?.uid ? String(lenderConfig.uid) : null;
+      const lenderConfigured = Boolean(primaryLenderUid);
+
+      let role: 'lender' | 'borrower' = 'borrower';
+      let bootstrapEligible = false;
+
+      if (lenderConfigured) {
+        role = req.authUid === primaryLenderUid ? 'lender' : 'borrower';
+      } else if (normalizedEmail && PRIMARY_LENDER_BOOTSTRAP_EMAILS.has(normalizedEmail)) {
+        role = 'lender';
+        bootstrapEligible = true;
+      }
+
+      res.json({
+        uid: req.authUid,
+        email: req.authEmail || '',
+        emailVerified: true,
+        role,
+        lenderConfigured,
+        primaryLenderUid,
+        bootstrapEligible,
+      });
+    } catch (error) {
+      console.error('Error resolving authoritative role:', error);
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'ไม่สามารถตรวจสอบสิทธิ์ผู้ใช้งานได้' });
+      }
+    }
   });
 
   app.post('/api/pdf/contract', verifyFirebaseToken, async (req: AuthenticatedRequest, res: Response) => {

@@ -26,11 +26,13 @@ import type {
   PdpaRequest,
   UserPrivatePII,
   UserPublicProfile,
+  UserRole,
 } from '../types/loan';
 
 interface ProfileAndPdpaViewProps {
   uid: string;
   userEmail: string;
+  authoritativeRole?: UserRole;
   profile: UserPublicProfile | null;
   pii: UserPrivatePII | null;
   contracts: LoanContract[];
@@ -48,13 +50,15 @@ const PDPA_REQUEST_LABELS: Record<PdpaRequest['requestType'], string> = {
 export const ProfileAndPdpaView: React.FC<ProfileAndPdpaViewProps> = ({
   uid,
   userEmail,
+  authoritativeRole,
   profile,
   pii,
   contracts,
   onRefreshProfile,
   onBack,
 }) => {
-  const accountRole = resolveRoleForEmail(userEmail || profile?.email);
+  const accountRole =
+    authoritativeRole || profile?.rolePreference || resolveRoleForEmail(userEmail || profile?.email);
   const [displayName, setDisplayName] = useState(profile?.displayName || '');
   const [sessionTimeout, setSessionTimeout] = useState<number>(
     profile?.sessionTimeoutMinutes || 30
@@ -164,6 +168,7 @@ export const ProfileAndPdpaView: React.FC<ProfileAndPdpaViewProps> = ({
           ...(!Number.isNaN(parsedIncome) && parsedIncome > 0
             ? { monthlyIncome: parsedIncome }
             : {}),
+          authoritativeRole: accountRole,
         },
         !pii
       );

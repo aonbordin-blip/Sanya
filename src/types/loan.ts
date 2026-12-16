@@ -48,7 +48,47 @@ export type AppNotificationType =
   | 'lender_signed'
   | 'disbursement_transferred'
   | 'payment_submitted'
-  | 'payment_reviewed';
+  | 'payment_reviewed'
+  | 'contract_closed';
+
+export type BorrowerAccountStatus = 'active' | 'pending_kyc' | 'suspended';
+
+export interface LenderSystemConfig {
+  uid: string;
+  email: string;
+  displayName: string;
+  lockedAt: string;
+  defaultMaxInterestRate?: number;
+  defaultSessionTimeoutMinutes?: number;
+}
+
+export interface BorrowerRegistryRecord {
+  uid: string;
+  borrowerCode: string;
+  fullName: string;
+  phone: string;
+  email?: string;
+  nationalIdMasked: string;
+  nationalIdHash: string;
+  registeredAddress?: string;
+  currentAddress?: string;
+  occupation?: string;
+  monthlyIncome?: number;
+  accountStatus: BorrowerAccountStatus;
+  lenderNote?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface AuthoritativeRoleResponse {
+  uid: string;
+  email: string;
+  emailVerified: boolean;
+  role: UserRole;
+  lenderConfigured: boolean;
+  primaryLenderUid: string | null;
+  bootstrapEligible: boolean;
+}
 
 export interface UserPublicProfile {
   uid: string;
@@ -200,6 +240,9 @@ export interface LoanContract {
   borrowerAcceptedTerms: boolean;
   borrowerSignedAt?: string;
   lenderSignedAt?: string;
+  closureType?: 'early_settlement' | 'scheduled_completion';
+  closedAt?: string;
+  closedNote?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

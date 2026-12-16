@@ -5,6 +5,19 @@ export const RTDB_RULES_JSON = `{
   "rules": {
     ".read": false,
     ".write": false,
+    "system": {
+      "lenderConfig": {
+        ".read": "auth != null && auth.token.email_verified == true",
+        ".write": "auth != null && auth.token.email_verified == true && ((!data.exists() && newData.child('uid').val() == auth.uid && (auth.token.email == 'aon.bordin@gmail.com' || auth.token.email == 'thongban1993@gmail.com')) || (data.exists() && data.child('uid').val() == auth.uid && newData.child('uid').val() == data.child('uid').val() && newData.child('email').val() == data.child('email').val() && newData.child('lockedAt').val() == data.child('lockedAt').val()))"
+      }
+    },
+    "borrowers": {
+      ".read": "auth != null && auth.token.email_verified == true && root.child('system/lenderConfig/uid').val() == auth.uid",
+      "$borrowerUid": {
+        ".read": "auth != null && auth.token.email_verified == true && (auth.uid == $borrowerUid || root.child('system/lenderConfig/uid').val() == auth.uid)",
+        ".write": "auth != null && auth.token.email_verified == true && (auth.uid == $borrowerUid || root.child('system/lenderConfig/uid').val() == auth.uid) && newData.child('uid').val() == $borrowerUid"
+      }
+    },
     "วันเดือนปี": {
       "$uid": {
         ".read": "auth != null && auth.token.email_verified == true && auth.uid == $uid",
@@ -14,18 +27,18 @@ export const RTDB_RULES_JSON = `{
     "แบบร่าง": {
       "$uid": {
         ".read": "auth != null && auth.token.email_verified == true && auth.uid == $uid",
-        ".write": "auth != null && auth.token.email_verified == true && auth.uid == $uid"
+        ".write": "auth != null && auth.token.email_verified == true && auth.uid == $uid && (root.child('system/lenderConfig/uid').val() == auth.uid || (!root.child('system/lenderConfig/uid').exists() && (auth.token.email == 'aon.bordin@gmail.com' || auth.token.email == 'thongban1993@gmail.com')))"
       }
     },
     "ข้อมูลบุคคล": {
       "$uid": {
-        ".read": "auth != null && auth.token.email_verified == true && auth.uid == $uid",
+        ".read": "auth != null && auth.token.email_verified == true && (auth.uid == $uid || root.child('system/lenderConfig/uid').val() == auth.uid)",
         ".write": "auth != null && auth.token.email_verified == true && auth.uid == $uid"
       }
     },
     "สัญญาตามผู้ใช้": {
       "$uid": {
-        ".read": "auth != null && auth.token.email_verified == true && auth.uid == $uid",
+        ".read": "auth != null && auth.token.email_verified == true && (auth.uid == $uid || root.child('system/lenderConfig/uid').val() == auth.uid)",
         "$contractId": {
           ".write": "auth != null && auth.token.email_verified == true && (auth.uid == $uid || (root.child('สัญญา/' + $contractId + '/info/lenderId').val() == auth.uid && root.child('สัญญา/' + $contractId + '/info/borrowerId').val() == $uid) || (root.child('สัญญา/' + $contractId + '/info/borrowerId').val() == auth.uid && root.child('สัญญา/' + $contractId + '/info/lenderId').val() == $uid))"
         }
@@ -33,8 +46,8 @@ export const RTDB_RULES_JSON = `{
     },
     "สัญญา": {
       "$contractId": {
-        ".read": "auth != null && auth.token.email_verified == true && (data.child('info/lenderId').val() == auth.uid || data.child('info/borrowerId').val() == auth.uid)",
-        ".write": "auth != null && auth.token.email_verified == true && !data.exists() && newData.child('info/lenderId').val() == auth.uid && newData.child('info/annualInterestRate').val() >= 0 && newData.child('info/annualInterestRate').val() <= 15 && newData.child('info/principalAmount').val() > 0 && newData.child('info/principalAmount').val() <= 100000000 && newData.child('info/isLocked').val() == false && (newData.child('info/borrowerId').val() == '' || root.child('คำขอกู้/' + newData.child('info/loanRequestId').val() + '/borrowerUid').val() == newData.child('info/borrowerId').val())",
+        ".read": "auth != null && auth.token.email_verified == true && (data.child('info/lenderId').val() == auth.uid || data.child('info/borrowerId').val() == auth.uid || root.child('system/lenderConfig/uid').val() == auth.uid)",
+        ".write": "auth != null && auth.token.email_verified == true && !data.exists() && newData.child('info/lenderId').val() == auth.uid && (root.child('system/lenderConfig/uid').val() == auth.uid || (!root.child('system/lenderConfig/uid').exists() && (auth.token.email == 'aon.bordin@gmail.com' || auth.token.email == 'thongban1993@gmail.com'))) && newData.child('info/annualInterestRate').val() >= 0 && newData.child('info/annualInterestRate').val() <= 15 && newData.child('info/principalAmount').val() > 0 && newData.child('info/principalAmount').val() <= 100000000 && newData.child('info/isLocked').val() == false && (newData.child('info/borrowerId').val() == '' || root.child('คำขอกู้/' + newData.child('info/loanRequestId').val() + '/borrowerUid').val() == newData.child('info/borrowerId').val() || root.child('borrowers/' + newData.child('info/borrowerId').val()).exists())",
         "info": {
           ".write": "auth != null && auth.token.email_verified == true && data.exists() && ((data.child('lenderId').val() == auth.uid && newData.child('lenderId').val() == data.child('lenderId').val() && newData.child('annualInterestRate').val() >= 0 && newData.child('annualInterestRate').val() <= 15 && (data.child('isLocked').val() == false || (newData.child('isLocked').val() == true && newData.child('principalAmount').val() == data.child('principalAmount').val() && newData.child('borrowerId').val() == data.child('borrowerId').val()))) || (data.child('borrowerId').val() == '' && data.child('activeInviteId').val() != '' && newData.child('borrowerId').val() == auth.uid && newData.child('lenderId').val() == data.child('lenderId').val() && newData.child('principalAmount').val() == data.child('principalAmount').val() && newData.child('annualInterestRate').val() == data.child('annualInterestRate').val() && newData.child('verifiedPaidTotal').val() == data.child('verifiedPaidTotal').val()) || (data.child('borrowerId').val() == auth.uid && data.child('isLocked').val() == false && newData.child('status').val() == 'pending_lender' && newData.child('isLocked').val() == false && newData.child('lenderId').val() == data.child('lenderId').val() && newData.child('borrowerId').val() == data.child('borrowerId').val() && newData.child('principalAmount').val() == data.child('principalAmount').val() && newData.child('annualInterestRate').val() == data.child('annualInterestRate').val() && newData.child('verifiedPaidTotal').val() == data.child('verifiedPaidTotal').val()))"
         },
@@ -53,7 +66,7 @@ export const RTDB_RULES_JSON = `{
         },
         "payments": {
           "$paymentId": {
-            ".write": "auth != null && auth.token.email_verified == true && ((!data.exists() && (root.child('สัญญา/' + $contractId + '/info/lenderId').val() == auth.uid || root.child('สัญญา/' + $contractId + '/info/borrowerId').val() == auth.uid) && newData.child('submittedByUid').val() == auth.uid && newData.child('status').val() == 'pending_verification' && newData.child('amount').val() > 0) || (data.exists() && root.child('สัญญา/' + $contractId + '/info/lenderId').val() == auth.uid && data.child('status').val() == 'pending_verification' && (newData.child('status').val() == 'approved' || newData.child('status').val() == 'rejected') && newData.child('amount').val() == data.child('amount').val()))"
+            ".write": "auth != null && auth.token.email_verified == true && ((!data.exists() && ((root.child('สัญญา/' + $contractId + '/info/borrowerId').val() == auth.uid && newData.child('status').val() == 'pending_verification') || (root.child('สัญญา/' + $contractId + '/info/lenderId').val() == auth.uid && (newData.child('status').val() == 'pending_verification' || newData.child('status').val() == 'approved'))) && newData.child('submittedByUid').val() == auth.uid && newData.child('amount').val() > 0) || (data.exists() && root.child('สัญญา/' + $contractId + '/info/lenderId').val() == auth.uid && data.child('status').val() == 'pending_verification' && (newData.child('status').val() == 'approved' || newData.child('status').val() == 'rejected') && newData.child('amount').val() == data.child('amount').val()))"
           }
         },
         "amendments": {
@@ -74,9 +87,10 @@ export const RTDB_RULES_JSON = `{
       }
     },
     "คำขอกู้": {
-      ".read": "auth != null && auth.token.email_verified == true",
+      ".read": "auth != null && auth.token.email_verified == true && root.child('system/lenderConfig/uid').val() == auth.uid",
       "$requestId": {
-        ".write": "auth != null && auth.token.email_verified == true && ((!data.exists() && newData.child('borrowerUid').val() == auth.uid && newData.child('status').val() == 'pending_review' && (!newData.child('proposedInterestRate').exists() || newData.child('proposedInterestRate').val() <= 15)) || (data.exists() && data.child('borrowerUid').val() == auth.uid && newData.child('borrowerUid').val() == auth.uid && (data.child('status').val() == 'pending_review' || data.child('status').val() == 'cancelled')) || (data.exists() && (data.child('status').val() == 'pending_review' || data.child('reviewedByUid').val() == auth.uid) && (newData.child('status').val() == 'approved' || newData.child('status').val() == 'rejected') && newData.child('reviewedByUid').val() == auth.uid && (!newData.child('approvedInterestRate').exists() || newData.child('approvedInterestRate').val() <= 15)))"
+        ".read": "auth != null && auth.token.email_verified == true && (data.child('borrowerUid').val() == auth.uid || root.child('system/lenderConfig/uid').val() == auth.uid)",
+        ".write": "auth != null && auth.token.email_verified == true && ((data.exists() && data.child('borrowerUid').val() == auth.uid && newData.child('borrowerUid').val() == auth.uid && newData.child('status').val() == 'cancelled') || (data.exists() && root.child('system/lenderConfig/uid').val() == auth.uid && (newData.child('status').val() == 'approved' || newData.child('status').val() == 'rejected') && newData.child('reviewedByUid').val() == auth.uid))"
       }
     },
     "การแจ้งเตือน": {
@@ -88,15 +102,15 @@ export const RTDB_RULES_JSON = `{
       }
     },
     "invites": {
-      ".read": "auth != null && auth.token.email_verified == true",
+      ".read": "auth != null && auth.token.email_verified == true && root.child('system/lenderConfig/uid').val() == auth.uid",
       "$inviteId": {
         ".read": "auth != null && auth.token.email_verified == true",
-        ".write": "auth != null && auth.token.email_verified == true && ((!data.exists() && newData.child('lenderId').val() == auth.uid) || (data.exists() && (data.child('lenderId').val() == auth.uid || (data.child('status').val() == 'active' && data.child('claimedByUid').val() == '' && newData.child('claimedByUid').val() == auth.uid))))"
+        ".write": "auth != null && auth.token.email_verified == true && ((!data.exists() && newData.child('lenderId').val() == auth.uid && (root.child('system/lenderConfig/uid').val() == auth.uid || (!root.child('system/lenderConfig/uid').exists() && (auth.token.email == 'aon.bordin@gmail.com' || auth.token.email == 'thongban1993@gmail.com')))) || (data.exists() && (data.child('lenderId').val() == auth.uid || (data.child('status').val() == 'active' && data.child('claimedByUid').val() == '' && newData.child('claimedByUid').val() == auth.uid))))"
       }
     },
     "pdpaRequests": {
       "$uid": {
-        ".read": "auth != null && auth.token.email_verified == true && auth.uid == $uid",
+        ".read": "auth != null && auth.token.email_verified == true && (auth.uid == $uid || root.child('system/lenderConfig/uid').val() == auth.uid)",
         ".write": "auth != null && auth.token.email_verified == true && auth.uid == $uid"
       }
     }

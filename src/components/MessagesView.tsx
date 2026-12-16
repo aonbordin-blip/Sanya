@@ -19,6 +19,7 @@ import type { AppNotification, LoanContract } from '../types/loan';
 interface MessagesViewProps {
   uid: string;
   workspaceMode: 'lender' | 'borrower';
+  singleRoleMode?: boolean;
   contracts: LoanContract[];
   notifications: AppNotification[];
   onSelectContract: (contractId: string) => void;
@@ -29,6 +30,7 @@ interface MessagesViewProps {
 export const MessagesView: React.FC<MessagesViewProps> = ({
   uid,
   workspaceMode,
+  singleRoleMode = false,
   contracts,
   notifications,
   onSelectContract,
@@ -108,29 +110,31 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 bg-white/12 p-1 rounded-2xl border border-white/15">
-            {(
-              [
-                { id: 'all', label: 'ทั้งหมด' },
-                { id: 'lender', label: 'ฝั่งผู้ให้กู้' },
-                { id: 'borrower', label: 'ฝั่งผู้กู้' },
-              ] as const
-            ).map((r) => (
-              <button
-                key={r.id}
-                type="button"
-                onClick={() => {
-                  setRoleFilter(r.id);
-                  setSelectedContractId('all');
-                }}
-                className={`px-3 min-h-[32px] rounded-xl text-[11px] font-bold cursor-pointer transition-colors whitespace-nowrap ${
-                  roleFilter === r.id ? 'bg-white text-[#062B59]' : 'text-sky-100 hover:bg-white/10'
-                }`}
-              >
-                {r.label}
-              </button>
-            ))}
-          </div>
+          {!singleRoleMode && (
+            <div className="flex items-center gap-1 bg-white/12 p-1 rounded-2xl border border-white/15">
+              {(
+                [
+                  { id: 'all', label: 'ทั้งหมด' },
+                  { id: 'lender', label: 'ฝั่งผู้ให้กู้' },
+                  { id: 'borrower', label: 'ฝั่งผู้กู้' },
+                ] as const
+              ).map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => {
+                    setRoleFilter(r.id);
+                    setSelectedContractId('all');
+                  }}
+                  className={`px-3 min-h-[32px] rounded-xl text-[11px] font-bold cursor-pointer transition-colors whitespace-nowrap ${
+                    roleFilter === r.id ? 'bg-white text-[#062B59]' : 'text-sky-100 hover:bg-white/10'
+                  }`}
+                >
+                  {r.label}
+                </button>
+              ))}
+            </div>
+          )}
 
           {unreadCount > 0 && (
             <button

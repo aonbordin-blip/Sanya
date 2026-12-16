@@ -10,6 +10,7 @@
 6. **Verified Payment & Disbursement Integrity**: Only the `lenderId` can approve or reject a `LoanPayment`, confirm `disbursementStatus == 'transferred'`, or increment `verifiedPaidTotal`. Borrowers can only submit payments with `status == 'pending_verification'`. Once a payment reaches `'approved'`, it cannot be altered. Rejections require an explicit non-empty reason.
 7. **Server-Side PDF DB Authorization**: Both `/api/pdf/contract` and `/api/pdf/receipt` verify the Firebase ID token, re-fetch authoritative contract/installments/signatures/payment records directly from Firebase DB using the authenticated user's token, confirm `uid` is `lenderId` or `borrowerId`, and refuse receipt generation unless `payment.status == 'approved'`.
 8. **Temporal & ID Integrity**: All `createdAt`, `updatedAt`, `signedAt`, `timestamp` fields must equal `request.time`. All path IDs must match `^[a-zA-Z0-9_-]{1,128}$`.
+9. **Single-Lender Authority**: Only the sole owner recorded at `system/lenderConfig` (or bootstrap lender emails when unconfigured) may create contracts, create/revoke invites, approve payments, close accounts, or list `/borrowers`. Borrowers cannot self-promote to `lender`. `/api/auth/role` verifies Firebase tokens server-side and returns the authoritative role.
 
 ## 2. The "Dirty Dozen" Attack Payloads (All Expected: `PERMISSION_DENIED`)
 

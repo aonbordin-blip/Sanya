@@ -1,0 +1,206 @@
+import React, { useEffect, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Database,
+  Lock,
+  Settings,
+  ShieldCheck,
+} from 'lucide-react';
+import { formatFirestoreErrorMessage } from '../../lib/firebase';
+import {
+  fetchLenderSystemConfig,
+  saveLenderSystemSettings,
+} from '../../lib/firestoreService';
+import { formatThaiDate } from '../../lib/thaiLegal';
+import type { LenderSystemConfig } from '../../types/loan';
+import { RtdbPermissionGuide } from '../RtdbPermissionGuide';
+
+interface LenderSystemSettingsViewProps {
+  lenderUid: string;
+  userEmail: string;
+  lenderDisplayName: string;
+}
+
+export const LenderSystemSettingsView: React.FC<LenderSystemSettingsViewProps> = ({
+  lenderUid,
+  userEmail,
+  lenderDisplayName,
+}) => {
+  const [config, setConfig] = useState<LenderSystemConfig | null>(null);
+  const [displayName, setDisplayName] = useState(lenderDisplayName);
+  const [maxInterestRate, setMaxInterestRate] = useState(15);
+  const [sessionTimeout, setSessionTimeout] = useState(30);
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    void fetchLenderSystemConfig().then((cfg) => {
+      if (cfg) {
+        setConfig(cfg);
+        setDisplayName(cfg.displayName || lenderDisplayName);
+        setMaxInterestRate(cfg.defaultMaxInterestRate ?? 15);
+        setSessionTimeout(cfg.defaultSessionTimeoutMinutes ?? 30);
+      }
+    });
+  }, [lenderDisplayName]);
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setMsg(null);
+    try {
+      await saveLenderSystemSettings(lenderUid, {
+        displayName,
+        defaultMaxInterestRate: maxInterestRate,
+        defaultSessionTimeoutMinutes: sessionTimeout,
+      });
+      const fresh = await fetchLenderSystemConfig();
+      if (fresh) setConfig(fresh);
+      setMsg({ type: 'ok', text: 'บันทึกการตั้งค่าระบบผู้ให้กู้เรียบร้อยแล้ว' });
+    } catch (err) {
+      setMsg({
+        type: 'err',
+        text: `บันทึกไม่สำเร็จ: ${formatFirestoreErrorMessage(err)}`,
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="royal-wave-header rounded-3xl p-5 text-white flex items-center gap-3">
+        <div className="w-11 h-11 rounded-2xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+          <Settings className="w-5 h-5 text-[#E8B94F]" />
+        </div>
+        <div>
+          <h2 className="text-lg sm:text-xl font-bold">ตั้งค่าระบบผู้ให้กู้ (System Settings)</h2>
+          <p className="text-xs text-sky-100">
+            การผูกสิทธิ์ผู้ให้กู้บัญชีเดียว นโยบายเพดานดอกเบี้ยตามกฎหมายไทย และสถานะความปลอดภัยฐานข้อมูล
+          </p>
+        </div>
+      </div>
+
+      {/* Single-Lender Lock Status Card */}
+      <div className="bg-white rounded-3xl p-5 border border-slate-200 space-y-3">
+        <div className="flex items-center gap-2 pb-2.5 border-b border-slate-100 text-[#062B59]">
+          <Lock className="w-4 h-4 text-[#0866D8]" />
+          <h3 className="text-sm font-bold">สถานะบัญชีผู้ให้กู้หลัก (Single-Lender Lock)</h3>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div className="p-3.5 rounded-2xl bg-[#F5F8FC] border border-slate-200">
+            <div className="text-slate-500">อีเมลผู้ให้กู้ที่ล็อกสิทธิ์</div>
+            <div className="font-mono font-bold text-[#062B59] mt-0.5 break-all">
+              {config?.email || userEmail}
+            </div>
+          </div>
+          <div className="p-3.5 rounded-2xl bg-[#F5F8FC] border border-slate-200">
+            <div className="text-slate-500">Firebase UID เจ้าของระบบ</div>
+            <div className="font-mono text-[#062B59] mt-0.5 break-all">
+              {config?.uid || lenderUid}
+            </div>
+          </div>
+          <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200">
+            <div className="text-emerald-800 font-semibold">วันที่ผูกสิทธิ์ระบบ</div>
+            <div className="font-bold text-emerald-900 mt-0.5">
+              {config?.lockedAt ? formatThaiDate(config.lockedAt.slice(0, 10)) : 'ผูกสิทธิ์อัตโนมัติ'}
+            </div>
+          </div>
+        </div>
+        <p className="text-[11px] text-slate-500 leading-relaxed">
+          เพื่อป้องกันการสวมสิทธิ์ ผู้ใช้ใหม่ที่ลงทะเบียนทุกคนจะถูกกำหนดเป็น <strong>ผู้กู้ (Borrower)</strong> โดยอัตโนมัติ และถูกบังคับสิทธิ์ทั้งในระดับ API (`/api/auth/role`), Firestore Rules และ Realtime Database Rules
+        </p>
+      </div>
+
+      {/* Policy Settings Form */}
+      <form
+        onSubmit={handleSave}
+        className="bg-white rounded-3xl p-5 border border-slate-200 space-y-4"
+      >
+        <div className="flex items-center gap-2 pb-2.5 border-b border-slate-100 text-[#062B59]">
+          <ShieldCheck className="w-4 h-4 text-[#0866D8]" />
+          <h3 className="text-sm font-bold">นโยบายสัญญาและความปลอดภัยเริ่มต้น</h3>
+        </div>
+
+        {msg && (
+          <div
+            className={`p-3.5 rounded-2xl border text-xs flex items-start gap-2 ${
+              msg.type === 'ok'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-red-50 border-red-200 text-red-800'
+            }`}
+          >
+            {msg.type === 'ok' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            )}
+            <span>{msg.text}</span>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              ชื่อผู้ให้กู้หลักในระบบ
+            </label>
+            <input
+              type="text"
+              required
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              className="glass-input text-xs"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              เพดานดอกเบี้ยสูงสุด (ไม่เกิน 15% ต่อปี)
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={15}
+              step={0.5}
+              value={maxInterestRate}
+              onChange={(e) => setMaxInterestRate(Math.min(15, Math.max(0, Number(e.target.value) || 0)))}
+              className="glass-input text-xs font-mono"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              เวลาหมดอายุเซสชัน (นาที)
+            </label>
+            <select
+              value={sessionTimeout}
+              onChange={(e) => setSessionTimeout(Number(e.target.value))}
+              className="glass-input text-xs font-semibold"
+            >
+              <option value={15}>15 นาที</option>
+              <option value={30}>30 นาที</option>
+              <option value={60}>60 นาที</option>
+              <option value={120}>120 นาที</option>
+            </select>
+          </div>
+        </div>
+
+        <button
+          type="submit"
+          disabled={saving}
+          className="px-5 min-h-[44px] royal-btn rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
+        >
+          {saving ? 'กำลังบันทึก...' : 'บันทึกการตั้งค่าระบบ'}
+        </button>
+      </form>
+
+      {/* Database Rules Guide */}
+      <div className="bg-white rounded-3xl p-5 border border-slate-200 space-y-3">
+        <div className="flex items-center gap-2 text-[#062B59]">
+          <Database className="w-4 h-4 text-[#0866D8]" />
+          <h3 className="text-sm font-bold">โครงสร้างกฎความปลอดภัย Firebase Realtime Database</h3>
+        </div>
+        <RtdbPermissionGuide />
+      </div>
+    </div>
+  );
+};

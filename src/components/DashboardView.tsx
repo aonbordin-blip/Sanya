@@ -71,6 +71,7 @@ const STATUS_BADGE_CLASSES: Record<DetailedContractStatus, string> = {
 interface DashboardViewProps {
   uid: string;
   workspaceMode: 'lender' | 'borrower';
+  singleRoleMode?: boolean;
   onChangeWorkspaceMode?: (mode: 'lender' | 'borrower') => void;
   contracts: LoanContract[];
   contractRecords: UserContractRecord[];
@@ -94,6 +95,7 @@ type SortKey = 'newest' | 'due_soon' | 'principal_desc' | 'contract_number';
 export const DashboardView: React.FC<DashboardViewProps> = ({
   uid,
   workspaceMode,
+  singleRoleMode = false,
   onChangeWorkspaceMode,
   contracts,
   contractRecords,
@@ -444,34 +446,36 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 bg-white/12 p-1 rounded-2xl border border-white/15">
-            {(
-              [
-                { id: 'lender', label: 'ผู้ให้กู้' },
-                { id: 'borrower', label: 'ผู้กู้' },
-                { id: 'all', label: 'ทั้งหมด' },
-              ] as const
-            ).map((r) => (
-              <button
-                key={r.id}
-                type="button"
-                onClick={() => {
-                  setRoleFilter(r.id);
-                  if (r.id === 'borrower' && categoryTab === 'drafts') {
-                    setCategoryTab('contracts');
-                  }
-                  if (r.id === 'lender' || r.id === 'borrower') {
-                    onChangeWorkspaceMode?.(r.id);
-                  }
-                }}
-                className={`px-3 min-h-[34px] rounded-xl text-[11px] font-bold cursor-pointer transition-colors whitespace-nowrap ${
-                  roleFilter === r.id ? 'bg-white text-[#062B59]' : 'text-sky-100 hover:bg-white/10'
-                }`}
-              >
-                {r.label}
-              </button>
-            ))}
-          </div>
+          {!singleRoleMode && (
+            <div className="flex items-center gap-1 bg-white/12 p-1 rounded-2xl border border-white/15">
+              {(
+                [
+                  { id: 'lender', label: 'ผู้ให้กู้' },
+                  { id: 'borrower', label: 'ผู้กู้' },
+                  { id: 'all', label: 'ทั้งหมด' },
+                ] as const
+              ).map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => {
+                    setRoleFilter(r.id);
+                    if (r.id === 'borrower' && categoryTab === 'drafts') {
+                      setCategoryTab('contracts');
+                    }
+                    if (r.id === 'lender' || r.id === 'borrower') {
+                      onChangeWorkspaceMode?.(r.id);
+                    }
+                  }}
+                  className={`px-3 min-h-[34px] rounded-xl text-[11px] font-bold cursor-pointer transition-colors whitespace-nowrap ${
+                    roleFilter === r.id ? 'bg-white text-[#062B59]' : 'text-sky-100 hover:bg-white/10'
+                  }`}
+                >
+                  {r.label}
+                </button>
+              ))}
+            </div>
+          )}
 
           {roleFilter !== 'borrower' && (
             <button
@@ -974,16 +978,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
             {categoryTab !== 'people' && (
               <>
-                <select
-                  value={roleFilter}
-                  onChange={(e) => setRoleFilter(e.target.value as RoleFilter)}
-                  aria-label="กรองตามบทบาท"
-                  className="glass-input !px-3 !w-auto text-xs font-semibold"
-                >
-                  <option value="all">ทุกบทบาท</option>
-                  <option value="lender">ในฐานะผู้ให้กู้</option>
-                  <option value="borrower">ในฐานะผู้กู้</option>
-                </select>
+                {!singleRoleMode && (
+                  <select
+                    value={roleFilter}
+                    onChange={(e) => setRoleFilter(e.target.value as RoleFilter)}
+                    aria-label="กรองตามบทบาท"
+                    className="glass-input !px-3 !w-auto text-xs font-semibold"
+                  >
+                    <option value="all">ทุกบทบาท</option>
+                    <option value="lender">ในฐานะผู้ให้กู้</option>
+                    <option value="borrower">ในฐานะผู้กู้</option>
+                  </select>
+                )}
 
                 <div className="relative flex items-center">
                   <ArrowUpDown className="w-3.5 h-3.5 text-slate-400 absolute left-3 pointer-events-none" />

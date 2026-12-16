@@ -1,26 +1,40 @@
 import type {
   CustomInstallmentDraft,
   DetailedContractStatus,
+  LenderSystemConfig,
   LoanCalculationResult,
   LoanContract,
   LoanInstallment,
+  LoanPayment,
   RepaymentType,
   UserRole,
 } from '../types/loan';
 
 export const MONTHLY_TERM_PRESETS = [3, 6, 9, 12, 18, 24] as const;
 
-export const REGISTERED_LENDER_EMAILS = ['aon.bordin@gmail.com'] as const;
+export const PRIMARY_LENDER_BOOTSTRAP_EMAILS = [
+  'aon.bordin@gmail.com',
+  'thongban1993@gmail.com',
+] as const;
+
+export const REGISTERED_LENDER_EMAILS = PRIMARY_LENDER_BOOTSTRAP_EMAILS;
 
 export function isRegisteredLenderEmail(email?: string | null): boolean {
   const normalized = (email || '').trim().toLowerCase();
   if (!normalized) return false;
-  return (REGISTERED_LENDER_EMAILS as readonly string[]).includes(normalized);
+  return (PRIMARY_LENDER_BOOTSTRAP_EMAILS as readonly string[]).includes(normalized);
 }
 
-export function resolveRoleForEmail(email?: string | null): UserRole {
-  // ผู้ใช้ที่ยืนยันตัวตนแล้วทุกคนสามารถทำหน้าที่ได้ทั้งผู้ให้กู้และผู้กู้ตามสัญญานั้นๆ
-  return email ? 'lender' : 'borrower';
+export function resolveRoleForEmail(
+  email?: string | null,
+  lenderConfig?: Pick<LenderSystemConfig, 'email'> | null
+): UserRole {
+  const normalized = (email || '').trim().toLowerCase();
+  if (!normalized) return 'borrower';
+  if (lenderConfig?.email) {
+    return lenderConfig.email.trim().toLowerCase() === normalized ? 'lender' : 'borrower';
+  }
+  return isRegisteredLenderEmail(normalized) ? 'lender' : 'borrower';
 }
 
 const THAI_DIGITS = ['ศูนย์', 'หนึ่ง', 'สอง', 'สาม', 'สี่', 'ห้า', 'หก', 'เจ็ด', 'แปด', 'เก้า'];
@@ -671,4 +685,155 @@ export function validateRejectionReason(reason: string): { valid: boolean; error
     };
   }
   return { valid: true };
+}
+
+export function generateBorrowerCode(uid: string): string {
+  const clean = (uid || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+  const short = clean.slice(0, 6).padEnd(6, '0');
+  return `BRW-${short}`;
+}
+
+export function isInstallmentOverdue(
+  inst: Pick<LoanInstallment, 'status' | 'dueDate'>,
+  todayIso = new Date().toISOString().slice(0, 10)
+): boolean {
+  if (inst.status === 'paid' || inst.status === 'pending_verification') return false;
+  if (inst.status === 'overdue') return true;
+  if ((inst.status === 'unpaid' || inst.status === 'partial') && inst.dueDate) {
+    return inst.dueDate < todayIso;
+  }
+  return false;
+}
+
+export function isInstallmentNearDue(
+  inst: Pick<LoanInstallment, 'status' | 'dueDate'>,
+  withinDays = 7,
+  todayIso = new Date().toISOString().slice(0, 10)
+): boolean {
+  if (inst.status === 'paid' || inst.status === 'pending_verification') return false;
+  if (!inst.dueDate) return false;
+  const days = diffDaysBetween(todayIso, inst.dueDate);
+  return days >= 0 && days <= withinDays;
+}
+
+export interface FinancialPortfolioSummary {
+  totalContracts: number;
+  activeContractsCount: number;
+  awaitingSignatureCount: number;
+  completedContractsCount: number;
+  cancelledContractsCount: number;
+  disbursedPrincipalTotal: number;
+  activeRemainingPrincipal: number;
+  scheduledInterestTotal: number;
+  verifiedPaidPrincipal: number;
+  verifiedPaidInterest: number;
+  verifiedPaidTotal: number;
+  totalStampDuty: number;
+  overdueInstallmentsCount: number;
+  overduePrincipalExposure: number;
+  nearDueInstallmentsCount: number;
+  pendingReviewPaymentsCount: number;
+  pendingReviewAmount: number;
+}
+
+export function computeFinancialPortfolioSummary(
+  contracts: LoanContract[],
+  installmentsMap: Record<string, LoanInstallment[]>,
+  paymentsMap: Record<string, LoanPayment[]>,
+  todayIso = new Date().toISOString().slice(0, 10)
+): FinancialPortfolioSummary {
+  let activeContractsCount = 0;
+  let awaitingSignatureCount = 0;
+  let completedContractsCount = 0;
+  let cancelledContractsCount = 0;
+  let disbursedPrincipalTotal = 0;
+  let activeRemainingPrincipal = 0;
+  let scheduledInterestTotal = 0;
+  let verifiedPaidPrincipal = 0;
+  let verifiedPaidInterest = 0;
+  let verifiedPaidTotal = 0;
+  let totalStampDuty = 0;
+  let overdueInstallmentsCount = 0;
+  let overduePrincipalExposure = 0;
+  let nearDueInstallmentsCount = 0;
+  let pendingReviewPaymentsCount = 0;
+  let pendingReviewAmount = 0;
+
+  for (const c of contracts) {
+    if (c.status === 'draft') continue;
+    if (c.status === 'cancelled') {
+      cancelledContractsCount += 1;
+      continue;
+    }
+
+    if (c.status === 'pending_borrower' || c.status === 'pending_lender') {
+      awaitingSignatureCount += 1;
+    } else if (c.status === 'active') {
+      activeContractsCount += 1;
+    } else if (c.status === 'completed') {
+      completedContractsCount += 1;
+    }
+
+    if (c.status === 'active' || c.status === 'completed') {
+      const principal = Number(c.principalAmount) || 0;
+      const paidP = Number(c.verifiedPaidPrincipal) || 0;
+      const paidI = Number(c.verifiedPaidInterest) || 0;
+      const paidT = Number(c.verifiedPaidTotal) || 0;
+
+      disbursedPrincipalTotal = round2(disbursedPrincipalTotal + principal);
+      scheduledInterestTotal = round2(scheduledInterestTotal + (Number(c.totalInterest) || 0));
+      verifiedPaidPrincipal = round2(verifiedPaidPrincipal + paidP);
+      verifiedPaidInterest = round2(verifiedPaidInterest + paidI);
+      verifiedPaidTotal = round2(verifiedPaidTotal + paidT);
+      totalStampDuty = round2(totalStampDuty + (Number(c.stampDutyAmount) || 0));
+
+      if (c.status === 'active') {
+        activeRemainingPrincipal = round2(
+          activeRemainingPrincipal + Math.max(0, principal - paidP)
+        );
+      }
+    }
+
+    const insts = installmentsMap[c.id] || [];
+    if (c.status === 'active') {
+      for (const inst of insts) {
+        if (isInstallmentOverdue(inst, todayIso)) {
+          overdueInstallmentsCount += 1;
+          overduePrincipalExposure = round2(
+            overduePrincipalExposure + Math.max(0, (Number(inst.totalDue) || 0) - (Number(inst.paidAmount) || 0))
+          );
+        } else if (isInstallmentNearDue(inst, 7, todayIso)) {
+          nearDueInstallmentsCount += 1;
+        }
+      }
+    }
+
+    const pays = paymentsMap[c.id] || [];
+    for (const p of pays) {
+      if (p.status === 'pending_verification') {
+        pendingReviewPaymentsCount += 1;
+        pendingReviewAmount = round2(pendingReviewAmount + (Number(p.amount) || 0));
+      }
+    }
+  }
+
+  return {
+    totalContracts: contracts.filter((c) => c.status !== 'draft').length,
+    activeContractsCount,
+    awaitingSignatureCount,
+    completedContractsCount,
+    cancelledContractsCount,
+    disbursedPrincipalTotal,
+    activeRemainingPrincipal,
+    scheduledInterestTotal,
+    verifiedPaidPrincipal,
+    verifiedPaidInterest,
+    verifiedPaidTotal,
+    totalStampDuty,
+    overdueInstallmentsCount,
+    overduePrincipalExposure,
+    nearDueInstallmentsCount,
+    pendingReviewPaymentsCount,
+    pendingReviewAmount,
+  };
 }

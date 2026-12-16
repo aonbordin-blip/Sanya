@@ -11,11 +11,12 @@ import {
 import { formatFirestoreErrorMessage } from '../lib/firebase';
 import { saveUserProfile } from '../lib/firestoreService';
 import { resolveRoleForEmail } from '../lib/thaiLegal';
-import type { UserPublicProfile } from '../types/loan';
+import type { UserPublicProfile, UserRole } from '../types/loan';
 
 interface NotificationSettingsViewProps {
   uid: string;
   userEmail: string;
+  authoritativeRole?: UserRole;
   profile: UserPublicProfile | null;
   onBack: () => void;
   onRefreshProfile: () => Promise<void>;
@@ -24,6 +25,7 @@ interface NotificationSettingsViewProps {
 export const NotificationSettingsView: React.FC<NotificationSettingsViewProps> = ({
   uid,
   userEmail,
+  authoritativeRole,
   profile,
   onBack,
   onRefreshProfile,
@@ -54,7 +56,8 @@ export const NotificationSettingsView: React.FC<NotificationSettingsViewProps> =
     setStatusMsg(null);
     setSaving(true);
     try {
-      const role = resolveRoleForEmail(userEmail || profile?.email);
+      const role =
+        authoritativeRole || profile?.rolePreference || resolveRoleForEmail(userEmail || profile?.email);
       await saveUserProfile(
         uid,
         {

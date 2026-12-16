@@ -83,6 +83,9 @@
         "borrowerAcceptedTerms": { "type": "boolean" },
         "borrowerSignedAt": { "type": "string", "maxLength": 40 },
         "lenderSignedAt": { "type": "string", "maxLength": 40 },
+        "closureType": { "type": "string", "enum": ["early_settlement", "scheduled_completion"] },
+        "closedAt": { "type": "string", "maxLength": 40 },
+        "closedNote": { "type": "string", "maxLength": 500 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -303,7 +306,7 @@
       "type": "object",
       "properties": {
         "recipientUid": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "type": { "type": "string", "enum": ["loan_request_submitted", "loan_request_approved", "loan_request_rejected", "borrower_signed", "lender_signed", "disbursement_transferred", "payment_submitted", "payment_reviewed"] },
+        "type": { "type": "string", "enum": ["loan_request_submitted", "loan_request_approved", "loan_request_rejected", "borrower_signed", "lender_signed", "disbursement_transferred", "payment_submitted", "payment_reviewed", "contract_closed"] },
         "title": { "type": "string", "minLength": 1, "maxLength": 200 },
         "message": { "type": "string", "minLength": 1, "maxLength": 500 },
         "contractId": { "type": "string", "maxLength": 128 },
@@ -312,6 +315,43 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["recipientUid", "type", "title", "message", "isRead", "createdAt"]
+    },
+    "LenderSystemConfig": {
+      "title": "LenderSystemConfig",
+      "description": "Canonical singleton document locking the single system lender account.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 150 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "lockedAt": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "defaultMaxInterestRate": { "type": "number" },
+        "defaultSessionTimeoutMinutes": { "type": "number" }
+      },
+      "required": ["uid", "email", "displayName", "lockedAt"]
+    },
+    "BorrowerRegistryRecord": {
+      "title": "BorrowerRegistryRecord",
+      "description": "Registered borrower record managed by the sole system lender.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "borrowerCode": { "type": "string", "minLength": 4, "maxLength": 30 },
+        "fullName": { "type": "string", "maxLength": 150 },
+        "phone": { "type": "string", "maxLength": 20 },
+        "email": { "type": "string", "maxLength": 150 },
+        "nationalIdMasked": { "type": "string", "maxLength": 20 },
+        "nationalIdHash": { "type": "string", "maxLength": 64 },
+        "registeredAddress": { "type": "string", "maxLength": 500 },
+        "currentAddress": { "type": "string", "maxLength": 500 },
+        "occupation": { "type": "string", "maxLength": 120 },
+        "monthlyIncome": { "type": "number" },
+        "accountStatus": { "type": "string", "enum": ["active", "pending_kyc", "suspended"] },
+        "lenderNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["uid", "borrowerCode", "fullName", "phone", "nationalIdMasked", "nationalIdHash", "accountStatus"]
     }
   },
   "firestore": {
@@ -358,6 +398,14 @@
     "/pdpaRequests/{requestId}": {
       "schema": { "$ref": "#/entities/PdpaRequest" },
       "description": "PDPA data subject rights requests submitted by authenticated users."
+    },
+    "/system/{configDocId}": {
+      "schema": { "$ref": "#/entities/LenderSystemConfig" },
+      "description": "Singleton single-lender identity configuration."
+    },
+    "/borrowers/{borrowerUid}": {
+      "schema": { "$ref": "#/entities/BorrowerRegistryRecord" },
+      "description": "Registered borrower account records accessible by owner and sole system lender."
     }
   }
 }

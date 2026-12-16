@@ -59,6 +59,27 @@ service cloud.firestore {
         && (getContract(contractId).lenderId == request.auth.uid || getContract(contractId).borrowerId == request.auth.uid);
     }
 
+    function isBootstrapLenderEmail() {
+      return isVerifiedUser()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() in ['aon.bordin@gmail.com', 'thongban1993@gmail.com'];
+    }
+
+    function isLender() {
+      return isVerifiedUser()
+        && (
+          (
+            exists(/databases/$(database)/documents/system/lenderConfig)
+            && get(/databases/$(database)/documents/system/lenderConfig).data.uid == request.auth.uid
+          )
+          ||
+          (
+            !exists(/databases/$(database)/documents/system/lenderConfig)
+            && isBootstrapLenderEmail()
+          )
+        );
+    }
+
     // ---------------------------------------------------------
     // Entity Validation Blueprints (Pillar 2)
     // ---------------------------------------------------------
@@ -144,6 +165,7 @@ service cloud.firestore {
         'verifiedPaidInterest', 'verifiedPaidTotal', 'additionalTerms', 'status',
         'version', 'isLocked', 'documentHash', 'borrowerReadAt',
         'borrowerAcceptedTerms', 'borrowerSignedAt', 'lenderSignedAt',
+        'closureType', 'closedAt', 'closedNote',
         'createdAt', 'updatedAt'
       ])
       && isNonEmptyString(data.contractNumber, 10, 30)
@@ -188,6 +210,9 @@ service cloud.firestore {
       && data.borrowerAcceptedTerms is bool
       && (!('borrowerSignedAt' in data) || isOptionalString(data.borrowerSignedAt, 40))
       && (!('lenderSignedAt' in data) || isOptionalString(data.lenderSignedAt, 40))
+      && (!('closureType' in data) || data.closureType in ['early_settlement', 'scheduled_completion'])
+      && (!('closedAt' in data) || isOptionalString(data.closedAt, 40))
+      && (!('closedNote' in data) || isOptionalString(data.closedNote, 500))
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -395,6 +420,46 @@ service cloud.firestore {
       && data.updatedAt is timestamp;
     }
 
+    function isValidLenderSystemConfig(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'lockedAt'])
+      && data.keys().hasOnly([
+        'uid', 'email', 'displayName', 'lockedAt',
+        'defaultMaxInterestRate', 'defaultSessionTimeoutMinutes'
+      ])
+      && isValidId(data.uid)
+      && isNonEmptyString(data.email, 3, 150)
+      && isNonEmptyString(data.displayName, 1, 150)
+      && isNonEmptyString(data.lockedAt, 10, 40)
+      && (!('defaultMaxInterestRate' in data) || (data.defaultMaxInterestRate is number && data.defaultMaxInterestRate >= 0 && data.defaultMaxInterestRate <= 15))
+      && (!('defaultSessionTimeoutMinutes' in data) || (data.defaultSessionTimeoutMinutes is number && data.defaultSessionTimeoutMinutes >= 5 && data.defaultSessionTimeoutMinutes <= 120));
+    }
+
+    function isValidBorrowerRecord(data, borrowerUid) {
+      return data.keys().hasAll([
+        'uid', 'borrowerCode', 'fullName', 'phone', 'nationalIdMasked', 'nationalIdHash', 'accountStatus'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'borrowerCode', 'fullName', 'phone', 'email',
+        'nationalIdMasked', 'nationalIdHash', 'registeredAddress', 'currentAddress',
+        'occupation', 'monthlyIncome', 'accountStatus', 'lenderNote', 'createdAt', 'updatedAt'
+      ])
+      && data.uid == borrowerUid
+      && isNonEmptyString(data.borrowerCode, 4, 30)
+      && isOptionalString(data.fullName, 150)
+      && isOptionalString(data.phone, 20)
+      && (!('email' in data) || isOptionalString(data.email, 150))
+      && isOptionalString(data.nationalIdMasked, 20)
+      && isOptionalString(data.nationalIdHash, 64)
+      && (!('registeredAddress' in data) || isOptionalString(data.registeredAddress, 500))
+      && (!('currentAddress' in data) || isOptionalString(data.currentAddress, 500))
+      && (!('occupation' in data) || isOptionalString(data.occupation, 120))
+      && (!('monthlyIncome' in data) || data.monthlyIncome is number)
+      && data.accountStatus in ['active', 'pending_kyc', 'suspended']
+      && (!('lenderNote' in data) || isOptionalString(data.lenderNote, 500))
+      && (!('createdAt' in data) || isOptionalString(data.createdAt, 40))
+      && (!('updatedAt' in data) || isOptionalString(data.updatedAt, 40));
+    }
+
     // ---------------------------------------------------------
     // Connection Diagnostic
     // ---------------------------------------------------------
@@ -403,19 +468,56 @@ service cloud.firestore {
     }
 
     // ---------------------------------------------------------
+    // Single-Lender System Configuration & Borrower Registry
+    // ---------------------------------------------------------
+    match /system/{configDocId} {
+      allow get: if isVerifiedUser() && configDocId == 'lenderConfig';
+      allow list: if false;
+      allow create: if configDocId == 'lenderConfig'
+        && isBootstrapLenderEmail()
+        && isValidLenderSystemConfig(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().email.lower() == request.auth.token.email.lower();
+      allow update: if configDocId == 'lenderConfig'
+        && isLender()
+        && isValidLenderSystemConfig(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().lockedAt == existing().lockedAt;
+      allow delete: if false;
+    }
+
+    match /borrowers/{borrowerUid} {
+      allow get: if isValidId(borrowerUid) && (isOwner(borrowerUid) || isLender());
+      allow list: if isLender();
+      allow create: if isValidId(borrowerUid)
+        && (isOwner(borrowerUid) || isLender())
+        && isValidBorrowerRecord(incoming(), borrowerUid);
+      allow update: if isValidId(borrowerUid)
+        && (isOwner(borrowerUid) || isLender())
+        && isValidBorrowerRecord(incoming(), borrowerUid)
+        && incoming().uid == existing().uid
+        && incoming().borrowerCode == existing().borrowerCode
+        && (isLender() || (incoming().accountStatus == existing().accountStatus && incoming().lenderNote == existing().lenderNote));
+      allow delete: if false;
+    }
+
+    // ---------------------------------------------------------
     // Users & Isolated PII (Pillar 6)
     // ---------------------------------------------------------
     match /users/{userId} {
-      allow get: if isOwner(userId) && isValidId(userId);
+      allow get: if (isOwner(userId) || isLender()) && isValidId(userId);
       allow list: if false;
       allow create: if isOwner(userId)
         && isValidId(userId)
         && isValidUserPublicProfile(incoming(), userId)
+        && (incoming().rolePreference == 'borrower' || isLender())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isOwner(userId)
         && isValidId(userId)
         && isValidUserPublicProfile(incoming(), userId)
+        && (incoming().rolePreference == 'borrower' || isLender())
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -468,7 +570,7 @@ service cloud.firestore {
     match /invites/{inviteId} {
       allow get: if isVerifiedUser() && isValidId(inviteId);
       allow list: if isVerifiedUser() && existing().lenderId == request.auth.uid;
-      allow create: if isVerifiedUser()
+      allow create: if isLender()
         && isValidId(inviteId)
         && isValidLoanInvite(incoming())
         && incoming().lenderId == request.auth.uid
@@ -522,7 +624,7 @@ service cloud.firestore {
       allow list: if isVerifiedUser()
         && (existing().lenderId == request.auth.uid || existing().borrowerId == request.auth.uid);
 
-      allow create: if isVerifiedUser()
+      allow create: if isLender()
         && isValidId(contractId)
         && isValidLoanContract(incoming())
         && incoming().lenderId == request.auth.uid
@@ -601,15 +703,17 @@ service cloud.firestore {
             && existsAfter(/databases/$(database)/documents/contracts/$(contractId)/signatures/lender)
           )
           ||
-          // Action 5: Lender records verified payment totals on active locked contract
+          // Action 5: Lender records verified payment totals or closes active locked contract
           (
             existing().lenderId == request.auth.uid
+            && isLender()
             && existing().isLocked == true
             && existing().status == 'active'
             && incoming().isLocked == true
             && incoming().status in ['active', 'completed']
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'verifiedPaidPrincipal', 'verifiedPaidInterest', 'verifiedPaidTotal', 'status', 'updatedAt'
+              'verifiedPaidPrincipal', 'verifiedPaidInterest', 'verifiedPaidTotal',
+              'status', 'closureType', 'closedAt', 'closedNote', 'updatedAt'
             ])
           )
           ||
