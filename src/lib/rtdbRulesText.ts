@@ -34,13 +34,49 @@ export const RTDB_RULES_JSON = `{
     "สัญญา": {
       "$contractId": {
         ".read": "auth != null && auth.token.email_verified == true && (data.child('info/lenderId').val() == auth.uid || data.child('info/borrowerId').val() == auth.uid)",
-        ".write": "auth != null && auth.token.email_verified == true && ((!data.exists() && newData.child('info/lenderId').val() == auth.uid && newData.child('info/annualInterestRate').val() <= 15) || (data.exists() && (data.child('info/lenderId').val() == auth.uid || data.child('info/borrowerId').val() == auth.uid)) || (data.exists() && data.child('info/borrowerId').val() == '' && data.child('info/activeInviteId').val() != '' && newData.child('info/borrowerId').val() == auth.uid && newData.child('info/lenderId').val() == data.child('info/lenderId').val() && newData.child('info/principalAmount').val() == data.child('info/principalAmount').val() && newData.child('info/annualInterestRate').val() == data.child('info/annualInterestRate').val()))"
+        ".write": "auth != null && auth.token.email_verified == true && !data.exists() && newData.child('info/lenderId').val() == auth.uid && newData.child('info/annualInterestRate').val() >= 0 && newData.child('info/annualInterestRate').val() <= 15 && newData.child('info/principalAmount').val() > 0 && newData.child('info/principalAmount').val() <= 100000000 && newData.child('info/isLocked').val() == false && (newData.child('info/borrowerId').val() == '' || root.child('คำขอกู้/' + newData.child('info/loanRequestId').val() + '/borrowerUid').val() == newData.child('info/borrowerId').val())",
+        "info": {
+          ".write": "auth != null && auth.token.email_verified == true && data.exists() && ((data.child('lenderId').val() == auth.uid && newData.child('lenderId').val() == data.child('lenderId').val() && newData.child('annualInterestRate').val() >= 0 && newData.child('annualInterestRate').val() <= 15 && (data.child('isLocked').val() == false || (newData.child('isLocked').val() == true && newData.child('principalAmount').val() == data.child('principalAmount').val() && newData.child('borrowerId').val() == data.child('borrowerId').val()))) || (data.child('borrowerId').val() == '' && data.child('activeInviteId').val() != '' && newData.child('borrowerId').val() == auth.uid && newData.child('lenderId').val() == data.child('lenderId').val() && newData.child('principalAmount').val() == data.child('principalAmount').val() && newData.child('annualInterestRate').val() == data.child('annualInterestRate').val() && newData.child('verifiedPaidTotal').val() == data.child('verifiedPaidTotal').val()) || (data.child('borrowerId').val() == auth.uid && data.child('isLocked').val() == false && newData.child('status').val() == 'pending_lender' && newData.child('isLocked').val() == false && newData.child('lenderId').val() == data.child('lenderId').val() && newData.child('borrowerId').val() == data.child('borrowerId').val() && newData.child('principalAmount').val() == data.child('principalAmount').val() && newData.child('annualInterestRate').val() == data.child('annualInterestRate').val() && newData.child('verifiedPaidTotal').val() == data.child('verifiedPaidTotal').val()))"
+        },
+        "installments": {
+          "$instId": {
+            ".write": "auth != null && auth.token.email_verified == true && (root.child('สัญญา/' + $contractId + '/info/lenderId').val() == auth.uid || (root.child('สัญญา/' + $contractId + '/info/borrowerId').val() == auth.uid && data.exists() && newData.child('paidAmount').val() == data.child('paidAmount').val() && ((data.child('borrowerId').val() == '' && newData.child('borrowerId').val() == auth.uid) || newData.child('status').val() == 'pending_verification')))"
+          }
+        },
+        "signatures": {
+          "borrower": {
+            ".write": "auth != null && auth.token.email_verified == true && !data.exists() && root.child('สัญญา/' + $contractId + '/info/borrowerId').val() == auth.uid && newData.child('signerUid').val() == auth.uid && newData.child('signerRole').val() == 'borrower'"
+          },
+          "lender": {
+            ".write": "auth != null && auth.token.email_verified == true && !data.exists() && root.child('สัญญา/' + $contractId + '/info/lenderId').val() == auth.uid && newData.child('signerUid').val() == auth.uid && newData.child('signerRole').val() == 'lender'"
+          }
+        },
+        "payments": {
+          "$paymentId": {
+            ".write": "auth != null && auth.token.email_verified == true && ((!data.exists() && (root.child('สัญญา/' + $contractId + '/info/lenderId').val() == auth.uid || root.child('สัญญา/' + $contractId + '/info/borrowerId').val() == auth.uid) && newData.child('submittedByUid').val() == auth.uid && newData.child('status').val() == 'pending_verification' && newData.child('amount').val() > 0) || (data.exists() && root.child('สัญญา/' + $contractId + '/info/lenderId').val() == auth.uid && data.child('status').val() == 'pending_verification' && (newData.child('status').val() == 'approved' || newData.child('status').val() == 'rejected') && newData.child('amount').val() == data.child('amount').val()))"
+          }
+        },
+        "amendments": {
+          "$amendmentId": {
+            ".write": "auth != null && auth.token.email_verified == true && newData.child('newInterestRate').val() >= 0 && newData.child('newInterestRate').val() <= 15 && ((!data.exists() && root.child('สัญญา/' + $contractId + '/info/lenderId').val() == auth.uid) || (data.exists() && (root.child('สัญญา/' + $contractId + '/info/lenderId').val() == auth.uid || root.child('สัญญา/' + $contractId + '/info/borrowerId').val() == auth.uid)))"
+          }
+        },
+        "auditLogs": {
+          "$logId": {
+            ".write": "auth != null && auth.token.email_verified == true && !data.exists() && newData.child('actorUid').val() == auth.uid && (root.child('สัญญา/' + $contractId + '/info/lenderId').val() == auth.uid || root.child('สัญญา/' + $contractId + '/info/borrowerId').val() == auth.uid || root.child('สัญญา/' + $contractId + '/info/activeInviteId').val() != '')"
+          }
+        },
+        "invites": {
+          "$inviteId": {
+            ".write": "auth != null && auth.token.email_verified == true && (root.child('สัญญา/' + $contractId + '/info/lenderId').val() == auth.uid || (data.exists() && data.child('status').val() == 'active' && data.child('claimedByUid').val() == '' && newData.child('claimedByUid').val() == auth.uid))"
+          }
+        }
       }
     },
     "คำขอกู้": {
       ".read": "auth != null && auth.token.email_verified == true",
       "$requestId": {
-        ".write": "auth != null && auth.token.email_verified == true && ((!data.exists() && newData.child('borrowerUid').val() == auth.uid && newData.child('status').val() == 'pending_review' && (!newData.child('proposedInterestRate').exists() || newData.child('proposedInterestRate').val() <= 15)) || (data.exists() && data.child('borrowerUid').val() == auth.uid && newData.child('borrowerUid').val() == auth.uid && (data.child('status').val() == 'pending_review' || newData.child('status').val() == 'cancelled')) || (data.exists() && (data.child('status').val() == 'pending_review' || data.child('reviewedByUid').val() == auth.uid) && (newData.child('status').val() == 'approved' || newData.child('status').val() == 'rejected') && newData.child('reviewedByUid').val() == auth.uid && (!newData.child('approvedInterestRate').exists() || newData.child('approvedInterestRate').val() <= 15)))"
+        ".write": "auth != null && auth.token.email_verified == true && ((!data.exists() && newData.child('borrowerUid').val() == auth.uid && newData.child('status').val() == 'pending_review' && (!newData.child('proposedInterestRate').exists() || newData.child('proposedInterestRate').val() <= 15)) || (data.exists() && data.child('borrowerUid').val() == auth.uid && newData.child('borrowerUid').val() == auth.uid && (data.child('status').val() == 'pending_review' || data.child('status').val() == 'cancelled')) || (data.exists() && (data.child('status').val() == 'pending_review' || data.child('reviewedByUid').val() == auth.uid) && (newData.child('status').val() == 'approved' || newData.child('status').val() == 'rejected') && newData.child('reviewedByUid').val() == auth.uid && (!newData.child('approvedInterestRate').exists() || newData.child('approvedInterestRate').val() <= 15)))"
       }
     },
     "การแจ้งเตือน": {

@@ -2,11 +2,9 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
-  Check,
   CheckCircle2,
   Clock,
   Headphones,
-  Link2,
   Mail,
   MessageSquare,
   Phone,
@@ -33,17 +31,16 @@ interface ContactUsViewProps {
 }
 
 const INQUIRY_TOPICS = [
-  'สอบถามสถานะคำขอสินเชื่อ',
-  'การลงลายมือชื่ออิเล็กทรอนิกส์',
+  'สอบถามการใช้งานระบบสัญญา',
+  'การสร้างลิงก์เชิญผู้กู้และรหัส 6 หลัก',
+  'การลงลายมือชื่ออิเล็กทรอนิกส์ 2 ฝ่าย',
   'การแจ้งชำระเงิน / ตรวจสอบสลิป',
-  'การดาวน์โหลดเอกสารสัญญา PDF',
+  'การดาวน์โหลดเอกสารสัญญาและใบเสร็จ PDF',
   'แก้ไขข้อมูลส่วนตัว / สิทธิ PDPA',
-  'แจ้งปัญหาการใช้งานระบบ',
 ];
 
 export const ContactUsView: React.FC<ContactUsViewProps> = ({
   uid,
-  role,
   displayName,
   userEmail,
   pii,
@@ -59,7 +56,6 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
     null
   );
   const [inquiries, setInquiries] = useState<SupportInquiry[]>([]);
-  const [copiedLink, setCopiedLink] = useState(false);
 
   useEffect(() => {
     void fetchUserSupportInquiries(uid).then(setInquiries).catch(() => {});
@@ -87,7 +83,7 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
       setMessage('');
       setStatusMsg({
         type: 'ok',
-        text: 'ส่งข้อความติดต่อเจ้าหน้าที่เรียบร้อยแล้ว ระบบบันทึกข้อมูลไว้ให้ท่านเรียบร้อยครับ',
+        text: 'ส่งข้อความติดต่อเจ้าหน้าที่เรียบร้อยแล้ว ระบบได้บันทึกข้อมูลไว้ให้ท่านเรียบร้อยครับ',
       });
     } catch (err: unknown) {
       setStatusMsg({
@@ -96,17 +92,6 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
       });
     } finally {
       setSubmitting(false);
-    }
-  };
-
-  const handleCopyInvitePortal = async () => {
-    const link = `${window.location.origin}/?lender=${encodeURIComponent(uid)}`;
-    try {
-      await navigator.clipboard.writeText(link);
-      setCopiedLink(true);
-      window.setTimeout(() => setCopiedLink(false), 3000);
-    } catch {
-      setStatusMsg({ type: 'ok', text: `ลิงก์ยื่นคำขอกู้: ${link}` });
     }
   };
 
@@ -127,64 +112,42 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
           <div className="min-w-0">
             <h2 className="text-lg sm:text-xl font-bold truncate">ติดต่อเรา</h2>
             <p className="text-xs text-sky-100 truncate">
-              ศูนย์ช่วยเหลือและติดต่อเจ้าหน้าที่ SanyaTrust
+              ศูนย์ช่วยเหลือและติดต่อทีมงาน SanyaTrust
             </p>
           </div>
         </div>
-        <Headphones className="w-6 h-6 text-amber-300 shrink-0" />
+        <Headphones className="w-6 h-6 text-[#E8B94F] shrink-0" />
       </div>
 
       {/* Contact Channels */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-        <div className="bg-white rounded-2xl p-4 border border-sky-100 shadow-xs space-y-1">
-          <div className="flex items-center gap-2 text-xs font-bold text-[#0D47B8]">
+        <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs space-y-1">
+          <div className="flex items-center gap-2 text-xs font-bold text-[#0866D8]">
             <Mail className="w-4 h-4" />
-            <span>อีเมลฝ่ายบริการลูกค้า</span>
+            <span>อีเมลฝ่ายบริการผู้ใช้</span>
           </div>
-          <div className="text-sm font-bold text-[#0F2547] break-all">aon.bordin@gmail.com</div>
+          <div className="text-sm font-bold text-[#062B59] break-all">aon.bordin@gmail.com</div>
           <div className="text-[11px] text-slate-500">ตอบกลับภายใน 24 ชั่วโมงทำการ</div>
         </div>
 
-        <div className="bg-white rounded-2xl p-4 border border-sky-100 shadow-xs space-y-1">
-          <div className="flex items-center gap-2 text-xs font-bold text-[#0D47B8]">
+        <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs space-y-1">
+          <div className="flex items-center gap-2 text-xs font-bold text-[#0866D8]">
             <Clock className="w-4 h-4" />
             <span>เวลาทำการเจ้าหน้าที่</span>
           </div>
-          <div className="text-sm font-bold text-[#0F2547]">จันทร์ – อาทิตย์ · 09:00 – 20:00 น.</div>
-          <div className="text-[11px] text-slate-500">ยื่นคำขอและดูสถานะออนไลน์ได้ 24 ชม.</div>
+          <div className="text-sm font-bold text-[#062B59]">จันทร์ – อาทิตย์ · 09:00 – 20:00 น.</div>
+          <div className="text-[11px] text-slate-500">สร้างสัญญาและตรวจสอบเอกสารได้ 24 ชม.</div>
         </div>
 
-        <div className="bg-white rounded-2xl p-4 border border-sky-100 shadow-xs space-y-1">
-          <div className="flex items-center gap-2 text-xs font-bold text-[#0D47B8]">
+        <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-xs space-y-1">
+          <div className="flex items-center gap-2 text-xs font-bold text-[#0866D8]">
             <Phone className="w-4 h-4" />
-            <span>การแจ้งผลดำเนินการ</span>
+            <span>การแจ้งเตือนในระบบ</span>
           </div>
-          <div className="text-sm font-bold text-[#0F2547]">SMS และกระดิ่งแจ้งเตือนในระบบ</div>
-          <div className="text-[11px] text-slate-500">อัปเดตทันทีเมื่ออนุมัติหรือโอนเงิน</div>
+          <div className="text-sm font-bold text-[#062B59]">กระดิ่งและแถบข้อความสัญญา</div>
+          <div className="text-[11px] text-slate-500">อัปเดตทันทีเมื่อลงนามหรือโอนเงิน</div>
         </div>
       </div>
-
-      {/* Lender Quick Invite Link Tool */}
-      {role === 'lender' && (
-        <div className="bg-[#EEF5FF] rounded-3xl p-5 border border-sky-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-1">
-            <div className="text-sm font-bold text-[#0F2547]">
-              ลิงก์สำหรับส่งให้ผู้กู้ลงทะเบียนและยื่นคำขอกู้ถึงท่านโดยตรง
-            </div>
-            <div className="text-xs text-slate-600">
-              ผู้กู้ที่สมัครผ่านลิงก์นี้จะถูกพาไปหน้ากรอกข้อมูลขอกู้ทันที
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => void handleCopyInvitePortal()}
-            className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] royal-btn text-xs font-bold rounded-2xl cursor-pointer whitespace-nowrap shrink-0"
-          >
-            {copiedLink ? <Check className="w-4 h-4" /> : <Link2 className="w-4 h-4" />}
-            <span>{copiedLink ? 'คัดลอกลิงก์แล้ว' : 'คัดลอกลิงก์รับคำขอกู้'}</span>
-          </button>
-        </div>
-      )}
 
       {statusMsg && (
         <div
@@ -206,10 +169,10 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
       {/* Direct Support Form */}
       <form
         onSubmit={handleSubmit}
-        className="bg-white rounded-3xl p-5 sm:p-6 shadow-[0_14px_34px_-16px_rgba(13,71,184,0.16)] border border-sky-100 space-y-4"
+        className="bg-white rounded-3xl p-5 sm:p-6 shadow-xs border border-slate-200/80 space-y-4"
       >
-        <div className="flex items-center gap-2 text-[#0F2547] pb-2 border-b border-slate-100">
-          <MessageSquare className="w-5 h-5 text-[#0D47B8]" />
+        <div className="flex items-center gap-2 text-[#062B59] pb-2 border-b border-slate-100">
+          <MessageSquare className="w-5 h-5 text-[#0866D8]" />
           <h3 className="text-base font-bold">ส่งข้อความถึงเจ้าหน้าที่</h3>
         </div>
 
@@ -274,7 +237,7 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
               required
               value={message}
               onChange={(e) => setMessage(e.target.value)}
-              placeholder="ระบุเลขที่คำขอ/สัญญา หรือคำถามที่ต้องการให้เจ้าหน้าที่ช่วยตรวจสอบ..."
+              placeholder="ระบุเลขที่สัญญา หรือคำถามที่ต้องการให้เจ้าหน้าที่ช่วยตรวจสอบ..."
               className="glass-input min-h-[92px]"
             />
           </div>
@@ -291,17 +254,17 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
       </form>
 
       {inquiries.length > 0 && (
-        <div className="bg-white rounded-3xl p-5 sm:p-6 border border-sky-100 space-y-3">
-          <h3 className="text-sm font-bold text-[#0F2547]">ประวัติการติดต่อของคุณ</h3>
+        <div className="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200/80 space-y-3">
+          <h3 className="text-sm font-bold text-[#062B59]">ประวัติการติดต่อของคุณ</h3>
           <div className="space-y-2.5">
             {inquiries.map((inq) => (
               <div
                 key={inq.id}
-                className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/70 text-xs space-y-1"
+                className="p-3.5 rounded-2xl bg-[#F5F8FC] border border-slate-200/70 text-xs space-y-1"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-[#0F2547]">{inq.topic}</span>
-                  <span className="text-[#0D47B8] font-semibold">
+                  <span className="font-bold text-[#062B59]">{inq.topic}</span>
+                  <span className="text-[#0866D8] font-semibold">
                     {inq.status === 'resolved' ? 'ดำเนินการแล้ว' : 'รับเรื่องแล้ว'}
                   </span>
                 </div>

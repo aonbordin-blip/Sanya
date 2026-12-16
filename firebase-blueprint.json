@@ -11,6 +11,9 @@
         "pdpaAccepted": { "type": "boolean" },
         "pdpaAcceptedAt": { "type": "string", "maxLength": 40 },
         "sessionTimeoutMinutes": { "type": "number" },
+        "notifyInApp": { "type": "boolean" },
+        "notifyEmail": { "type": "boolean" },
+        "notifyDueReminder": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

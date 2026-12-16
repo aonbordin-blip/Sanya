@@ -1,5 +1,6 @@
 import type {
   CustomInstallmentDraft,
+  DetailedContractStatus,
   LoanCalculationResult,
   LoanContract,
   LoanInstallment,
@@ -18,7 +19,8 @@ export function isRegisteredLenderEmail(email?: string | null): boolean {
 }
 
 export function resolveRoleForEmail(email?: string | null): UserRole {
-  return isRegisteredLenderEmail(email) ? 'lender' : 'borrower';
+  // ผู้ใช้ที่ยืนยันตัวตนแล้วทุกคนสามารถทำหน้าที่ได้ทั้งผู้ให้กู้และผู้กู้ตามสัญญานั้นๆ
+  return email ? 'lender' : 'borrower';
 }
 
 const THAI_DIGITS = ['ศูนย์', 'หนึ่ง', 'สอง', 'สาม', 'สี่', 'ห้า', 'หก', 'เจ็ด', 'แปด', 'เก้า'];
@@ -571,3 +573,102 @@ export const PAYMENT_STATUS_LABELS: Record<string, string> = {
   approved: 'ยืนยันรับชำระแล้ว',
   rejected: 'ปฏิเสธหลักฐาน',
 };
+
+export const DETAILED_CONTRACT_STATUS_LABELS: Record<DetailedContractStatus, string> = {
+  draft: 'ฉบับร่าง',
+  pending_borrower: 'รอผู้กู้ลงนาม',
+  pending_lender: 'รอผู้ให้กู้ลงนาม',
+  signed_ready: 'ลงนามครบแล้ว',
+  repaying: 'กำลังชำระ',
+  completed: 'ชำระครบแล้ว',
+  cancelled: 'ยกเลิก',
+};
+
+export function getDetailedContractStatus(
+  contract: Pick<LoanContract, 'status' | 'verifiedPaidTotal' | 'disbursementStatus'>
+): DetailedContractStatus {
+  if (contract.status === 'draft') return 'draft';
+  if (contract.status === 'pending_borrower') return 'pending_borrower';
+  if (contract.status === 'pending_lender') return 'pending_lender';
+  if (contract.status === 'completed') return 'completed';
+  if (contract.status === 'cancelled') return 'cancelled';
+  const hasStartedRepayment =
+    (Number(contract.verifiedPaidTotal) || 0) > 0 ||
+    contract.disbursementStatus === 'transferred';
+  return hasStartedRepayment ? 'repaying' : 'signed_ready';
+}
+
+export interface InstallmentWithRemaining extends LoanInstallment {
+  remainingPrincipalAfter: number;
+}
+
+export function computeInstallmentsWithRemainingPrincipal(
+  principalAmount: number,
+  installments: LoanInstallment[]
+): InstallmentWithRemaining[] {
+  const sorted = [...installments].sort((a, b) => a.installmentNumber - b.installmentNumber);
+  let remaining = round2(Math.max(0, Number(principalAmount) || 0));
+  return sorted.map((inst) => {
+    remaining = round2(Math.max(0, remaining - (Number(inst.principalDue) || 0)));
+    return {
+      ...inst,
+      remainingPrincipalAfter: remaining,
+    };
+  });
+}
+
+const ALLOWED_IMAGE_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+]);
+
+export function validateImageUploadFile(
+  file: File,
+  maxBytes = 10 * 1024 * 1024
+): { valid: boolean; error?: string } {
+  const mime = (file.type || '').toLowerCase().trim();
+  if (!ALLOWED_IMAGE_MIME_TYPES.has(mime)) {
+    return {
+      valid: false,
+      error: 'รองรับเฉพาะไฟล์รูปภาพ JPEG, PNG หรือ WebP เท่านั้น',
+    };
+  }
+  if (file.size <= 0 || file.size > maxBytes) {
+    return {
+      valid: false,
+      error: `ขนาดไฟล์รูปภาพต้องไม่เกิน ${Math.round(maxBytes / (1024 * 1024))} MB`,
+    };
+  }
+  return { valid: true };
+}
+
+export function validateImageDataUrl(
+  dataUrl: string,
+  maxChars = 480000
+): { valid: boolean; error?: string } {
+  const trimmed = (dataUrl || '').trim();
+  if (!trimmed) {
+    return { valid: false, error: 'ไม่พบข้อมูลรูปภาพหลักฐาน' };
+  }
+  const match = /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.exec(trimmed);
+  if (!match) {
+    return { valid: false, error: 'รูปแบบข้อมูลรูปภาพไม่ถูกต้องหรือไม่ได้รับอนุญาต' };
+  }
+  if (trimmed.length > maxChars) {
+    return { valid: false, error: 'ขนาดรูปภาพหลังบีบอัดเกินขีดจำกัดที่กำหนด' };
+  }
+  return { valid: true };
+}
+
+export function validateRejectionReason(reason: string): { valid: boolean; error?: string } {
+  const trimmed = (reason || '').trim();
+  if (trimmed.length < 3) {
+    return {
+      valid: false,
+      error: 'กรุณาระบุเหตุผลการปฏิเสธหลักฐานการชำระเงินอย่างน้อย 3 ตัวอักษร',
+    };
+  }
+  return { valid: true };
+}

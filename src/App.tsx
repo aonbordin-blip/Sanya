@@ -7,17 +7,15 @@ import {
   Calendar,
   FilePlus2,
   FileText,
-  HandCoins,
-  Headphones,
   Home,
   LogOut,
   Menu,
+  MessageSquare,
   User as UserIcon,
   X,
 } from 'lucide-react';
 import { AboutUsView } from './components/AboutUsView';
 import { AuthScreen, PENDING_SIGNUP_STORAGE_KEY } from './components/AuthScreen';
-import { BorrowerLoanRequestView } from './components/BorrowerLoanRequestView';
 import { ContactUsView } from './components/ContactUsView';
 import { ContractDetailView } from './components/ContractDetailView';
 import { ContractWizard } from './components/ContractWizard';
@@ -27,6 +25,7 @@ import { FaqView } from './components/FaqView';
 import { HomeDashboardView } from './components/HomeDashboardView';
 import { InviteVerifyView } from './components/InviteVerifyView';
 import { LoanCalculatorView } from './components/LoanCalculatorView';
+import { MessagesView } from './components/MessagesView';
 import { NotificationSettingsView } from './components/NotificationSettingsView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallBanner';
 import { ProfileAndPdpaView } from './components/ProfileAndPdpaView';
@@ -38,25 +37,21 @@ import { auth, formatFirestoreErrorMessage } from './lib/firebase';
 import {
   deleteDraftContract,
   ensureUserAccountInRtdb,
-  fetchContractDetailBundle,
   loadUserPrivatePII,
   loadUserProfile,
   markAllNotificationsRead,
   markNotificationRead,
   saveUserPrivatePII,
   saveUserProfile,
-  subscribeIncomingLoanRequests,
   subscribePersonDirectory,
   subscribeUserContractRecords,
   subscribeUserContracts,
   subscribeUserNotifications,
-  syncBorrowerApprovedContractToUserCategories,
 } from './lib/firestoreService';
 import { resolveRoleForEmail } from './lib/thaiLegal';
 import type {
   AppNotification,
   LoanContract,
-  LoanRequest,
   PersonDirectoryEntry,
   UserContractRecord,
   UserPrivatePII,
@@ -67,10 +62,10 @@ import type {
 type ActiveRoute =
   | { name: 'home' }
   | { name: 'history' }
-  | { name: 'apply' }
   | { name: 'create'; draftId?: string }
   | { name: 'calculator' }
   | { name: 'schedule' }
+  | { name: 'messages' }
   | { name: 'profile' }
   | { name: 'personal-info' }
   | { name: 'notifications' }
@@ -97,7 +92,6 @@ function MainApp() {
   const [contracts, setContracts] = useState<LoanContract[]>([]);
   const [contractRecords, setContractRecords] = useState<UserContractRecord[]>([]);
   const [people, setPeople] = useState<PersonDirectoryEntry[]>([]);
-  const [loanRequests, setLoanRequests] = useState<LoanRequest[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [prefillBorrower, setPrefillBorrower] = useState<PersonDirectoryEntry | null>(null);
   const [calcPlanPrefill, setCalcPlanPrefill] = useState<{
@@ -106,6 +100,7 @@ function MainApp() {
   } | null>(null);
   const [dataLoading, setDataLoading] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [legacyLinkNotice, setLegacyLinkNotice] = useState(false);
 
   const [pendingInviteToken, setPendingInviteToken] = useState<string | null>(() => {
     const params = new URLSearchParams(window.location.search);
@@ -133,8 +128,7 @@ function MainApp() {
     return { name: 'home' };
   });
 
-  const redirectedFromLenderLinkRef = useRef(false);
-  const syncedBorrowerContractsRef = useRef<Set<string>>(new Set());
+  const handledLegacyLinkRef = useRef(false);
 
   // Subscribe to Firebase Auth state
   useEffect(() => {
@@ -170,9 +164,7 @@ function MainApp() {
       setContracts([]);
       setContractRecords([]);
       setPeople([]);
-      setLoanRequests([]);
       setNotifications([]);
-      syncedBorrowerContractsRef.current.clear();
       return;
     }
 
@@ -195,12 +187,13 @@ function MainApp() {
           loadUserPrivatePII(uid),
         ]);
 
-        // Hydrate registration fields (firstName, lastName, phone) saved during AuthScreen signup
+        // Hydrate registration fields saved during AuthScreen signup
         try {
           const pendingRaw = window.localStorage.getItem(PENDING_SIGNUP_STORAGE_KEY);
           if (pendingRaw) {
             const parsed = JSON.parse(pendingRaw) as PendingSignupPayload;
-            const full = `${parsed.firstName || ''} ${parsed.lastName || ''}`.trim() ||
+            const full =
+              `${parsed.firstName || ''} ${parsed.lastName || ''}`.trim() ||
               user.displayName ||
               loadedProf?.displayName ||
               'ผู้ใช้งาน';
@@ -250,13 +243,10 @@ function MainApp() {
         setProfile(loadedProf);
         setPii(loadedPii);
 
-        if (
-          pendingLenderUid &&
-          resolvedRole === 'borrower' &&
-          !redirectedFromLenderLinkRef.current
-        ) {
-          redirectedFromLenderLinkRef.current = true;
-          setRoute((prev) => (prev.name === 'home' ? { name: 'apply' } : prev));
+        if (pendingLenderUid && !handledLegacyLinkRef.current) {
+          handledLegacyLinkRef.current = true;
+          setPendingLenderUid(null);
+          setLegacyLinkNotice(true);
         }
       } catch (err: unknown) {
         setSyncError(`ไม่สามารถเชื่อมต่อข้อมูลบัญชีผู้ใช้ได้: ${formatFirestoreErrorMessage(err)}`);
@@ -295,15 +285,6 @@ function MainApp() {
       }
     );
 
-    const unsubRequests = subscribeIncomingLoanRequests(
-      (reqs) => {
-        setLoanRequests(reqs);
-      },
-      (err: unknown) => {
-        setSyncError(`ไม่สามารถซิงค์คำขอกู้ได้: ${formatFirestoreErrorMessage(err)}`);
-      }
-    );
-
     const unsubNotifs = subscribeUserNotifications(
       uid,
       (items) => {
@@ -318,42 +299,9 @@ function MainApp() {
       unsubContracts();
       unsubRecords();
       unsubPeople();
-      unsubRequests();
       unsubNotifs();
     };
   }, [authReady, uid, emailVerified, user, authRefreshTick, pendingInviteToken, pendingLenderUid]);
-
-  // Automatically sync approved borrower contracts into borrower's RTDB categories
-  useEffect(() => {
-    if (!uid || !emailVerified || loanRequests.length === 0) return;
-
-    const myApproved = loanRequests.filter(
-      (r) =>
-        r.borrowerUid === uid &&
-        r.status === 'approved' &&
-        Boolean(r.contractId) &&
-        !syncedBorrowerContractsRef.current.has(r.contractId!)
-    );
-
-    if (myApproved.length === 0) return;
-
-    for (const req of myApproved) {
-      const cid = req.contractId!;
-      syncedBorrowerContractsRef.current.add(cid);
-      const localContract = contracts.find((c) => c.id === cid);
-      if (localContract) {
-        void syncBorrowerApprovedContractToUserCategories(uid, localContract);
-      } else {
-        void fetchContractDetailBundle(cid).then((bundle) => {
-          if (bundle?.contract) {
-            void syncBorrowerApprovedContractToUserCategories(uid, bundle.contract);
-          } else {
-            syncedBorrowerContractsRef.current.delete(cid);
-          }
-        });
-      }
-    }
-  }, [uid, emailVerified, loanRequests, contracts]);
 
   const handleSignOut = useCallback(async () => {
     await clearAppCaches();
@@ -395,7 +343,7 @@ function MainApp() {
     if (!keepPrefill) {
       setPrefillBorrower(null);
     }
-    if (next.name !== 'apply') {
+    if (next.name !== 'create' && next.name !== 'calculator') {
       setCalcPlanPrefill(null);
     }
     setRoute(next);
@@ -437,9 +385,9 @@ function MainApp() {
 
   if (!authReady) {
     return (
-      <div className="min-h-dvh flex items-center justify-center p-4">
-        <div className="bg-white rounded-3xl px-8 py-7 text-center space-y-3 shadow-lg border border-sky-100">
-          <div className="w-8 h-8 border-2 border-[#0D47B8] border-t-transparent rounded-full animate-spin mx-auto" />
+      <div className="min-h-dvh flex items-center justify-center p-4 bg-[#F5F8FC]">
+        <div className="bg-white rounded-3xl px-8 py-7 text-center space-y-3 shadow-lg border border-slate-200/80">
+          <div className="w-8 h-8 border-2 border-[#0866D8] border-t-transparent rounded-full animate-spin mx-auto" />
           <p className="text-xs font-medium text-slate-700">
             กำลังตรวจสอบสถานะการเข้าสู่ระบบ...
           </p>
@@ -480,19 +428,19 @@ function MainApp() {
     route.name === 'home'
       ? 'หน้าหลัก'
       : route.name === 'history'
-        ? 'ประวัติและสถานะ'
-        : route.name === 'apply'
-          ? 'สมัครสินเชื่อ'
-          : route.name === 'create'
-            ? route.draftId
-              ? 'แก้ไขแบบร่าง'
-              : 'สร้างสัญญา'
-            : route.name === 'calculator'
-              ? 'เครื่องคำนวณค่างวด'
-              : route.name === 'schedule'
-                ? 'ตารางการชำระเงิน'
+        ? 'สัญญา'
+        : route.name === 'create'
+          ? route.draftId
+            ? 'แก้ไขแบบร่างสัญญา'
+            : 'สร้างสัญญาใหม่'
+          : route.name === 'calculator'
+            ? 'เครื่องคำนวณค่างวด'
+            : route.name === 'schedule'
+              ? 'การชำระเงินและตารางงวด'
+              : route.name === 'messages'
+                ? 'ข้อความและการแจ้งเตือน'
                 : route.name === 'profile'
-                  ? 'โปรไฟล์ของฉัน'
+                  ? 'โปรไฟล์'
                   : route.name === 'personal-info'
                     ? 'ข้อมูลส่วนตัว'
                     : route.name === 'notifications'
@@ -505,41 +453,50 @@ function MainApp() {
                             ? 'เกี่ยวกับเรา'
                             : route.name === 'contract'
                               ? 'รายละเอียดสัญญา'
-                              : 'ยืนยันลิงก์เชิญ';
+                              : 'ยืนยันคำเชิญทำสัญญา';
 
   const sidebarItems: Array<{
     id: ActiveRoute['name'];
     label: string;
     icon: React.FC<{ className?: string }>;
+    badge?: number;
   }> = [
     { id: 'home', label: 'หน้าหลัก', icon: Home },
-    role === 'borrower'
-      ? { id: 'apply', label: 'สมัครสินเชื่อ', icon: HandCoins }
-      : { id: 'create', label: 'สร้างสัญญาใหม่', icon: FilePlus2 },
+    { id: 'history', label: 'รายการสัญญา', icon: FileText },
+    { id: 'create', label: 'สร้างสัญญาใหม่', icon: FilePlus2 },
+    { id: 'schedule', label: 'การชำระเงิน', icon: Calendar },
+    { id: 'messages', label: 'ข้อความ', icon: MessageSquare, badge: unreadCount },
     { id: 'calculator', label: 'เครื่องคำนวณค่างวด', icon: Calculator },
-    { id: 'history', label: 'สถานะและประวัติ', icon: FileText },
-    { id: 'schedule', label: 'ตารางการชำระเงิน', icon: Calendar },
-    { id: 'profile', label: 'โปรไฟล์ของฉัน', icon: UserIcon },
-    { id: 'contact', label: 'ติดต่อเรา', icon: Headphones },
+    { id: 'profile', label: 'โปรไฟล์', icon: UserIcon },
   ];
 
-  // Exact Screen 4 & Screen 8 4-Tab Mobile Bottom Bar
+  // Phase 5: Exact 5-Tab Mobile Bottom Bar (1. หน้าหลัก, 2. สัญญา, 3. การชำระเงิน, 4. ข้อความ, 5. โปรไฟล์)
   const mobileBottomTabs = [
     {
       id: 'home' as const,
       label: 'หน้าหลัก',
       icon: Home,
-      isActive:
-        route.name === 'home' ||
-        route.name === 'apply' ||
-        route.name === 'create' ||
-        route.name === 'calculator',
+      isActive: route.name === 'home' || route.name === 'calculator',
     },
     {
       id: 'history' as const,
-      label: 'ประวัติ',
+      label: 'สัญญา',
       icon: FileText,
-      isActive: route.name === 'history' || route.name === 'contract',
+      isActive:
+        route.name === 'history' || route.name === 'create' || route.name === 'contract',
+    },
+    {
+      id: 'schedule' as const,
+      label: 'การชำระเงิน',
+      icon: Calendar,
+      isActive: route.name === 'schedule',
+    },
+    {
+      id: 'messages' as const,
+      label: 'ข้อความ',
+      icon: MessageSquare,
+      badge: unreadCount,
+      isActive: route.name === 'messages',
     },
     {
       id: 'profile' as const,
@@ -549,15 +506,9 @@ function MainApp() {
         route.name === 'profile' ||
         route.name === 'personal-info' ||
         route.name === 'notifications' ||
+        route.name === 'contact' ||
         route.name === 'faq' ||
-        route.name === 'about' ||
-        route.name === 'schedule',
-    },
-    {
-      id: 'contact' as const,
-      label: 'ติดต่อ',
-      icon: Headphones,
-      isActive: route.name === 'contact',
+        route.name === 'about',
     },
   ];
 
@@ -567,7 +518,7 @@ function MainApp() {
     if (notif.contractId) {
       navigate({ name: 'contract', contractId: notif.contractId });
     } else {
-      navigate({ name: 'history' });
+      navigate({ name: 'messages' });
     }
   };
 
@@ -576,22 +527,23 @@ function MainApp() {
   };
 
   return (
-    <div className="min-h-dvh flex bg-[#F4F8FF]">
-      {/* Desktop Sidebar */}
+    <div className="min-h-dvh flex bg-[#F5F8FC]">
+      {/* Desktop Sidebar (#062B59 Navy) */}
       <aside className="no-print hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 glass-dark text-white justify-between sticky top-0 h-dvh">
         <div>
           <div className="h-16 px-5 flex items-center gap-2.5 border-b border-white/10">
             <img
               src="/app-icon.png?v=2"
               alt="SanyaTrust"
-              className="w-9 h-9 rounded-xl object-cover shrink-0 bg-white/95 p-0.5"
+              className="w-9 h-9 rounded-xl object-cover shrink-0 bg-white p-0.5"
             />
             <div className="min-w-0">
               <span className="font-display text-lg font-bold tracking-tight block leading-none">
-                SanyaTrust
+                <span className="text-white">Sanya</span>
+                <span className="text-[#E8B94F]">Trust</span>
               </span>
-              <span className="text-[10px] text-amber-300 font-medium block mt-0.5 truncate">
-                เชื่อมั่นได้...ในทุกการเงิน
+              <span className="text-[10px] text-sky-200 font-medium block mt-0.5 truncate">
+                จัดการสัญญากู้ยืมอย่างมั่นใจ
               </span>
             </div>
           </div>
@@ -605,6 +557,7 @@ function MainApp() {
                 (item.id === 'profile' &&
                   (route.name === 'personal-info' ||
                     route.name === 'notifications' ||
+                    route.name === 'contact' ||
                     route.name === 'faq' ||
                     route.name === 'about'));
               return (
@@ -612,14 +565,21 @@ function MainApp() {
                   key={item.id}
                   type="button"
                   onClick={() => navigate({ name: item.id } as ActiveRoute)}
-                  className={`w-full flex items-center gap-3 px-3.5 min-h-[44px] rounded-2xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                  className={`w-full flex items-center justify-between gap-2 px-3.5 min-h-[44px] rounded-2xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                     active
-                      ? 'bg-[#1B66EA] text-white shadow-[0_8px_20px_-8px_rgba(27,102,234,0.85)] border border-sky-300/35'
+                      ? 'bg-[#0866D8] text-white shadow-[0_8px_20px_-8px_rgba(8,102,216,0.85)] border border-white/20'
                       : 'text-slate-200 hover:bg-white/10 hover:text-white'
                   }`}
                 >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span>{item.label}</span>
+                  <span className="flex items-center gap-3 min-w-0">
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {typeof item.badge === 'number' && item.badge > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-[#E8B94F] text-[#062B59] text-[10px] font-bold tabular-nums">
+                      {item.badge > 99 ? '99+' : item.badge}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -630,8 +590,8 @@ function MainApp() {
           <div className="px-2">
             <div className="text-xs font-semibold text-white truncate">{displayName}</div>
             <div className="text-[11px] text-slate-300 truncate">{user.email}</div>
-            <div className="text-[10px] text-amber-300 mt-0.5">
-              {role === 'borrower' ? 'บัญชีผู้กู้' : 'ผู้ให้กู้หลัก (Lender)'}
+            <div className="text-[10px] text-[#E8B94F] mt-0.5">
+              บัญชีคู่สัญญาส่วนบุคคล
             </div>
           </div>
           <button
@@ -669,7 +629,7 @@ function MainApp() {
                     <img
                       src="/app-icon.png?v=2"
                       alt="SanyaTrust"
-                      className="w-9 h-9 rounded-xl object-cover shrink-0 bg-white/95 p-0.5"
+                      className="w-9 h-9 rounded-xl object-cover shrink-0 bg-white p-0.5"
                     />
                     <div className="min-w-0">
                       <span className="font-display text-lg font-bold block">SanyaTrust</span>
@@ -696,14 +656,21 @@ function MainApp() {
                         key={item.id}
                         type="button"
                         onClick={() => navigate({ name: item.id } as ActiveRoute)}
-                        className={`w-full flex items-center gap-3 px-3.5 min-h-[44px] rounded-2xl text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                        className={`w-full flex items-center justify-between gap-2 px-3.5 min-h-[44px] rounded-2xl text-xs font-semibold cursor-pointer whitespace-nowrap ${
                           active
-                            ? 'bg-[#1B66EA] text-white border border-sky-300/35'
+                            ? 'bg-[#0866D8] text-white border border-white/20'
                             : 'text-slate-200 hover:bg-white/10'
                         }`}
                       >
-                        <Icon className="w-4 h-4 shrink-0" />
-                        <span>{item.label}</span>
+                        <span className="flex items-center gap-3">
+                          <Icon className="w-4 h-4 shrink-0" />
+                          <span>{item.label}</span>
+                        </span>
+                        {typeof item.badge === 'number' && item.badge > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-[#E8B94F] text-[#062B59] text-[10px] font-bold">
+                            {item.badge}
+                          </span>
+                        )}
                       </button>
                     );
                   })}
@@ -724,7 +691,7 @@ function MainApp() {
 
       {/* Main Content Shell */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Royal Blue Branded Top Header (Matching Screen 4) */}
+        {/* Top Header */}
         <header className="no-print sticky top-0 z-30 h-16 pt-safe royal-wave-header text-white px-3.5 sm:px-8 flex items-center justify-between gap-2 shrink-0 shadow-md">
           <div className="flex items-center gap-2 min-w-0">
             <button
@@ -750,8 +717,8 @@ function MainApp() {
                   <span className="lg:hidden">SanyaTrust</span>
                   <span className="hidden lg:inline">{breadcrumbLabel}</span>
                 </div>
-                <div className="text-[10px] sm:text-[11px] text-amber-300 font-medium truncate">
-                  {route.name === 'home' ? 'เชื่อมั่นได้...ในทุกการเงิน' : breadcrumbLabel}
+                <div className="text-[10px] sm:text-[11px] text-[#E8B94F] font-medium truncate">
+                  {route.name === 'home' ? 'จัดการสัญญากู้ยืมอย่างมั่นใจ' : breadcrumbLabel}
                 </div>
               </div>
             </button>
@@ -770,32 +737,25 @@ function MainApp() {
               >
                 <Bell className="w-4 h-4" />
                 {unreadCount > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#E8B94F] text-[#062B59] text-[10px] font-extrabold flex items-center justify-center tabular-nums">
                     {unreadCount > 9 ? '9+' : unreadCount}
                   </span>
                 )}
               </button>
 
               {notifMenuOpen && (
-                <div className="absolute right-0 mt-2 w-80 max-w-[90vw] bg-white text-[#0F2547] rounded-2xl shadow-2xl border border-sky-100 p-3 z-50 space-y-2">
+                <div className="absolute right-0 mt-2 w-80 max-w-[90vw] bg-white text-[#062B59] rounded-2xl shadow-2xl border border-slate-200 p-3 z-50 space-y-2">
                   <div className="flex items-center justify-between px-1 pb-2 border-b border-slate-100">
-                    <span className="text-xs font-bold text-[#0F2547]">
+                    <span className="text-xs font-bold text-[#062B59]">
                       การแจ้งเตือน ({unreadCount} ใหม่)
                     </span>
-                    {unreadCount > 0 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void markAllNotificationsRead(
-                            user.uid,
-                            notifications.filter((n) => !n.isRead).map((n) => n.id)
-                          )
-                        }
-                        className="text-[11px] font-semibold text-[#0D47B8] hover:underline cursor-pointer"
-                      >
-                        อ่านทั้งหมด
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => navigate({ name: 'messages' })}
+                      className="text-[11px] font-semibold text-[#0866D8] hover:underline cursor-pointer"
+                    >
+                      ดูทั้งหมด
+                    </button>
                   </div>
                   {notifications.length === 0 ? (
                     <p className="text-xs text-slate-500 py-4 text-center">
@@ -803,16 +763,16 @@ function MainApp() {
                     </p>
                   ) : (
                     <div className="max-h-72 overflow-y-auto divide-y divide-slate-100">
-                      {notifications.slice(0, 12).map((n) => (
+                      {notifications.slice(0, 8).map((n) => (
                         <button
                           key={n.id}
                           type="button"
                           onClick={() => handleNotificationClick(n)}
                           className={`w-full text-left p-2.5 rounded-xl transition-colors cursor-pointer space-y-0.5 ${
-                            n.isRead ? 'hover:bg-slate-50 opacity-80' : 'bg-sky-50 hover:bg-sky-100/70'
+                            n.isRead ? 'hover:bg-slate-50 opacity-80' : 'bg-[#EAF4FF] hover:bg-sky-100/70'
                           }`}
                         >
-                          <div className="text-xs font-bold text-[#0F2547] line-clamp-1">
+                          <div className="text-xs font-bold text-[#062B59] line-clamp-1">
                             {n.title}
                           </div>
                           <div className="text-[11px] text-slate-600 line-clamp-2 leading-relaxed">
@@ -828,20 +788,11 @@ function MainApp() {
 
             <button
               type="button"
-              onClick={() => navigate({ name: role === 'borrower' ? 'apply' : 'create' })}
-              className="hidden sm:inline-flex items-center gap-1.5 px-4 min-h-[40px] bg-white text-[#0D47B8] hover:bg-sky-50 text-xs font-bold rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
+              onClick={() => navigate({ name: 'create' })}
+              className="hidden sm:inline-flex items-center gap-1.5 px-4 min-h-[40px] bg-white text-[#062B59] hover:bg-[#EAF4FF] text-xs font-bold rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
             >
-              {role === 'borrower' ? (
-                <>
-                  <HandCoins className="w-3.5 h-3.5" />
-                  <span>ขอสินเชื่อ</span>
-                </>
-              ) : (
-                <>
-                  <FilePlus2 className="w-3.5 h-3.5" />
-                  <span>สร้างสัญญาใหม่</span>
-                </>
-              )}
+              <FilePlus2 className="w-3.5 h-3.5 text-[#0866D8]" />
+              <span>สร้างสัญญาใหม่</span>
             </button>
           </div>
         </header>
@@ -860,6 +811,22 @@ function MainApp() {
               className="px-3 min-h-[36px] bg-amber-700 text-white rounded-xl text-xs font-semibold cursor-pointer whitespace-nowrap"
             >
               ใช้งานต่อ
+            </button>
+          </div>
+        )}
+
+        {legacyLinkNotice && (
+          <div className="no-print bg-[#EAF4FF] border-b border-[#0866D8]/25 px-4 sm:px-6 py-2.5 text-xs text-[#062B59] flex items-center justify-between gap-3">
+            <span>
+              SanyaTrust ใช้ระบบจัดทำสัญญาและส่งคำเชิญผู้กู้โดยตรง หากท่านเป็นผู้กู้ กรุณาขอรับลิงก์เชิญเฉพาะสัญญา (?invite=...) จากผู้ให้กู้ของท่าน
+            </span>
+            <button
+              type="button"
+              onClick={() => setLegacyLinkNotice(false)}
+              aria-label="ปิดข้อความแจ้ง"
+              className="p-1 text-[#062B59] hover:bg-white rounded-lg cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
             </button>
           </div>
         )}
@@ -889,11 +856,11 @@ function MainApp() {
           </div>
         )}
 
-        {/* PDPA Initial Consent Gate if user hasn't accepted */}
+        {/* PDPA Initial Consent Gate */}
         {!dataLoading && (!profile || !profile.pdpaAccepted) && (
           <div className="no-print px-3.5 sm:px-8 pt-4 max-w-6xl w-full mx-auto">
-            <div className="bg-white rounded-2xl border border-sky-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
-              <div className="text-xs text-sky-950 leading-relaxed">
+            <div className="bg-white rounded-2xl border border-[#0866D8]/25 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+              <div className="text-xs text-[#062B59] leading-relaxed">
                 <strong>ประกาศความเป็นส่วนตัว (PDPA พ.ศ. 2562):</strong>{' '}
                 ระบบจะจัดเก็บและประมวลผลข้อมูลส่วนบุคคลของท่านเฉพาะเพื่อการจัดทำสัญญากู้ยืมเงิน การยืนยันตัวตนลงนาม และการตรวจสอบหลักฐานชำระเงินระหว่างคู่สัญญาเท่านั้น
               </div>
@@ -920,16 +887,12 @@ function MainApp() {
               >
                 <HomeDashboardView
                   uid={user.uid}
-                  role={role}
                   displayName={displayName}
                   contracts={contracts}
-                  loanRequests={loanRequests}
-                  onGoApply={() => navigate({ name: 'apply' })}
                   onGoCreateContract={() => navigate({ name: 'create' })}
-                  onGoCalculator={() => navigate({ name: 'calculator' })}
-                  onGoHistoryStatus={() => navigate({ name: 'history' })}
+                  onGoContracts={() => navigate({ name: 'history' })}
                   onGoSchedule={() => navigate({ name: 'schedule' })}
-                  onGoContact={() => navigate({ name: 'contact' })}
+                  onGoCalculator={() => navigate({ name: 'calculator' })}
                   onSelectContract={(id) => navigate({ name: 'contract', contractId: id })}
                 />
               </motion.div>
@@ -945,18 +908,12 @@ function MainApp() {
               >
                 <DashboardView
                   uid={user.uid}
-                  role={role}
-                  userEmail={user.email || ''}
-                  displayName={displayName}
-                  userPii={pii}
                   contracts={contracts}
                   contractRecords={contractRecords}
                   people={people}
-                  loanRequests={loanRequests}
                   notifications={notifications}
                   loading={dataLoading}
                   onCreateNew={() => navigate({ name: 'create' })}
-                  onOpenLoanRequestForm={() => navigate({ name: 'apply' })}
                   onCreateWithPerson={(person) => {
                     setPrefillBorrower(person);
                     navigate({ name: 'create' }, true);
@@ -971,36 +928,7 @@ function MainApp() {
                       notifications.filter((n) => !n.isRead).map((n) => n.id)
                     )
                   }
-                  onRequestApproved={(contractId) => navigate({ name: 'contract', contractId })}
                   onBack={() => navigate({ name: 'home' })}
-                  onGoContact={() => navigate({ name: 'contact' })}
-                />
-              </motion.div>
-            )}
-
-            {route.name === 'apply' && (
-              <motion.div
-                key="route-apply"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.16 }}
-              >
-                <BorrowerLoanRequestView
-                  borrowerUid={user.uid}
-                  userEmail={user.email || ''}
-                  displayName={displayName}
-                  userPii={pii}
-                  preferredLenderUid={pendingLenderUid}
-                  initialPrincipal={calcPlanPrefill?.principal}
-                  initialMonths={calcPlanPrefill?.months}
-                  onSubmitted={() => {
-                    setPendingLenderUid(null);
-                    setCalcPlanPrefill(null);
-                    void refreshProfileAndPii();
-                    navigate({ name: 'history' });
-                  }}
-                  onCancel={() => navigate({ name: 'home' })}
                 />
               </motion.div>
             )}
@@ -1017,7 +945,7 @@ function MainApp() {
                   onBack={() => navigate({ name: 'home' })}
                   onApplyWithPlan={(principalAmount, monthsCount) => {
                     setCalcPlanPrefill({ principal: principalAmount, months: monthsCount });
-                    navigate({ name: role === 'lender' ? 'create' : 'apply' });
+                    navigate({ name: 'create' });
                   }}
                 />
               </motion.div>
@@ -1037,8 +965,30 @@ function MainApp() {
                   contracts={contracts}
                   onBack={() => navigate({ name: 'home' })}
                   onSelectContract={(id) => navigate({ name: 'contract', contractId: id })}
-                  onGoApplyOrCreate={() =>
-                    navigate({ name: role === 'borrower' ? 'apply' : 'create' })
+                  onGoApplyOrCreate={() => navigate({ name: 'create' })}
+                />
+              </motion.div>
+            )}
+
+            {route.name === 'messages' && (
+              <motion.div
+                key="route-messages"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.16 }}
+              >
+                <MessagesView
+                  uid={user.uid}
+                  contracts={contracts}
+                  notifications={notifications}
+                  onSelectContract={(id) => navigate({ name: 'contract', contractId: id })}
+                  onMarkRead={(notifId) => void markNotificationRead(user.uid, notifId)}
+                  onMarkAllRead={() =>
+                    void markAllNotificationsRead(
+                      user.uid,
+                      notifications.filter((n) => !n.isRead).map((n) => n.id)
+                    )
                   }
                 />
               </motion.div>
@@ -1118,7 +1068,7 @@ function MainApp() {
                   displayName={displayName}
                   userEmail={user.email || ''}
                   pii={pii}
-                  onBack={() => navigate({ name: 'home' })}
+                  onBack={() => navigate({ name: 'profile' })}
                 />
               </motion.div>
             )}
@@ -1152,7 +1102,7 @@ function MainApp() {
 
             {route.name === 'create' && (
               <motion.div
-                key={`route-create-${route.draftId || prefillBorrower?.id || 'new'}`}
+                key={`route-create-${route.draftId || prefillBorrower?.id || calcPlanPrefill?.principal || 'new'}`}
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
@@ -1165,6 +1115,8 @@ function MainApp() {
                   activeLenderContractsCount={activeLenderContractsCount}
                   draftContractId={route.draftId}
                   prefillBorrower={prefillBorrower}
+                  initialPrincipal={calcPlanPrefill?.principal}
+                  initialMonths={calcPlanPrefill?.months}
                   savedPeople={people}
                   onCancel={() => navigate({ name: 'history' })}
                   onCreated={(contractId) => {
@@ -1219,12 +1171,12 @@ function MainApp() {
         </main>
       </div>
 
-      {/* Exact 4-Tab Mobile Bottom Bar (Screens 4 & 8: หน้าหลัก, ประวัติ, โปรไฟล์, ติดต่อ) */}
+      {/* Phase 5: Exact 5-Tab Mobile Bottom Bar */}
       <nav
         aria-label="เมนูหลักบนมือถือ"
-        className="no-print lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-sky-100 pb-safe shadow-[0_-8px_24px_-12px_rgba(13,71,184,0.2)]"
+        className="no-print lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe shadow-[0_-8px_24px_-12px_rgba(6,43,89,0.16)]"
       >
-        <div className="grid grid-cols-4 max-w-lg mx-auto px-2 pt-1.5 pb-1">
+        <div className="grid grid-cols-5 max-w-lg mx-auto px-1.5 pt-1.5 pb-1">
           {mobileBottomTabs.map((tab) => {
             const Icon = tab.icon;
             return (
@@ -1232,19 +1184,26 @@ function MainApp() {
                 key={tab.id}
                 type="button"
                 onClick={() => navigate({ name: tab.id })}
-                className={`relative flex flex-col items-center justify-center min-h-[48px] py-1 rounded-2xl transition-colors cursor-pointer ${
-                  tab.isActive ? 'text-[#0D47B8]' : 'text-slate-500 hover:text-[#0F2547]'
+                className={`relative flex flex-col items-center justify-center min-h-[50px] py-1 rounded-2xl transition-colors cursor-pointer ${
+                  tab.isActive ? 'text-[#0866D8]' : 'text-slate-500 hover:text-[#062B59]'
                 }`}
               >
                 {tab.isActive && (
                   <motion.div
                     layoutId="mobileBottomTabIndicator"
                     transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                    className="absolute inset-x-2 top-0.5 bottom-0.5 bg-[#EEF5FF] rounded-2xl -z-10"
+                    className="absolute inset-x-1 top-0.5 bottom-0.5 bg-[#EAF4FF] rounded-2xl -z-10"
                   />
                 )}
-                <Icon className="w-5 h-5 mb-0.5" />
-                <span className="text-[11px] font-bold leading-tight whitespace-nowrap">
+                <div className="relative">
+                  <Icon className="w-5 h-5 mb-0.5" />
+                  {typeof tab.badge === 'number' && tab.badge > 0 && (
+                    <span className="absolute -top-1 -right-2 min-w-[16px] h-[16px] px-1 rounded-full bg-[#E8B94F] text-[#062B59] text-[9px] font-extrabold flex items-center justify-center tabular-nums">
+                      {tab.badge > 9 ? '9+' : tab.badge}
+                    </span>
+                  )}
+                </div>
+                <span className="text-[10px] font-bold leading-tight whitespace-nowrap">
                   {tab.label}
                 </span>
               </button>

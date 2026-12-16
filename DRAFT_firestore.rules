@@ -69,7 +69,8 @@ service cloud.firestore {
       ])
       && data.keys().hasOnly([
         'uid', 'displayName', 'rolePreference', 'pdpaAccepted',
-        'pdpaAcceptedAt', 'sessionTimeoutMinutes', 'createdAt', 'updatedAt'
+        'pdpaAcceptedAt', 'sessionTimeoutMinutes', 'notifyInApp',
+        'notifyEmail', 'notifyDueReminder', 'createdAt', 'updatedAt'
       ])
       && data.uid == userId
       && data.uid == request.auth.uid
@@ -80,6 +81,9 @@ service cloud.firestore {
       && data.sessionTimeoutMinutes is number
       && data.sessionTimeoutMinutes >= 5
       && data.sessionTimeoutMinutes <= 120
+      && (!('notifyInApp' in data) || data.notifyInApp is bool)
+      && (!('notifyEmail' in data) || data.notifyEmail is bool)
+      && (!('notifyDueReminder' in data) || data.notifyDueReminder is bool)
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -130,8 +134,10 @@ service cloud.firestore {
       ])
       && data.keys().hasOnly([
         'contractNumber', 'lenderId', 'borrowerId', 'activeInviteId',
+        'loanRequestId', 'borrowerReceivingAccount',
         'lenderSnapshot', 'borrowerSnapshot', 'witnessName', 'witnessRelation',
-        'contractDate', 'contractLocation', 'disbursementDate', 'disbursementMethod',
+        'contractDate', 'contractTime', 'contractLocation', 'disbursementDate', 'disbursementMethod',
+        'disbursementStatus', 'disbursementTransferredAt', 'disbursementReferenceNo', 'disbursementNote',
         'repaymentStartDate', 'maturityDate', 'repaymentType', 'principalAmount',
         'principalThaiText', 'annualInterestRate', 'durationDays', 'totalInterest',
         'totalRepayable', 'stampDutyAmount', 'verifiedPaidPrincipal',
@@ -145,14 +151,21 @@ service cloud.firestore {
       && isValidId(data.lenderId)
       && isOptionalString(data.borrowerId, 128)
       && isOptionalString(data.activeInviteId, 128)
+      && (!('loanRequestId' in data) || isOptionalString(data.loanRequestId, 128))
+      && (!('borrowerReceivingAccount' in data) || isOptionalString(data.borrowerReceivingAccount, 300))
       && isValidPartySnapshot(data.lenderSnapshot, false, isDraft)
       && isValidPartySnapshot(data.borrowerSnapshot, true, isDraft)
       && (!('witnessName' in data) || isOptionalString(data.witnessName, 150))
       && (!('witnessRelation' in data) || isOptionalString(data.witnessRelation, 100))
       && isIsoDate(data.contractDate)
+      && (!('contractTime' in data) || isOptionalString(data.contractTime, 10))
       && (isDraft ? isOptionalString(data.contractLocation, 200) : isNonEmptyString(data.contractLocation, 1, 200))
       && isIsoDate(data.disbursementDate)
       && data.disbursementMethod in ['bank_transfer', 'promptpay', 'cash', 'cheque']
+      && (!('disbursementStatus' in data) || data.disbursementStatus in ['not_ready', 'awaiting_transfer', 'transferred'])
+      && (!('disbursementTransferredAt' in data) || isOptionalString(data.disbursementTransferredAt, 40))
+      && (!('disbursementReferenceNo' in data) || isOptionalString(data.disbursementReferenceNo, 120))
+      && (!('disbursementNote' in data) || isOptionalString(data.disbursementNote, 500))
       && isIsoDate(data.repaymentStartDate)
       && isIsoDate(data.maturityDate)
       && data.repaymentType in ['lump_sum', 'monthly', 'custom']
@@ -362,7 +375,7 @@ service cloud.firestore {
       ])
       && data.keys().hasOnly([
         'uid', 'contractId', 'contractNumber', 'role', 'counterpartyName',
-        'contractDate', 'contractYear', 'contractMonth', 'contractDay',
+        'contractDate', 'contractTime', 'contractYear', 'contractMonth', 'contractDay',
         'principalAmount', 'status', 'isDraft', 'updatedAt'
       ])
       && data.uid == userId
@@ -372,6 +385,7 @@ service cloud.firestore {
       && data.role in ['lender', 'borrower']
       && isOptionalString(data.counterpartyName, 150)
       && isIsoDate(data.contractDate)
+      && (!('contractTime' in data) || isOptionalString(data.contractTime, 10))
       && data.contractYear is number && data.contractYear >= 2000 && data.contractYear <= 2200
       && data.contractMonth is number && data.contractMonth >= 1 && data.contractMonth <= 12
       && data.contractDay is number && data.contractDay >= 1 && data.contractDay <= 31
@@ -406,7 +420,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'displayName', 'rolePreference', 'pdpaAccepted', 'pdpaAcceptedAt',
-          'sessionTimeoutMinutes', 'updatedAt'
+          'sessionTimeoutMinutes', 'notifyInApp', 'notifyEmail', 'notifyDueReminder', 'updatedAt'
         ]);
       allow delete: if isOwner(userId) && isValidId(userId);
 
@@ -541,7 +555,7 @@ service cloud.firestore {
             && incoming().isLocked == false
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'activeInviteId', 'lenderSnapshot', 'borrowerSnapshot',
-              'witnessName', 'witnessRelation', 'contractDate', 'contractLocation',
+              'witnessName', 'witnessRelation', 'contractDate', 'contractTime', 'contractLocation',
               'disbursementDate', 'disbursementMethod', 'repaymentStartDate', 'maturityDate',
               'repaymentType', 'principalAmount', 'principalThaiText', 'annualInterestRate',
               'durationDays', 'totalInterest', 'totalRepayable', 'stampDutyAmount',
@@ -609,6 +623,19 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'version', 'maturityDate', 'annualInterestRate', 'totalInterest',
               'totalRepayable', 'additionalTerms', 'documentHash', 'updatedAt'
+            ])
+          )
+          ||
+          // Action 7: Lender confirms disbursement transfer on active locked contract
+          (
+            existing().lenderId == request.auth.uid
+            && existing().isLocked == true
+            && existing().status == 'active'
+            && incoming().isLocked == true
+            && incoming().disbursementStatus == 'transferred'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'disbursementStatus', 'disbursementTransferredAt', 'disbursementReferenceNo',
+              'disbursementNote', 'updatedAt'
             ])
           )
         );

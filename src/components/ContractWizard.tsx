@@ -58,6 +58,8 @@ interface ContractWizardProps {
   activeLenderContractsCount: number;
   draftContractId?: string;
   prefillBorrower?: PersonDirectoryEntry | null;
+  initialPrincipal?: number;
+  initialMonths?: number;
   savedPeople?: PersonDirectoryEntry[];
   onCancel: () => void;
   onCreated: (contractId: string) => void;
@@ -70,12 +72,15 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
   activeLenderContractsCount,
   draftContractId,
   prefillBorrower,
+  initialPrincipal,
+  initialMonths,
   savedPeople = [],
   onCancel,
   onCreated,
 }) => {
   const todayIso = new Date().toISOString().slice(0, 10);
-  const defaultMaturityIso = addMonthsIso(todayIso, 6);
+  const resolvedMonths = initialMonths && initialMonths >= 1 ? Math.min(120, initialMonths) : 6;
+  const defaultMaturityIso = addMonthsIso(addMonthsIso(todayIso, 1), Math.max(0, resolvedMonths - 1));
   const footerErrorRef = useRef<HTMLDivElement | null>(null);
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -123,9 +128,11 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
   const [repaymentStartDate, setRepaymentStartDate] = useState(addMonthsIso(todayIso, 1));
   const [maturityDate, setMaturityDate] = useState(defaultMaturityIso);
   const [repaymentType, setRepaymentType] = useState<RepaymentType>('monthly');
-  const [principalInput, setPrincipalInput] = useState<string>('50000');
+  const [principalInput, setPrincipalInput] = useState<string>(() =>
+    initialPrincipal && initialPrincipal > 0 ? String(initialPrincipal) : '50000'
+  );
   const [interestRateInput, setInterestRateInput] = useState<string>('12');
-  const [monthlyCountInput, setMonthlyCountInput] = useState<string>('6');
+  const [monthlyCountInput, setMonthlyCountInput] = useState<string>(() => String(resolvedMonths));
   const monthlyCount = useMemo(() => {
     const parsed = parseInt(monthlyCountInput, 10);
     if (Number.isNaN(parsed) || parsed < 1) return 1;

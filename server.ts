@@ -15,7 +15,19 @@ const __dirname = path.dirname(__filename);
 const configPath = path.resolve(__dirname, 'firebase-applet-config.json');
 const firebaseConfig = JSON.parse(fs.readFileSync(configPath, 'utf-8')) as {
   projectId: string;
+  firestoreDatabaseId?: string;
+  databaseURL?: string;
 };
+
+const RTDB_BASE_URL = (
+  process.env.VITE_FIREBASE_DATABASE_URL ||
+  firebaseConfig.databaseURL ||
+  (firebaseConfig.projectId === 'sanyatrust-e35aa'
+    ? 'https://sanyatrust-e35aa-default-rtdb.asia-southeast1.firebasedatabase.app'
+    : '')
+).replace(/\/+$/, '');
+
+const FIRESTORE_DB_ID = firebaseConfig.firestoreDatabaseId || '(default)';
 
 const FIREBASE_JWKS = createRemoteJWKSet(
   new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com')
@@ -24,6 +36,168 @@ const FIREBASE_JWKS = createRemoteJWKSet(
 interface AuthenticatedRequest extends Request {
   authUid?: string;
   authEmail?: string;
+  authToken?: string;
+}
+
+function isValidFirebaseId(id: unknown): id is string {
+  return typeof id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(id);
+}
+
+function decodeFirestoreValue(val: Record<string, any> | undefined): any {
+  if (!val || typeof val !== 'object') return undefined;
+  if ('stringValue' in val) return val.stringValue;
+  if ('integerValue' in val) return Number(val.integerValue);
+  if ('doubleValue' in val) return Number(val.doubleValue);
+  if ('booleanValue' in val) return Boolean(val.booleanValue);
+  if ('nullValue' in val) return null;
+  if ('timestampValue' in val) return val.timestampValue;
+  if ('mapValue' in val) {
+    const out: Record<string, any> = {};
+    const fields = val.mapValue?.fields || {};
+    for (const [k, v] of Object.entries(fields)) {
+      out[k] = decodeFirestoreValue(v as Record<string, any>);
+    }
+    return out;
+  }
+  if ('arrayValue' in val) {
+    const values = val.arrayValue?.values || [];
+    return Array.isArray(values) ? values.map((v) => decodeFirestoreValue(v)) : [];
+  }
+  return undefined;
+}
+
+function decodeFirestoreDocument(docJson: Record<string, any> | null | undefined): Record<string, any> | null {
+  if (!docJson || typeof docJson !== 'object' || !docJson.fields) return null;
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(docJson.fields)) {
+    out[k] = decodeFirestoreValue(v as Record<string, any>);
+  }
+  if (typeof docJson.name === 'string') {
+    const segments = docJson.name.split('/');
+    out.id = out.id || segments[segments.length - 1];
+  }
+  return out;
+}
+
+async function fetchRtdbJson(dbPath: string, idToken: string): Promise<any | null> {
+  if (!RTDB_BASE_URL) return null;
+  const encodedPath = dbPath
+    .split('/')
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
+  const url = `${RTDB_BASE_URL}/${encodedPath}.json?auth=${encodeURIComponent(idToken)}`;
+  const resp = await fetch(url);
+  if (!resp.ok) return null;
+  const data = await resp.json();
+  return data === null ? null : data;
+}
+
+async function fetchFirestoreJson(docOrCollectionPath: string, idToken: string): Promise<any | null> {
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    firebaseConfig.projectId
+  )}/databases/${encodeURIComponent(FIRESTORE_DB_ID)}/documents/${docOrCollectionPath}`;
+  const resp = await fetch(url, {
+    headers: { Authorization: `Bearer ${idToken}` },
+  });
+  if (!resp.ok) return null;
+  return resp.json();
+}
+
+interface AuthoritativeContractData {
+  contract: Record<string, any>;
+  installments: Array<Record<string, any>>;
+  signatures: Array<Record<string, any>>;
+  paymentsById: Record<string, Record<string, any>>;
+}
+
+async function loadAuthoritativeContract(
+  contractId: string,
+  requesterUid: string,
+  idToken: string
+): Promise<AuthoritativeContractData | null> {
+  // 1. Primary RTDB node: สัญญา/{contractId}
+  const rtdbContractNode = await fetchRtdbJson(`สัญญา/${contractId}`, idToken);
+  if (rtdbContractNode && typeof rtdbContractNode === 'object' && rtdbContractNode.info) {
+    const info = { ...rtdbContractNode.info, id: rtdbContractNode.info.id || contractId };
+    const installmentsObj = (rtdbContractNode.installments || {}) as Record<string, Record<string, any>>;
+    const signaturesObj = (rtdbContractNode.signatures || {}) as Record<string, Record<string, any>>;
+    const paymentsObj = (rtdbContractNode.payments || {}) as Record<string, Record<string, any>>;
+
+    const installments: Array<Record<string, any>> = Object.entries(installmentsObj)
+      .map(([id, item]): Record<string, any> => ({ ...item, id: item?.id || id }))
+      .sort((a, b) => (Number(a.installmentNumber) || 0) - (Number(b.installmentNumber) || 0));
+    const signatures: Array<Record<string, any>> = Object.entries(signaturesObj).map(
+      ([id, item]): Record<string, any> => ({
+        ...item,
+        id: item?.id || id,
+      })
+    );
+    const paymentsById: Record<string, Record<string, any>> = {};
+    for (const [id, item] of Object.entries(paymentsObj)) {
+      if (item && typeof item === 'object') {
+        paymentsById[id] = { ...item, id: item.id || id };
+      }
+    }
+
+    return { contract: info, installments, signatures, paymentsById };
+  }
+
+  // 2. Draft RTDB node: แบบร่าง/{uid}/{contractId}
+  const rtdbDraftNode = await fetchRtdbJson(`แบบร่าง/${requesterUid}/${contractId}`, idToken);
+  if (rtdbDraftNode && typeof rtdbDraftNode === 'object' && rtdbDraftNode.info) {
+    const info = { ...rtdbDraftNode.info, id: rtdbDraftNode.info.id || contractId };
+    const installmentsObj = (rtdbDraftNode.installments || {}) as Record<string, Record<string, any>>;
+    const installments: Array<Record<string, any>> = Object.entries(installmentsObj)
+      .map(([id, item]): Record<string, any> => ({ ...item, id: item?.id || id }))
+      .sort((a, b) => (Number(a.installmentNumber) || 0) - (Number(b.installmentNumber) || 0));
+    return { contract: info, installments, signatures: [], paymentsById: {} };
+  }
+
+  // 3. Fallback Firestore mirror: contracts/{contractId}
+  const fsDoc = await fetchFirestoreJson(`contracts/${encodeURIComponent(contractId)}`, idToken);
+  const decodedContract = decodeFirestoreDocument(fsDoc);
+  if (!decodedContract) return null;
+
+  const [fsInst, fsSig, fsPay] = await Promise.all([
+    fetchFirestoreJson(`contracts/${encodeURIComponent(contractId)}/installments?pageSize=200`, idToken),
+    fetchFirestoreJson(`contracts/${encodeURIComponent(contractId)}/signatures?pageSize=10`, idToken),
+    fetchFirestoreJson(`contracts/${encodeURIComponent(contractId)}/payments?pageSize=200`, idToken),
+  ]);
+
+  const installments = Array.isArray(fsInst?.documents)
+    ? fsInst.documents
+        .map((d: Record<string, any>) => decodeFirestoreDocument(d))
+        .filter((d: Record<string, any> | null): d is Record<string, any> => Boolean(d))
+        .sort((a: Record<string, any>, b: Record<string, any>) =>
+          (Number(a.installmentNumber) || 0) - (Number(b.installmentNumber) || 0)
+        )
+    : [];
+
+  const signatures = Array.isArray(fsSig?.documents)
+    ? fsSig.documents
+        .map((d: Record<string, any>) => decodeFirestoreDocument(d))
+        .filter((d: Record<string, any> | null): d is Record<string, any> => Boolean(d))
+    : [];
+
+  const paymentsById: Record<string, Record<string, any>> = {};
+  if (Array.isArray(fsPay?.documents)) {
+    for (const d of fsPay.documents) {
+      const decoded = decodeFirestoreDocument(d);
+      if (decoded && decoded.id) {
+        paymentsById[decoded.id] = decoded;
+      }
+    }
+  }
+
+  return { contract: decodedContract, installments, signatures, paymentsById };
+}
+
+function sanitizeVerifyUrl(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 500) return undefined;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return undefined;
 }
 
 async function verifyFirebaseToken(
@@ -50,6 +224,7 @@ async function verifyFirebaseToken(
     }
     req.authUid = uid;
     req.authEmail = typeof payload.email === 'string' ? payload.email : undefined;
+    req.authToken = token;
     next();
   } catch (err) {
     console.error('Token verification failed:', err);
@@ -67,34 +242,41 @@ async function startServer(): Promise<void> {
 
   app.post('/api/pdf/contract', verifyFirebaseToken, async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const { contract, installments, signatures, verifyUrl } = req.body as {
-        contract: Record<string, any>;
-        installments: Array<Record<string, any>>;
-        signatures: Array<Record<string, any>>;
+      const { contract, verifyUrl } = req.body as {
+        contract?: { id?: string };
         verifyUrl?: string;
       };
 
-      if (!contract || !contract.contractNumber) {
-        res.status(400).json({ error: 'ไม่พบข้อมูลสัญญา' });
+      const contractId = contract?.id;
+      if (!isValidFirebaseId(contractId) || !req.authUid || !req.authToken) {
+        res.status(400).json({ error: 'รหัสสัญญาไม่ถูกต้องหรือไม่สมบูรณ์' });
         return;
       }
 
-      if (req.authUid !== contract.lenderId && req.authUid !== contract.borrowerId) {
+      const authData = await loadAuthoritativeContract(contractId, req.authUid, req.authToken);
+      if (!authData) {
+        res.status(404).json({ error: 'ไม่พบข้อมูลสัญญาในฐานข้อมูล หรือไม่มีสิทธิ์เข้าถึง' });
+        return;
+      }
+
+      const dbContract = authData.contract;
+      if (req.authUid !== dbContract.lenderId && req.authUid !== dbContract.borrowerId) {
         res.status(403).json({ error: 'คุณไม่มีสิทธิ์ดาวน์โหลดเอกสารสัญญานี้' });
         return;
       }
 
       const pdfBuffer = await buildContractPdfBuffer({
-        contract,
-        installments: Array.isArray(installments) ? installments : [],
-        signatures: Array.isArray(signatures) ? signatures : [],
-        verifyUrl,
+        contract: dbContract,
+        installments: authData.installments,
+        signatures: authData.signatures,
+        verifyUrl: sanitizeVerifyUrl(verifyUrl),
       });
 
+      const safeFileNumber = String(dbContract.contractNumber || contractId).replace(/[^a-zA-Z0-9_-]/g, '');
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader(
         'Content-Disposition',
-        `attachment; filename="loan-contract-${contract.contractNumber}-v${contract.version || 1}.pdf"`
+        `attachment; filename="loan-contract-${safeFileNumber}-v${Number(dbContract.version) || 1}.pdf"`
       );
       res.send(pdfBuffer);
     } catch (error) {
@@ -107,32 +289,60 @@ async function startServer(): Promise<void> {
 
   app.post('/api/pdf/receipt', verifyFirebaseToken, async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const { contract, payment, remainingTotal } = req.body as {
-        contract: Record<string, any>;
-        payment: Record<string, any>;
-        remainingTotal: number;
+      const { contract, payment } = req.body as {
+        contract?: { id?: string };
+        payment?: { id?: string };
       };
 
-      if (!contract || !payment) {
-        res.status(400).json({ error: 'ข้อมูลไม่ครบถ้วนสำหรับออกใบรับเงิน' });
+      const contractId = contract?.id;
+      const paymentId = payment?.id;
+      if (!isValidFirebaseId(contractId) || !isValidFirebaseId(paymentId) || !req.authUid || !req.authToken) {
+        res.status(400).json({ error: 'ข้อมูลสัญญาหรือรายการรับชำระไม่ถูกต้อง' });
         return;
       }
 
-      if (req.authUid !== contract.lenderId && req.authUid !== contract.borrowerId) {
+      const authData = await loadAuthoritativeContract(contractId, req.authUid, req.authToken);
+      if (!authData) {
+        res.status(404).json({ error: 'ไม่พบข้อมูลสัญญาในฐานข้อมูล หรือไม่มีสิทธิ์เข้าถึง' });
+        return;
+      }
+
+      const dbContract = authData.contract;
+      if (req.authUid !== dbContract.lenderId && req.authUid !== dbContract.borrowerId) {
         res.status(403).json({ error: 'คุณไม่มีสิทธิ์ดาวน์โหลดใบรับเงินนี้' });
         return;
       }
 
+      const dbPayment = authData.paymentsById[paymentId];
+      if (!dbPayment) {
+        res.status(404).json({ error: 'ไม่พบรายการรับชำระในฐานข้อมูล' });
+        return;
+      }
+
+      if (dbPayment.status !== 'approved') {
+        res.status(403).json({ error: 'สามารถออกใบรับเงินได้เฉพาะรายการที่ผู้ให้กู้ยืนยันแล้วเท่านั้น' });
+        return;
+      }
+
+      const authoritativeRemainingTotal = Math.max(
+        0,
+        (Number(dbContract.totalRepayable) || 0) - (Number(dbContract.verifiedPaidTotal) || 0)
+      );
+
       const pdfBuffer = await buildReceiptPdfBuffer({
-        contract,
-        payment,
-        remainingTotal: Number(remainingTotal) || 0,
+        contract: dbContract,
+        payment: dbPayment,
+        remainingTotal: authoritativeRemainingTotal,
       });
 
+      const safeReceiptNo = String(dbPayment.receiptNumber || dbPayment.id || paymentId).replace(
+        /[^a-zA-Z0-9_-]/g,
+        ''
+      );
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader(
         'Content-Disposition',
-        `attachment; filename="receipt-${payment.receiptNumber || payment.id}.pdf"`
+        `attachment; filename="receipt-${safeReceiptNo}.pdf"`
       );
       res.send(pdfBuffer);
     } catch (error) {

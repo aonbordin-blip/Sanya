@@ -42,6 +42,8 @@ import {
   resolveRoleForEmail,
   round2,
   sha256Hex,
+  validateImageDataUrl,
+  validateRejectionReason,
 } from './thaiLegal';
 import type {
   AppNotification,
@@ -418,19 +420,20 @@ export async function ensureUserAccountInRtdb(params: {
     if (existingSnap.exists()) {
       const existing = existingSnap.val() as UserPublicProfile;
       if (
-        assignedRole !== existing.rolePreference ||
+        !existing.rolePreference ||
         (params.email && !existing.email)
       ) {
+        const nextRole = existing.rolePreference || assignedRole;
         const updatedProfile: UserPublicProfile = stripUndefined({
           ...existing,
           email: existing.email || params.email || undefined,
           authProvider: existing.authProvider || params.authProvider || undefined,
-          rolePreference: assignedRole,
+          rolePreference: nextRole,
           updatedAt: nowIso,
         });
         await rtdbUpdate(ref(activeRtdb), {
           [profilePath]: updatedProfile,
-          [`ข้อมูลบุคคล/${params.uid}/directory/self_account/roleTag`]: assignedRole,
+          [`ข้อมูลบุคคล/${params.uid}/directory/self_account/roleTag`]: nextRole,
         });
         return updatedProfile;
       }
@@ -2324,6 +2327,10 @@ export async function submitBorrowerSignature(params: {
   readStartedAt: string;
   signatureDataUrl: string;
 }): Promise<void> {
+  const sigCheck = validateImageDataUrl(params.signatureDataUrl, 360000);
+  if (!sigCheck.valid) {
+    throw new Error(sigCheck.error || 'ลายมือชื่ออิเล็กทรอนิกส์ไม่ถูกต้อง');
+  }
   const cleanId = normalizeThaiIdInput(params.rawNationalId);
   const idHash =
     cleanId.length === 13
@@ -2431,6 +2438,13 @@ export async function submitLenderSignatureAndLock(params: {
   lenderName: string;
   signatureDataUrl: string;
 }): Promise<string> {
+  if (params.lenderUid !== params.contract.lenderId) {
+    throw new Error('เฉพาะผู้ให้กู้เจ้าของสัญญาเท่านั้นที่สามารถลงนามล็อกเอกสารได้');
+  }
+  const sigCheck = validateImageDataUrl(params.signatureDataUrl, 360000);
+  if (!sigCheck.valid) {
+    throw new Error(sigCheck.error || 'ลายมือชื่ออิเล็กทรอนิกส์ไม่ถูกต้อง');
+  }
   const nowIso = new Date().toISOString();
   const finalHash = await computeCanonicalDocumentHash(params.contract);
   const logId = generateRandomToken(16);
@@ -2551,6 +2565,12 @@ export async function submitPaymentWithSlip(params: {
   referenceNo: string;
   slipDataUrl: string;
 }): Promise<void> {
+  if (params.slipDataUrl) {
+    const slipCheck = validateImageDataUrl(params.slipDataUrl, 480000);
+    if (!slipCheck.valid) {
+      throw new Error(slipCheck.error || 'ไฟล์ภาพหลักฐานการชำระเงินไม่ถูกต้อง');
+    }
+  }
   const paymentId = generateRandomToken(18);
   const logId = generateRandomToken(16);
   const nowIso = new Date().toISOString();
@@ -2656,6 +2676,15 @@ export async function reviewPaymentSubmission(params: {
   decision: 'approved' | 'rejected';
   reviewerNote: string;
 }): Promise<void> {
+  if (params.lenderUid !== params.contract.lenderId) {
+    throw new Error('เฉพาะผู้ให้กู้เจ้าของสัญญาเท่านั้นที่สามารถยืนยันหรือปฏิเสธการรับชำระได้');
+  }
+  if (params.decision === 'rejected') {
+    const noteCheck = validateRejectionReason(params.reviewerNote);
+    if (!noteCheck.valid) {
+      throw new Error(noteCheck.error || 'กรุณาระบุเหตุผลการปฏิเสธหลักฐาน');
+    }
+  }
   const nowIso = new Date().toISOString();
   const ym = nowIso.slice(0, 7).replace('-', '');
   const receiptNumber =
@@ -2726,7 +2755,7 @@ export async function reviewPaymentSubmission(params: {
           details:
             params.decision === 'approved'
               ? `ยืนยันรับชำระงวดที่ ${params.payment.installmentNumber} จำนวน ${params.payment.amount.toLocaleString('th-TH')} บาท (ใบรับเงิน ${receiptNumber})`
-              : `ปฏิเสธหลักฐานชำระงวดที่ ${params.payment.installmentNumber}: ${params.reviewerNote || 'หลักฐานไม่ชัดเจน'}`,
+              : `ปฏิเสธหลักฐานชำระงวดที่ ${params.payment.installmentNumber}: ${params.reviewerNote.trim()}`,
           timestamp: nowIso,
         },
       };
@@ -2760,7 +2789,7 @@ export async function reviewPaymentSubmission(params: {
           message:
             params.decision === 'approved'
               ? `ผู้ให้กู้ยืนยันรับชำระเงิน ${params.payment.amount.toLocaleString('th-TH')} บาท (${params.contract.contractNumber}) ใบรับเงิน ${receiptNumber}`
-              : `กรุณาตรวจสอบและส่งหลักฐานใหม่: ${params.reviewerNote || 'หลักฐานไม่ชัดเจน'}`,
+              : `กรุณาตรวจสอบและส่งหลักฐานใหม่: ${params.reviewerNote.trim()}`,
           contractId: params.contract.id,
           isRead: false,
           createdAt: nowIso,
@@ -3760,6 +3789,15 @@ export async function confirmLoanDisbursement(params: {
   slipDataUrl?: string;
   note?: string;
 }): Promise<void> {
+  if (params.lenderUid !== params.contract.lenderId) {
+    throw new Error('เฉพาะผู้ให้กู้เจ้าของสัญญาเท่านั้นที่สามารถบันทึกหลักฐานการส่งมอบเงินได้');
+  }
+  if (params.slipDataUrl) {
+    const slipCheck = validateImageDataUrl(params.slipDataUrl, 480000);
+    if (!slipCheck.valid) {
+      throw new Error(slipCheck.error || 'ไฟล์ภาพหลักฐานการโอนเงินไม่ถูกต้อง');
+    }
+  }
   const activeRtdb = rtdb;
   if (!activeRtdb) return;
   const nowIso = new Date().toISOString();
@@ -3811,6 +3849,27 @@ export async function confirmLoanDisbursement(params: {
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+
+  await runFirestoreMirror(async () => {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'contracts', params.contract.id), {
+      disbursementStatus: 'transferred',
+      disbursementTransferredAt: transferredAtLabel,
+      disbursementReferenceNo: params.referenceNo.trim().slice(0, 120),
+      disbursementNote: (params.note || '').trim().slice(0, 500),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'contracts', params.contract.id, 'auditLogs', logId), {
+      contractId: params.contract.id,
+      actorUid: params.lenderUid,
+      actorRole: 'lender',
+      actorName: params.lenderName,
+      action: 'DISBURSEMENT_TRANSFERRED',
+      details: `ผู้ให้กู้โอนเงินกู้จำนวน ${params.contract.principalAmount.toLocaleString('th-TH')} บาท เรียบร้อยแล้ว (${transferredAtLabel}${params.referenceNo ? `, อ้างอิง ${params.referenceNo}` : ''})`,
+      timestamp: serverTimestamp(),
+    });
+    await batch.commit();
+  });
 }
 
 export async function submitSupportInquiry(params: {
@@ -3877,6 +3936,33 @@ export async function fetchContractsInstallmentsMap(
           result[cid] = Object.entries(raw)
             .map(([id, item]) => ({ ...item, id: item?.id || id }))
             .sort((a, b) => a.installmentNumber - b.installmentNumber);
+        } else {
+          result[cid] = [];
+        }
+      } catch {
+        result[cid] = [];
+      }
+    })
+  );
+  return result;
+}
+
+export async function fetchContractsPaymentsMap(
+  contractIds: string[]
+): Promise<Record<string, LoanPayment[]>> {
+  const result: Record<string, LoanPayment[]> = {};
+  const activeRtdb = rtdb;
+  if (!activeRtdb || contractIds.length === 0) return result;
+
+  await Promise.all(
+    contractIds.slice(0, 20).map(async (cid) => {
+      try {
+        const snap = await rtdbGet(ref(activeRtdb, `สัญญา/${cid}/payments`));
+        if (snap.exists()) {
+          const raw = snap.val() as Record<string, LoanPayment>;
+          result[cid] = Object.entries(raw)
+            .map(([id, item]) => ({ ...item, id: item?.id || id }))
+            .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
         } else {
           result[cid] = [];
         }

@@ -7,8 +7,9 @@
 3. **Thai Legal Rate Cap**: `annualInterestRate` on `/contracts/{contractId}` and `newInterestRate` on amendments MUST satisfy `>= 0 && <= 15`. Any payload exceeding `15%` is rejected at the security rules layer as well as UI/calculator layer.
 4. **Invite Verification Binding**: A borrower can only bind themselves (`borrowerId = request.auth.uid`) to a contract if `existing().borrowerId == ""` AND an atomic `getAfter` confirms they simultaneously claimed the contract's `activeInviteId` with matching `borrowerNationalIdHash` and `verificationCodeHash`.
 5. **Terminal Contract Locking & Immutable Evidence**: Once `isLocked == true`, contract principal, interest rate, dates, and party snapshots CANNOT be modified. `signatures` and `auditLogs` are strictly append-only (`update` and `delete` denied).
-6. **Verified Payment Integrity**: Only the `lenderId` can approve or reject a `LoanPayment` or increment `verifiedPaidTotal`. Borrowers can only submit payments with `status == 'pending_verification'`. Once a payment reaches `'approved'`, it cannot be altered.
-7. **Temporal & ID Integrity**: All `createdAt`, `updatedAt`, `signedAt`, `timestamp` fields must equal `request.time`. All path IDs must match `^[a-zA-Z0-9_-]{1,128}$`.
+6. **Verified Payment & Disbursement Integrity**: Only the `lenderId` can approve or reject a `LoanPayment`, confirm `disbursementStatus == 'transferred'`, or increment `verifiedPaidTotal`. Borrowers can only submit payments with `status == 'pending_verification'`. Once a payment reaches `'approved'`, it cannot be altered. Rejections require an explicit non-empty reason.
+7. **Server-Side PDF DB Authorization**: Both `/api/pdf/contract` and `/api/pdf/receipt` verify the Firebase ID token, re-fetch authoritative contract/installments/signatures/payment records directly from Firebase DB using the authenticated user's token, confirm `uid` is `lenderId` or `borrowerId`, and refuse receipt generation unless `payment.status == 'approved'`.
+8. **Temporal & ID Integrity**: All `createdAt`, `updatedAt`, `signedAt`, `timestamp` fields must equal `request.time`. All path IDs must match `^[a-zA-Z0-9_-]{1,128}$`.
 
 ## 2. The "Dirty Dozen" Attack Payloads (All Expected: `PERMISSION_DENIED`)
 
@@ -24,3 +25,4 @@
 10. **Signature Forgery**: Lender attempts to create a signature document in `/contracts/{id}/signatures/{sigId}` with `signerUid: borrowerId` and `signerRole: 'borrower'`.
 11. **Oversized Document ID Poisoning**: User attempts to write to `/contracts/` using a 300-character ID or invalid characters `../admin`.
 12. **Client-Forged Timestamp**: User creates a contract with backdated `createdAt: Timestamp(2020-01-01)` instead of `serverTimestamp()`.
+13. **Client-Forged PDF Payload**: Attacker posts tampered principal or `status: 'approved'` payment JSON to `/api/pdf/contract` or `/api/pdf/receipt` expecting forged figures in the generated PDF.

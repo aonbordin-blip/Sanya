@@ -134,11 +134,11 @@ export const NotificationSettingsView: React.FC<NotificationSettingsViewProps> =
                 <Bell className="w-5 h-5 text-[#0D47B8]" />
               </div>
               <div>
-                <div className="text-sm font-bold text-[#0F2547]">
+                <div className="text-sm font-bold text-[#062B59]">
                   การแจ้งเตือนแบบเรียลไทม์ในระบบ
                 </div>
                 <div className="text-xs text-slate-500 mt-0.5">
-                  แจ้งเตือนทันทีเมื่อคำขอได้รับการอนุมัติ มีการลงนามสัญญา หรือโอนเงินแล้ว
+                  แจ้งเตือนทันทีเมื่อมีการลงนามสัญญา โอนเงินกู้ หรือส่งสลิปชำระเงิน
                 </div>
               </div>
             </div>

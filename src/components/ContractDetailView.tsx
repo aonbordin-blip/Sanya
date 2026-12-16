@@ -41,7 +41,9 @@ import {
   addMonthsIso,
   calculateEarlyPayoff,
   computeCanonicalDocumentHash,
+  computeInstallmentsWithRemainingPrincipal,
   CONTRACT_STATUS_LABELS,
+  DETAILED_CONTRACT_STATUS_LABELS,
   DISBURSEMENT_METHOD_LABELS,
   DISBURSEMENT_TRANSFER_LABELS,
   displayPartyNationalId,
@@ -49,19 +51,21 @@ import {
   formatThaiDate,
   formatThaiDateTime,
   getCurrentTimeHHMM,
+  getDetailedContractStatus,
   INSTALLMENT_STATUS_LABELS,
   normalizeThaiIdInput,
   PAYMENT_STATUS_LABELS,
   REPAYMENT_TYPE_LABELS,
   round2,
   sha256Hex,
+  validateImageUploadFile,
+  validateRejectionReason,
   validateThaiNationalId,
 } from '../lib/thaiLegal';
 import { RtdbPermissionGuide } from './RtdbPermissionGuide';
 import { SignaturePad } from './SignaturePad';
 import type {
   DisbursementMethod,
-  LoanInstallment,
   LoanInvite,
   LoanPayment,
 } from '../types/loan';
@@ -139,6 +143,7 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
   const [checkUnderstandTerms, setCheckUnderstandTerms] = useState(false);
   const [checkIntentLegal, setCheckIntentLegal] = useState(false);
   const [borrowerSignId, setBorrowerSignId] = useState('');
+  const [lenderSignId, setLenderSignId] = useState('');
   const [sigDataUrl, setSigDataUrl] = useState<string | null>(null);
 
   // Payment submission state
@@ -230,6 +235,14 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
   const verifiedRemainingTotal = useMemo(() => {
     if (!bundle) return 0;
     return Math.max(0, round2(bundle.contract.totalRepayable - bundle.contract.verifiedPaidTotal));
+  }, [bundle]);
+
+  const installmentsWithRemaining = useMemo(() => {
+    if (!bundle) return [];
+    return computeInstallmentsWithRemainingPrincipal(
+      bundle.contract.principalAmount,
+      bundle.installments
+    );
   }, [bundle]);
 
   const earlyPayoffSummary = useMemo(() => {
@@ -378,6 +391,17 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
     e.preventDefault();
     if (!bundle) return;
     setActionError(null);
+    if (bundle.contract.lenderSnapshot.nationalIdHash) {
+      if (!validateThaiNationalId(lenderSignId)) {
+        setActionError('กรุณากรอกเลขประจำตัวประชาชน 13 หลักของผู้ให้กู้ให้ถูกต้อง');
+        return;
+      }
+      const idHash = await sha256Hex(normalizeThaiIdInput(lenderSignId));
+      if (idHash !== bundle.contract.lenderSnapshot.nationalIdHash) {
+        setActionError('เลขประจำตัวประชาชนไม่ตรงกับข้อมูลผู้ให้กู้ในสัญญานี้');
+        return;
+      }
+    }
     if (!sigDataUrl) {
       setActionError('กรุณาวาดลายมือชื่ออิเล็กทรอนิกส์ของผู้ให้กู้');
       return;
@@ -394,6 +418,7 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
         `ลงนามครบทั้งสองฝ่ายและล็อกสัญญา v${bundle.contract.version}.0 เรียบร้อยแล้ว (Hash: ${finalHash.slice(0, 12)}...) สามารถแจ้งโอนเงินให้ผู้กู้ด้านล่างได้ทันที`
       );
       setSigDataUrl(null);
+      setLenderSignId('');
       await loadData();
     } catch (err: any) {
       setActionError(`ลงนามและล็อกสัญญาไม่สำเร็จ: ${formatFirestoreErrorMessage(err)}`);
@@ -405,6 +430,12 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
   const handleTransferSlipUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setActionError(null);
+    const check = validateImageUploadFile(file);
+    if (!check.valid) {
+      setActionError(check.error || 'ไฟล์รูปภาพไม่ถูกต้อง');
+      return;
+    }
     try {
       const compressed = await compressImageToDataUrl(file);
       setTransferSlipDataUrl(compressed);
@@ -450,6 +481,12 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
   const handleSlipUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setActionError(null);
+    const check = validateImageUploadFile(file);
+    if (!check.valid) {
+      setActionError(check.error || 'ไฟล์รูปภาพไม่ถูกต้อง');
+      return;
+    }
     try {
       const compressed = await compressImageToDataUrl(file);
       setSlipDataUrl(compressed);
@@ -509,6 +546,13 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
     if (!bundle) return;
     const inst = bundle.installments.find((i) => i.id === payment.installmentId);
     if (!inst) return;
+    if (decision === 'rejected') {
+      const reasonCheck = validateRejectionReason(reviewNotes[payment.id] || '');
+      if (!reasonCheck.valid) {
+        setActionError(reasonCheck.error || 'กรุณาระบุเหตุผลการปฏิเสธหลักฐาน');
+        return;
+      }
+    }
     setBusy(true);
     setActionError(null);
     try {
@@ -763,6 +807,105 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
       {/* TAB 1: DOCUMENT & SIGNING */}
       {activeTab === 'document' && (
         <div className="space-y-5">
+          {/* FinTech Contract Summary Card */}
+          <div className="no-print glass-panel rounded-3xl p-5 sm:p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200/60">
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#0866D8]">
+                  สรุปข้อมูลสัญญา (Contract Summary)
+                </div>
+                <div className="text-base font-bold text-[#062B59] mt-0.5 font-mono">
+                  {contract.contractNumber}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-3 py-1 rounded-xl bg-[#EAF4FF] text-[#062B59] text-xs font-bold border border-[#0866D8]/20">
+                  {DETAILED_CONTRACT_STATUS_LABELS[getDetailedContractStatus(contract)]}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('amendments')}
+                  className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:border-[#0866D8]/40 text-xs font-semibold text-[#062B59] cursor-pointer"
+                >
+                  แก้ไขสัญญา ({amendments.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('audit')}
+                  className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:border-[#0866D8]/40 text-xs font-semibold text-[#062B59] cursor-pointer"
+                >
+                  ประวัติการเปลี่ยนแปลง ({auditLogs.length})
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 rounded-2xl bg-[#F5F8FC] border border-slate-200/70">
+                <div className="text-slate-500">คู่สัญญา ({role === 'lender' ? 'ผู้ให้กู้' : 'ผู้กู้'})</div>
+                <div className="font-bold text-[#062B59] mt-0.5 truncate">
+                  ผู้ให้กู้: {contract.lenderSnapshot.fullName}
+                </div>
+                <div className="text-[11px] text-slate-600 truncate">
+                  ผู้กู้: {contract.borrowerSnapshot.fullName}
+                </div>
+              </div>
+              <div className="p-3 rounded-2xl bg-[#F5F8FC] border border-slate-200/70">
+                <div className="text-slate-500">เงินต้น / ดอกเบี้ย</div>
+                <div className="font-bold font-mono tabular-nums text-[#062B59] mt-0.5">
+                  {formatCurrencyTHB(contract.principalAmount)} ฿
+                </div>
+                <div className="text-[11px] text-slate-600">
+                  {contract.annualInterestRate.toFixed(2)}% ต่อปี · ดอกเบี้ยธรรมดาไม่ทบต้น
+                </div>
+              </div>
+              <div className="p-3 rounded-2xl bg-[#F5F8FC] border border-slate-200/70">
+                <div className="text-slate-500">วันที่เริ่ม – ครบกำหนด</div>
+                <div className="font-semibold font-mono text-[#062B59] mt-0.5">
+                  {formatThaiDate(contract.contractDate)}
+                </div>
+                <div className="text-[11px] font-mono text-slate-600">
+                  ถึง {formatThaiDate(contract.maturityDate)}
+                </div>
+              </div>
+              <div className="p-3 rounded-2xl bg-[#EAF4FF]/70 border border-[#0866D8]/20">
+                <div className="text-[#062B59]">ชำระแล้ว / คงเหลือ</div>
+                <div className="font-bold font-mono tabular-nums text-[#0866D8] mt-0.5">
+                  คงเหลือ {formatCurrencyTHB(verifiedRemainingTotal)} ฿
+                </div>
+                <div className="text-[11px] font-mono text-emerald-700">
+                  ชำระแล้ว {formatCurrencyTHB(contract.verifiedPaidTotal)} ฿
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs text-slate-600">
+              <div className="flex flex-wrap items-center gap-3">
+                <span>
+                  ลงนามผู้กู้:{' '}
+                  <strong className={borrowerSig ? 'text-emerald-700' : 'text-amber-700'}>
+                    {borrowerSig ? 'ลงนามแล้ว' : 'รอลงนาม'}
+                  </strong>
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  ลงนามผู้ให้กู้:{' '}
+                  <strong className={lenderSig ? 'text-emerald-700' : 'text-amber-700'}>
+                    {lenderSig ? 'ลงนามแล้ว' : 'รอลงนาม'}
+                  </strong>
+                </span>
+              </div>
+              {contract.status === 'active' && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('payments')}
+                  className="text-[#0866D8] font-semibold hover:underline cursor-pointer"
+                >
+                  ไปที่ตารางชำระและสลิป →
+                </button>
+              )}
+            </div>
+          </div>
+
           {/* Lender Invite Box if borrower not yet bound */}
           {role === 'lender' && !contract.borrowerId && !contract.isLocked && (
             <div className="no-print glass-panel rounded-3xl p-5 sm:p-6 space-y-4">
@@ -990,11 +1133,12 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                         <th className="py-2 px-3 text-right">เงินต้น (บาท)</th>
                         <th className="py-2 px-3 text-right">ดอกเบี้ย (บาท)</th>
                         <th className="py-2 px-3 text-right">ยอดชำระ (บาท)</th>
+                        <th className="py-2 px-3 text-right">เงินต้นคงเหลือ</th>
                         <th className="py-2 px-3 text-right">ชำระยืนยันแล้ว</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {installments.map((inst) => (
+                      {installmentsWithRemaining.map((inst) => (
                         <tr key={inst.id}>
                           <td className="py-2 px-3 font-mono">{inst.installmentNumber}</td>
                           <td className="py-2 px-3 font-mono">{formatThaiDate(inst.dueDate)}</td>
@@ -1006,6 +1150,9 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                           </td>
                           <td className="py-2 px-3 text-right font-mono font-semibold tabular-nums">
                             {formatCurrencyTHB(inst.totalDue)}
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-700">
+                            {formatCurrencyTHB(inst.remainingPrincipalAfter)}
                           </td>
                           <td className="py-2 px-3 text-right font-mono tabular-nums text-emerald-700">
                             {formatCurrencyTHB(inst.paidAmount || 0)}
@@ -1220,6 +1367,24 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
               <p className="text-xs text-slate-600 leading-relaxed">
                 ผู้กู้ได้ยืนยันตัวตนและลงลายมือชื่ออิเล็กทรอนิกส์แล้ว เมื่อท่านลงนามในขั้นตอนนี้ ระบบจะล็อกเอกสารสัญญาฉบับสมบูรณ์และสร้างค่า Document Hash เพื่อป้องกันการแก้ไขโดยตรง
               </p>
+
+              {contract.lenderSnapshot.nationalIdHash && (
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    ยืนยันเลขประจำตัวประชาชน 13 หลักของผู้ให้กู้ก่อนลงนาม *
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={13}
+                    required
+                    value={lenderSignId}
+                    onChange={(e) => setLenderSignId(normalizeThaiIdInput(e.target.value))}
+                    placeholder="กรอกเลขบัตรประชาชน 13 หลัก"
+                    className="glass-input sm:!w-80 font-mono tabular-nums"
+                  />
+                </div>
+              )}
 
               <SignaturePad
                 signerName={contract.lenderSnapshot.fullName}
@@ -1531,7 +1696,7 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
           <div className="glass-panel rounded-3xl p-4 sm:p-6">
             <h3 className="text-base font-bold text-[#0F2547] mb-4">ตารางกำหนดชำระเงินแต่ละงวด</h3>
             <div className="overflow-x-auto">
-              <table className="w-full text-xs min-w-[540px]">
+              <table className="w-full text-xs min-w-[620px]">
                 <thead>
                   <tr className="border-b border-slate-200/70 text-slate-500">
                     <th className="py-2.5 px-3 text-left font-medium">งวดที่</th>
@@ -1539,12 +1704,13 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                     <th className="py-2.5 px-3 text-right font-medium">เงินต้น</th>
                     <th className="py-2.5 px-3 text-right font-medium">ดอกเบี้ย</th>
                     <th className="py-2.5 px-3 text-right font-medium">ยอดต้องชำระ</th>
+                    <th className="py-2.5 px-3 text-right font-medium">เงินต้นคงเหลือ</th>
                     <th className="py-2.5 px-3 text-right font-medium">ยืนยันชำระแล้ว</th>
                     <th className="py-2.5 px-3 text-left font-medium">สถานะ</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/50">
-                  {installments.map((inst: LoanInstallment) => {
+                  {installmentsWithRemaining.map((inst) => {
                     const isOverdue =
                       inst.status !== 'paid' &&
                       inst.dueDate < new Date().toISOString().slice(0, 10);
@@ -1560,6 +1726,9 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                         </td>
                         <td className="py-2.5 px-3 text-right font-mono font-semibold tabular-nums">
                           {formatCurrencyTHB(inst.totalDue)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700">
+                          {formatCurrencyTHB(inst.remainingPrincipalAfter)}
                         </td>
                         <td className="py-2.5 px-3 text-right font-mono tabular-nums text-emerald-700">
                           {formatCurrencyTHB(inst.paidAmount || 0)}
@@ -1795,12 +1964,12 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                           <input
                             type="text"
-                            placeholder="หมายเหตุการตรวจ (ถ้ามี)"
+                            placeholder="หมายเหตุ / เหตุผลหากปฏิเสธ *"
                             value={reviewNotes[p.id] || ''}
                             onChange={(e) =>
                               setReviewNotes((prev) => ({ ...prev, [p.id]: e.target.value }))
                             }
-                            className="glass-input !min-h-[40px] sm:!w-44"
+                            className="glass-input !min-h-[40px] sm:!w-48"
                           />
                           <button
                             type="button"

@@ -13,28 +13,28 @@ interface FaqViewProps {
 
 const FAQ_ITEMS = [
   {
-    q: 'สามารถขอกู้ได้สูงสุดกี่บาท และผ่อนได้นานเท่าไร?',
-    a: 'วงเงินมาตรฐานในหน้าสมัครสินเชื่ออยู่ที่ 5,000 – 100,000 บาท (หรือกำหนดวงเงินตามที่ผู้ให้กู้พิจารณาอนุมัติ) โดยมีระยะเวลาผ่อนรายเดือนให้เลือกทั้ง 3, 6, 9, 12, 18, 24 เดือน หรือกำหนดจำนวนเดือนเองได้',
+    q: 'การสร้างสัญญาและเชิญผู้กู้ทำงานอย่างไร?',
+    a: 'ผู้ให้กู้สร้างสัญญาระบุข้อมูลคู่สัญญา เงินต้น อัตราดอกเบี้ย (ไม่เกิน 15%/ปี) และตารางชำระ จากนั้นระบบจะสร้างลิงก์เชิญเฉพาะสัญญา (?invite=...) พร้อมรหัส 6 หลักให้ผู้กู้เข้าสู่ระบบ ยืนยันเลขบัตรประชาชน 13 หลัก อ่านสัญญา และลงลายมือชื่ออิเล็กทรอนิกส์',
   },
   {
     q: 'อัตราดอกเบี้ยและค่างวดคำนวณอย่างไร?',
-    a: 'ค่างวดรายเดือนคำนวณแบบคงที่ต่อเดือนตามระยะเวลาผ่อนที่ตกลงไว้ โดยอัตราดอกเบี้ยสูงสุดตามกฎหมายไทย (ป.พ.พ. มาตรา 654) ไม่เกินร้อยละ 15 ต่อปี และไม่มีการคิดดอกเบี้ยทบต้น',
+    a: 'คำนวณแบบดอกเบี้ยธรรมดาไม่ทบต้นตามระยะเวลาผ่อนที่คู่สัญญาตกลง โดยอัตราดอกเบี้ยสูงสุดตามกฎหมายไทย (ป.พ.พ. มาตรา 654) ต้องไม่เกินร้อยละ 15 ต่อปี และระบบแสดงเงินต้นคงเหลือหลังชำระแต่ละงวดอย่างโปร่งใส',
   },
   {
     q: 'หากต้องการปิดบัญชีก่อนกำหนด คิดดอกเบี้ยอย่างไร?',
     a: 'หากผู้กู้ต้องการชำระปิดบัญชีก่อนครบกำหนด ระบบจะคำนวณแบบลดต้นลดดอก โดยคิดเฉพาะเงินต้นคงเหลือบวกดอกเบี้ยตามจำนวนวันใช้งานจริงเท่านั้น ไม่มีค่าปรับการปิดบัญชีก่อนกำหนด',
   },
   {
-    q: 'ทำไมหน้าสมัครสินเชื่อของผู้กู้จึงไม่ให้กรอกอัตราดอกเบี้ย?',
-    a: 'เพื่อให้ผู้กู้ยื่นคำขอได้สะดวกรวดเร็ว ผู้กู้ระบุเฉพาะยอดเงินที่ต้องการกู้และระยะเวลาผ่อน จากนั้นระบบจะส่งคำขอให้ผู้ให้กู้เป็นผู้พิจารณาอนุมัติวงเงิน อัตราดอกเบี้ย และรูปแบบการผ่อน ก่อนส่งสัญญากลับมาให้ผู้กู้ตรวจสอบและลงนาม',
+    q: 'SanyaTrust เป็นแพลตฟอร์มปล่อยกู้หรือจับคู่ผู้กู้-ผู้ให้กู้หรือไม่?',
+    a: 'ไม่ใช่ SanyaTrust เป็นระบบจัดทำและบริหารสัญญากู้ยืมเงินระหว่างบุคคลที่รู้จักและตกลงกันเองโดยตรง ไม่มีระบบยื่นคำขอสินเชื่อสาธารณะหรือตลาดจับคู่ผู้กู้กับผู้ให้กู้',
   },
   {
     q: 'ลายมือชื่ออิเล็กทรอนิกส์และเอกสาร PDF มีผลทางกฎหมายหรือไม่?',
-    a: 'ลายมือชื่ออิเล็กทรอนิกส์พร้อมบันทึกเวลา ยืนยันเลขบัตรประชาชน 13 หลัก และรหัสแฮช SHA-256 เป็นไปตาม พ.ร.บ.ธุรกรรมทางอิเล็กทรอนิกส์ พ.ศ. 2544 และสามารถดาวน์โหลดเอกสารสัญญา A4 และใบรับเงิน PDF เก็บไว้ในเครื่องได้ทันที',
+    a: 'ลายมือชื่ออิเล็กทรอนิกส์ทั้งสองฝ่ายพร้อมบันทึกเวลา ยืนยันเลขบัตรประชาชน 13 หลัก และรหัสแฮช SHA-256 เป็นไปตาม พ.ร.บ.ธุรกรรมทางอิเล็กทรอนิกส์ พ.ศ. 2544 และสามารถดาวน์โหลดเอกสารสัญญา A4 และใบรับเงิน PDF เก็บไว้เป็นหลักฐานได้ทันที',
   },
   {
     q: 'ข้อมูลส่วนตัวและเลขบัตรประชาชนปลอดภัยหรือไม่?',
-    a: 'ข้อมูลทุกอย่างจัดเก็บในบัญชีที่ผ่านการยืนยันตัวตนด้วย Firebase Authentication และแยกหมวดหมู่ใน Realtime Database ตามสิทธิของคู่สัญญาเท่านั้น โดยท่านสามารถตรวจสอบ แก้ไข หรือขอใช้สิทธิ PDPA ได้ในเมนู "ข้อมูลส่วนตัว"',
+    a: 'ข้อมูลทุกอย่างจัดเก็บภายใต้การยืนยันตัวตนด้วย Firebase Authentication และตรวจสอบสิทธิ์เฉพาะคู่สัญญาที่เป็นเจ้าของข้อมูลเท่านั้น โดยท่านสามารถตรวจสอบ แก้ไข หรือขอใช้สิทธิ PDPA ได้ในเมนู "ข้อมูลส่วนตัว"',
   },
 ];
 
@@ -65,27 +65,27 @@ export const FaqView: React.FC<FaqViewProps> = ({ onBack, onGoContact }) => {
           <div className="min-w-0">
             <h2 className="text-lg sm:text-xl font-bold truncate">คำถามที่พบบ่อย</h2>
             <p className="text-xs text-sky-100 truncate">
-              รวมคำตอบเกี่ยวกับการยื่นกู้ ดอกเบี้ย ปิดบัญชีก่อนกำหนด และสัญญา PDF
+              รวมคำตอบเกี่ยวกับการสร้างสัญญา ลิงก์เชิญผู้กู้ ดอกเบี้ย และเอกสาร PDF
             </p>
           </div>
         </div>
-        <HelpCircle className="w-6 h-6 text-amber-300 shrink-0" />
+        <HelpCircle className="w-6 h-6 text-[#E8B94F] shrink-0" />
       </div>
 
-      <div className="bg-white rounded-3xl p-4 sm:p-5 border border-sky-100 shadow-xs">
+      <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200/80 shadow-xs">
         <div className="relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5 pointer-events-none" />
           <input
             type="text"
             value={queryText}
             onChange={(e) => setQueryText(e.target.value)}
-            placeholder="ค้นหาคำถาม เช่น ปิดบัญชี, ดอกเบี้ย, PDF..."
+            placeholder="ค้นหาคำถาม เช่น ลิงก์เชิญ, ปิดบัญชี, ดอกเบี้ย, PDF..."
             className="glass-input !pl-10"
           />
         </div>
       </div>
 
-      <div className="bg-white rounded-3xl shadow-[0_14px_34px_-16px_rgba(13,71,184,0.16)] border border-sky-100 divide-y divide-slate-100 overflow-hidden">
+      <div className="bg-white rounded-3xl shadow-xs border border-slate-200/80 divide-y divide-slate-100 overflow-hidden">
         {filtered.length === 0 ? (
           <div className="p-6 text-center text-xs text-slate-500">
             ไม่พบคำถามที่ตรงกับคำค้นหาของคุณ
@@ -98,13 +98,13 @@ export const FaqView: React.FC<FaqViewProps> = ({ onBack, onGoContact }) => {
                 <button
                   type="button"
                   onClick={() => setOpenIdx(isOpen ? null : idx)}
-                  className="w-full px-5 py-4 text-left flex items-center justify-between gap-3 hover:bg-[#F5F9FF] transition-colors cursor-pointer"
+                  className="w-full px-5 py-4 text-left flex items-center justify-between gap-3 hover:bg-[#F5F8FC] transition-colors cursor-pointer"
                 >
-                  <span className="text-sm font-bold text-[#0F2547] leading-snug">
+                  <span className="text-sm font-bold text-[#062B59] leading-snug">
                     {item.q}
                   </span>
                   <ChevronDown
-                    className={`w-4 h-4 text-[#0D47B8] shrink-0 transition-transform ${
+                    className={`w-4 h-4 text-[#0866D8] shrink-0 transition-transform ${
                       isOpen ? 'rotate-180' : ''
                     }`}
                   />
@@ -121,10 +121,10 @@ export const FaqView: React.FC<FaqViewProps> = ({ onBack, onGoContact }) => {
       </div>
 
       {onGoContact && (
-        <div className="bg-[#EEF5FF] rounded-3xl p-5 border border-sky-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="text-xs text-[#0F2547]">
+        <div className="bg-[#EAF4FF] rounded-3xl p-5 border border-[#0866D8]/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs text-[#062B59]">
             <strong className="text-sm block">ยังมีข้อสงสัยเพิ่มเติม?</strong>
-            สามารถส่งข้อความสอบถามเจ้าหน้าที่โดยตรงได้ตลอดเวลา
+            สามารถส่งข้อความสอบถามทีมดูแลระบบได้ตลอดเวลา
           </div>
           <button
             type="button"

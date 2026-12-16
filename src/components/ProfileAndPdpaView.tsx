@@ -294,11 +294,11 @@ export const ProfileAndPdpaView: React.FC<ProfileAndPdpaViewProps> = ({
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1.5">
-              ประเภทบัญชี (กำหนดจากอีเมลอัตโนมัติ)
+              ประเภทบัญชี
             </label>
-            <div className="glass-input flex items-center justify-between bg-slate-50/80 text-[#0F2547] font-semibold">
+            <div className="glass-input flex items-center justify-between bg-slate-50/80 text-[#062B59] font-semibold">
               <span className="whitespace-nowrap">
-                {accountRole === 'lender' ? 'ผู้ให้กู้หลัก (Lender)' : 'ผู้กู้ (Borrower)'}
+                บัญชีคู่สัญญาส่วนบุคคล ({accountRole === 'lender' ? 'สร้างและรับสัญญาได้' : 'ผู้กู้'})
               </span>
               <span className="text-[11px] font-mono text-slate-500 truncate ml-2">
                 {userEmail}

@@ -12,6 +12,15 @@ export type ContractStatus =
   | 'completed'
   | 'cancelled';
 
+export type DetailedContractStatus =
+  | 'draft'
+  | 'pending_borrower'
+  | 'pending_lender'
+  | 'signed_ready'
+  | 'repaying'
+  | 'completed'
+  | 'cancelled';
+
 export type InstallmentStatus =
   | 'unpaid'
   | 'pending_verification'

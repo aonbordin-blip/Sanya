@@ -3,7 +3,7 @@ import {
   ArrowLeft,
   Calculator,
   CheckCircle2,
-  HandCoins,
+  FilePlus2,
   RotateCcw,
   ShieldAlert,
 } from 'lucide-react';
@@ -262,8 +262,8 @@ export const LoanCalculatorView: React.FC<LoanCalculatorViewProps> = ({
               onClick={() => onApplyWithPlan(principal, months)}
               className="min-h-[48px] royal-btn rounded-2xl text-sm font-bold flex items-center justify-center gap-2 cursor-pointer"
             >
-              <HandCoins className="w-4 h-4" />
-              <span>ขอสินเชื่อยอดนี้</span>
+              <FilePlus2 className="w-4 h-4" />
+              <span>นำแผนนี้ไปสร้างสัญญา</span>
             </button>
           )}
         </div>
