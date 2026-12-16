@@ -246,67 +246,127 @@ export const FinancialReportsView: React.FC<FinancialReportsViewProps> = ({
       </div>
 
       {/* Contract-by-Contract Financial Breakdown */}
-      <div className="bg-white rounded-3xl p-5 border border-slate-200 space-y-3">
+      <div className="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200 space-y-3">
         <h3 className="text-sm font-bold text-[#062B59]">
           รายละเอียดบัญชีรายสัญญา ({ledgerContracts.length})
         </h3>
         {ledgerContracts.length === 0 ? (
           <p className="py-8 text-center text-xs text-slate-500">ยังไม่มีข้อมูลสัญญาทางการ</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 text-slate-500 font-semibold">
-                  <th className="py-3 px-3">เลขที่สัญญา / ผู้กู้</th>
-                  <th className="py-3 px-3">สถานะ</th>
-                  <th className="py-3 px-3 text-right">เงินต้น</th>
-                  <th className="py-3 px-3 text-right">ดอกเบี้ยสัญญา</th>
-                  <th className="py-3 px-3 text-right">ต้นรับแล้ว</th>
-                  <th className="py-3 px-3 text-right">ดอกเบี้ยรับแล้ว</th>
-                  <th className="py-3 px-3 text-right">ต้นคงเหลือ</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {ledgerContracts.map((c) => {
-                  const remPrincipal = round2(
-                    Math.max(0, (c.principalAmount || 0) - (c.verifiedPaidPrincipal || 0))
-                  );
-                  return (
-                    <tr
-                      key={c.id}
-                      onClick={() => onSelectContract(c.id)}
-                      className="hover:bg-[#F5F8FC] cursor-pointer"
-                    >
-                      <td className="py-3 px-3">
-                        <div className="font-mono font-bold text-[#0866D8]">
+          <>
+            {/* Mobile Cards */}
+            <div className="md:hidden space-y-3">
+              {ledgerContracts.map((c) => {
+                const remPrincipal = round2(
+                  Math.max(0, (c.principalAmount || 0) - (c.verifiedPaidPrincipal || 0))
+                );
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => onSelectContract(c.id)}
+                    className="w-full text-left rounded-2xl border border-slate-200 bg-[#F8FAFD] hover:border-[#0866D8]/40 p-3.5 space-y-2.5 cursor-pointer transition-colors"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-mono text-xs font-extrabold text-[#0866D8]">
                           {c.contractNumber}
                         </div>
-                        <div className="text-slate-600">{c.borrowerSnapshot.fullName}</div>
-                      </td>
-                      <td className="py-3 px-3 text-slate-700">
+                        <div className="text-xs font-bold text-[#062B59] mt-0.5 break-words">
+                          {c.borrowerSnapshot.fullName}
+                        </div>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-slate-700 whitespace-nowrap shrink-0">
                         {CONTRACT_STATUS_LABELS[c.status] || c.status}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums">
-                        {formatCurrencyTHB(c.principalAmount)}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums">
-                        {formatCurrencyTHB(c.totalInterest)}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono text-emerald-700 tabular-nums">
-                        {formatCurrencyTHB(c.verifiedPaidPrincipal)}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono text-emerald-700 tabular-nums">
-                        {formatCurrencyTHB(c.verifiedPaidInterest)}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono font-bold text-[#062B59] tabular-nums">
-                        {formatCurrencyTHB(remPrincipal)} ฿
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-[11px] pt-2 border-t border-slate-200/70">
+                      <div>
+                        <span className="text-slate-500 block">เงินต้น / ดอกเบี้ยสัญญา</span>
+                        <span className="font-mono font-bold text-[#062B59] tabular-nums">
+                          {formatCurrencyTHB(c.principalAmount)} / {formatCurrencyTHB(c.totalInterest)} ฿
+                        </span>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-slate-500 block">ต้นคงเหลือ</span>
+                        <span className="font-mono font-extrabold text-[#0866D8] tabular-nums">
+                          {formatCurrencyTHB(remPrincipal)} ฿
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">ต้นรับแล้ว</span>
+                        <span className="font-mono font-semibold text-emerald-700 tabular-nums">
+                          {formatCurrencyTHB(c.verifiedPaidPrincipal)} ฿
+                        </span>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-slate-500 block">ดอกเบี้ยรับแล้ว</span>
+                        <span className="font-mono font-semibold text-emerald-700 tabular-nums">
+                          {formatCurrencyTHB(c.verifiedPaidInterest)} ฿
+                        </span>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full min-w-[760px] text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500 font-semibold whitespace-nowrap">
+                    <th className="py-3 px-3">เลขที่สัญญา / ผู้กู้</th>
+                    <th className="py-3 px-3">สถานะ</th>
+                    <th className="py-3 px-3 text-right">เงินต้น</th>
+                    <th className="py-3 px-3 text-right">ดอกเบี้ยสัญญา</th>
+                    <th className="py-3 px-3 text-right">ต้นรับแล้ว</th>
+                    <th className="py-3 px-3 text-right">ดอกเบี้ยรับแล้ว</th>
+                    <th className="py-3 px-3 text-right">ต้นคงเหลือ</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {ledgerContracts.map((c) => {
+                    const remPrincipal = round2(
+                      Math.max(0, (c.principalAmount || 0) - (c.verifiedPaidPrincipal || 0))
+                    );
+                    return (
+                      <tr
+                        key={c.id}
+                        onClick={() => onSelectContract(c.id)}
+                        className="hover:bg-[#F5F8FC] cursor-pointer"
+                      >
+                        <td className="py-3 px-3">
+                          <div className="font-mono font-bold text-[#0866D8] whitespace-nowrap">
+                            {c.contractNumber}
+                          </div>
+                          <div className="text-slate-600">{c.borrowerSnapshot.fullName}</div>
+                        </td>
+                        <td className="py-3 px-3 text-slate-700 whitespace-nowrap">
+                          {CONTRACT_STATUS_LABELS[c.status] || c.status}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                          {formatCurrencyTHB(c.principalAmount)}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                          {formatCurrencyTHB(c.totalInterest)}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono text-emerald-700 tabular-nums whitespace-nowrap">
+                          {formatCurrencyTHB(c.verifiedPaidPrincipal)}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono text-emerald-700 tabular-nums whitespace-nowrap">
+                          {formatCurrencyTHB(c.verifiedPaidInterest)}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono font-bold text-[#062B59] tabular-nums whitespace-nowrap">
+                          {formatCurrencyTHB(remPrincipal)} ฿
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
     </div>

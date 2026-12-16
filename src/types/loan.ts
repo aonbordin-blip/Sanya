@@ -149,6 +149,20 @@ export interface PartySnapshot {
   email: string;
 }
 
+export interface BorrowerKycAttachment {
+  label?: string;
+  dataUrl: string;
+  fileName?: string;
+  uploadedAt: string;
+}
+
+export interface BorrowerKycDocuments {
+  idSelfie?: BorrowerKycAttachment;
+  signedIdCopy?: BorrowerKycAttachment;
+  bankBook?: BorrowerKycAttachment;
+  incomeProof?: BorrowerKycAttachment;
+}
+
 export interface LoanRequest {
   id: string;
   requestNumber: string;
@@ -168,6 +182,7 @@ export interface LoanRequest {
   loanReasonCategory?: string;
   occupation?: string;
   monthlyIncome?: number;
+  borrowerDocuments?: BorrowerKycDocuments;
   preferredLenderUid?: string;
   preferredLenderEmail?: string;
   status: LoanRequestStatus;
@@ -206,6 +221,7 @@ export interface LoanContract {
   lenderSnapshot: PartySnapshot;
   borrowerSnapshot: PartySnapshot;
   borrowerReceivingAccount?: string;
+  borrowerDocuments?: BorrowerKycDocuments;
   witnessName?: string;
   witnessRelation?: string;
   contractDate: string;

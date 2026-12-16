@@ -97,17 +97,17 @@ export const LenderSystemSettingsView: React.FC<LenderSystemSettingsViewProps> =
         </div>
         <div className="min-w-0 flex-1">
           <h2 className="text-lg sm:text-xl font-bold">ตั้งค่าระบบผู้ให้กู้ (System Settings)</h2>
-          <p className="text-xs text-sky-100">
-            <MarqueeText text="การผูกสิทธิ์ผู้ให้กู้บัญชีเดียว นโยบายเพดานดอกเบี้ยตามกฎหมายไทย และการล้างข้อมูลระบบ" />
+          <p className="text-xs text-sky-100 leading-relaxed mt-0.5">
+            การผูกสิทธิ์ผู้ให้กู้บัญชีเดียว นโยบายเพดานดอกเบี้ยตามกฎหมายไทย และการล้างข้อมูลระบบ
           </p>
         </div>
       </div>
 
       {wipeBanner && (
-        <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 min-w-0">
-            <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-            <MarqueeText text={wipeBanner} />
+        <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex items-start justify-between gap-3">
+          <div className="flex items-start gap-2 min-w-0">
+            <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+            <span className="leading-relaxed break-words">{wipeBanner}</span>
           </div>
           <button
             type="button"

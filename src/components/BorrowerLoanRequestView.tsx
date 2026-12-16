@@ -6,20 +6,28 @@ import {
   Briefcase,
   Calculator,
   Calendar,
+  Camera,
+  CheckCircle2,
   CreditCard,
+  Eye,
+  FileCheck2,
   FileText,
   Landmark,
   Mail,
   MapPin,
+  PenTool,
   Phone,
   Send,
   ShieldCheck,
+  Trash2,
+  Upload,
   User,
   X,
 } from 'lucide-react';
 import applyHandshakeImg from '../assets/images/apply_handshake_card_1797419211586.jpg';
 import { formatFirestoreErrorMessage } from '../lib/firebase';
 import { submitLoanRequest } from '../lib/firestoreService';
+import { compressImageFileToAttachment } from '../lib/imageCompression';
 import {
   addMonthsIso,
   calculateLoanSchedule,
@@ -29,10 +37,13 @@ import {
   formatThaiDate,
   MONTHLY_TERM_PRESETS,
   normalizeThaiIdInput,
+  numberToThaiBahtText,
   round2,
   validateThaiNationalId,
 } from '../lib/thaiLegal';
 import type {
+  BorrowerKycAttachment,
+  BorrowerKycDocuments,
   DisbursementMethod,
   LoanRequest,
   UserPrivatePII,
@@ -116,6 +127,10 @@ export const BorrowerLoanRequestView: React.FC<BorrowerLoanRequestViewProps> = (
 
   const [confirmTruth, setConfirmTruth] = useState(false);
   const [showPrivacyModal, setShowPrivacyModal] = useState(false);
+  const [showWritingSampleModal, setShowWritingSampleModal] = useState(false);
+  const [previewDoc, setPreviewDoc] = useState<BorrowerKycAttachment | null>(null);
+  const [borrowerDocs, setBorrowerDocs] = useState<BorrowerKycDocuments>({});
+  const [uploadingDocKey, setUploadingDocKey] = useState<keyof BorrowerKycDocuments | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -226,8 +241,28 @@ export const BorrowerLoanRequestView: React.FC<BorrowerLoanRequestViewProps> = (
       return;
     }
 
+    const avgPrincipalPerMonthValue = avgPrincipalPerMonth;
+    void avgPrincipalPerMonthValue;
+
     if (!calculation.legalPassed) {
       setErrorMsg(calculation.legalErrors[0] || 'ข้อมูลยอดกู้หรือระยะเวลาผ่อนไม่ถูกต้อง');
+      return;
+    }
+
+    if (!borrowerDocs.idSelfie?.dataUrl) {
+      setErrorMsg('กรุณาแนบรูปถ่ายคู่บัตรประชาชนเพื่อยืนยันตัวตน');
+      return;
+    }
+
+    if (!borrowerDocs.signedIdCopy?.dataUrl) {
+      setErrorMsg(
+        'กรุณาแนบสำเนาบัตรประชาชนที่เซ็นสำเนาถูกต้องพร้อมเขียนกำกับจำนวนเงินกู้'
+      );
+      return;
+    }
+
+    if (disbursementMethod !== 'cash' && !borrowerDocs.bankBook?.dataUrl) {
+      setErrorMsg('กรุณาแนบรูปหน้าสมุดบัญชีธนาคารให้ตรงกับบัญชีรับเงินโอน');
       return;
     }
 
@@ -268,6 +303,8 @@ export const BorrowerLoanRequestView: React.FC<BorrowerLoanRequestViewProps> = (
         monthlyIncome: round2(parsedIncome),
         preferredLenderUid: preferredLenderUid || undefined,
         preferredLenderEmail: preferredLenderEmail.trim() || undefined,
+        borrowerDocuments:
+          Object.keys(borrowerDocs).length > 0 ? borrowerDocs : undefined,
       });
       onSubmitted(req);
     } catch (err: unknown) {
@@ -275,6 +312,45 @@ export const BorrowerLoanRequestView: React.FC<BorrowerLoanRequestViewProps> = (
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const sampleAmount = calculation.principalAmount > 0 ? calculation.principalAmount : 50000;
+  const formattedSampleAmount = Number.isInteger(sampleAmount)
+    ? sampleAmount.toLocaleString('th-TH')
+    : formatCurrencyTHB(sampleAmount);
+  const sampleAmountThaiText = numberToThaiBahtText(sampleAmount);
+
+  const handleSelectKycFile = async (
+    docKey: keyof BorrowerKycDocuments,
+    label: string,
+    file: File | null
+  ) => {
+    if (!file) return;
+    setErrorMsg(null);
+    setUploadingDocKey(docKey);
+    try {
+      const attachment = await compressImageFileToAttachment(file, { label });
+      setBorrowerDocs((prev) => ({
+        ...prev,
+        [docKey]: attachment,
+      }));
+    } catch (err: unknown) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'ไม่สามารถอ่านไฟล์รูปภาพได้ กรุณาลองเลือกไฟล์ใหม่อีกครั้ง'
+      );
+    } finally {
+      setUploadingDocKey(null);
+    }
+  };
+
+  const removeKycDoc = (docKey: keyof BorrowerKycDocuments) => {
+    setBorrowerDocs((prev) => {
+      const next = { ...prev };
+      delete next[docKey];
+      return next;
+    });
   };
 
   return (
@@ -710,6 +786,199 @@ export const BorrowerLoanRequestView: React.FC<BorrowerLoanRequestViewProps> = (
           )}
         </div>
 
+        {/* 4. เอกสารยืนยันตัวตนและประกอบคำขอกู้ */}
+        <div className="bg-white rounded-3xl p-5 sm:p-6 shadow-[0_12px_28px_-16px_rgba(13,71,184,0.16)] border border-sky-100 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+            <div className="flex items-center gap-2 text-[#0F2547]">
+              <FileCheck2 className="w-5 h-5 text-[#0D47B8]" />
+              <div>
+                <h3 className="text-base font-bold leading-snug">
+                  เอกสารยืนยันตัวตนและประกอบคำขอกู้
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  เอกสารจะถูกแนบเข้าในไฟล์สัญญากู้ยืมเงินฉบับ PDF (ขนาด A4) โดยอัตโนมัติ
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowWritingSampleModal(true)}
+              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <PenTool className="w-3.5 h-3.5" />
+              <span>ดูตัวอย่างการเขียน</span>
+            </button>
+          </div>
+
+          <div className="rounded-2xl bg-[#F4F8FF] border border-sky-200/80 p-3.5 text-xs text-[#0F2547] space-y-1">
+            <div className="font-bold flex items-center gap-1.5 text-[#0D47B8]">
+              <PenTool className="w-3.5 h-3.5 shrink-0" />
+              <span>ข้อความที่ต้องเขียนกำกับบนสำเนาบัตรประชาชน:</span>
+            </div>
+            <p className="text-slate-700 leading-relaxed font-medium">
+              &quot;สำเนาถูกต้อง ใช้สำหรับกู้ยืมเงินจำนวน{' '}
+              <span className="font-bold text-[#0D47B8] tabular-nums">
+                {formattedSampleAmount}
+              </span>{' '}
+              บาท (<span className="font-bold text-[#0D47B8]">{sampleAmountThaiText}</span>)
+              เท่านั้น&quot; พร้อมลงลายมือชื่อและวันที่
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {(
+              [
+                {
+                  key: 'idSelfie' as const,
+                  label: 'รูปถ่ายคู่บัตรประชาชน',
+                  required: true,
+                  helper: 'ถ่ายหน้าตรงถือบัตรประชาชนคู่ใบหน้าให้เห็นข้อมูลบนบัตรชัดเจน',
+                  icon: <Camera className="w-4 h-4 text-[#0D47B8]" />,
+                },
+                {
+                  key: 'signedIdCopy' as const,
+                  label: 'สำเนาบัตรประชาชน (เซ็นสำเนาถูกต้อง)',
+                  required: true,
+                  helper: `เซ็นสำเนาถูกต้อง พร้อมเขียน "${'ใช้สำหรับกู้ยืมเงินจำนวน '}${formattedSampleAmount} บาท..."`,
+                  icon: <CreditCard className="w-4 h-4 text-[#0D47B8]" />,
+                  hasExampleBtn: true,
+                },
+                {
+                  key: 'bankBook' as const,
+                  label: 'หน้าบัญชีธนาคาร / พร้อมเพย์',
+                  required: disbursementMethod !== 'cash',
+                  helper: 'ภาพหน้าสมุดบัญชีหรือหน้าแอปธนาคารที่เห็นเลขบัญชีและชื่อบัญชีชัดเจน',
+                  icon: <Landmark className="w-4 h-4 text-[#0D47B8]" />,
+                },
+                {
+                  key: 'incomeProof' as const,
+                  label: 'สลิปเงินเดือน / สเตจเม้นท์',
+                  required: false,
+                  helper: 'หลักฐานรายได้หรือรายการเดินบัญชีล่าสุด (แนะนำ — ช่วยให้พิจารณาเร็วขึ้น)',
+                  icon: <FileText className="w-4 h-4 text-[#0D47B8]" />,
+                },
+              ] as Array<{
+                key: keyof BorrowerKycDocuments;
+                label: string;
+                required: boolean;
+                helper: string;
+                icon: React.ReactNode;
+                hasExampleBtn?: boolean;
+              }>
+            ).map((slot) => {
+              const attached = borrowerDocs[slot.key];
+              const isUploading = uploadingDocKey === slot.key;
+              return (
+                <div
+                  key={slot.key}
+                  className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-3 transition-colors ${
+                    attached
+                      ? 'border-emerald-200 bg-emerald-50/40'
+                      : 'border-slate-200 bg-slate-50/50 hover:border-sky-300'
+                  }`}
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-[#0F2547]">
+                        {slot.icon}
+                        <span>
+                          {slot.label}{' '}
+                          {slot.required ? (
+                            <span className="text-red-500">*</span>
+                          ) : (
+                            <span className="text-slate-400 font-normal">(ถ้ามี)</span>
+                          )}
+                        </span>
+                      </div>
+                      {attached && (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-500 leading-relaxed">{slot.helper}</p>
+                  </div>
+
+                  {attached?.dataUrl ? (
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewDoc(attached)}
+                        className="relative group w-full h-36 rounded-xl overflow-hidden border border-slate-200 bg-white cursor-pointer block"
+                      >
+                        <img
+                          src={attached.dataUrl}
+                          alt={slot.label}
+                          className="w-full h-full object-contain bg-slate-50"
+                        />
+                        <span className="absolute inset-x-0 bottom-0 py-1 px-2 bg-slate-900/65 text-white text-[10px] font-semibold flex items-center justify-center gap-1">
+                          <Eye className="w-3 h-3" />
+                          <span>แตะเพื่อขยายดูเอกสาร</span>
+                        </span>
+                      </button>
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="flex-1 min-h-[36px] px-2.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer">
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>เปลี่ยนรูป</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0] || null;
+                              e.target.value = '';
+                              void handleSelectKycFile(slot.key, slot.label, f);
+                            }}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => removeKycDoc(slot.key)}
+                          className="min-h-[36px] min-w-[36px] px-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 hover:bg-red-100 text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                          aria-label={`ลบ ${slot.label}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <label className="w-full min-h-[96px] rounded-xl border-2 border-dashed border-sky-200 hover:border-[#0D47B8] bg-white hover:bg-sky-50/40 flex flex-col items-center justify-center gap-1.5 p-3 text-center cursor-pointer transition-colors">
+                        <Upload className="w-5 h-5 text-[#0D47B8]" />
+                        <span className="text-xs font-bold text-[#0D47B8]">
+                          {isUploading ? 'กำลังบีบอัดรูปภาพ...' : 'เลือกรูปภาพ / ถ่ายภาพ'}
+                        </span>
+                        <span className="text-[10px] text-slate-400">
+                          รองรับ JPG, PNG (ปรับขนาดอัตโนมัติ)
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          disabled={isUploading}
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0] || null;
+                            e.target.value = '';
+                            void handleSelectKycFile(slot.key, slot.label, f);
+                          }}
+                        />
+                      </label>
+                      {slot.hasExampleBtn && (
+                        <button
+                          type="button"
+                          onClick={() => setShowWritingSampleModal(true)}
+                          className="w-full min-h-[34px] rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <PenTool className="w-3.5 h-3.5" />
+                          <span>ดูตัวอย่างการเขียนสำเนาบัตรประชาชน</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Consent & Submit (Screen 5 Bottom CTA) */}
         <div className="bg-white rounded-3xl p-5 sm:p-6 shadow-[0_12px_28px_-16px_rgba(13,71,184,0.16)] border border-sky-100 space-y-4">
           <div className="flex items-start gap-3 text-xs text-slate-700 leading-relaxed">
@@ -791,6 +1060,156 @@ export const BorrowerLoanRequestView: React.FC<BorrowerLoanRequestViewProps> = (
             >
               รับทราบและยอมรับนโยบาย
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Sample Signed Thai ID Copy Modal */}
+      {showWritingSampleModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+          onClick={() => setShowWritingSampleModal(false)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-xl w-full max-h-[88dvh] overflow-y-auto p-5 sm:p-6 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2 text-[#0F2547] font-bold text-base">
+                <PenTool className="w-5 h-5 text-[#0D47B8]" />
+                <span>ตัวอย่างการเซ็นสำเนาบัตรประชาชน</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowWritingSampleModal(false)}
+                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer"
+                aria-label="ปิดหน้าต่าง"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Paper Mockup */}
+            <div className="rounded-2xl border border-slate-200 bg-slate-100/80 p-3 sm:p-5">
+              <div className="relative bg-white rounded-xl border border-slate-300 shadow-sm p-4 sm:p-5 overflow-hidden">
+                {/* Mock Thai National ID Card */}
+                <div className="relative mx-auto max-w-sm rounded-xl border-2 border-slate-300 bg-gradient-to-br from-slate-50 via-sky-50/40 to-slate-100 p-3.5 text-slate-700 select-none">
+                  <div className="flex items-center justify-between border-b border-slate-200 pb-2 mb-2">
+                    <div className="flex items-center gap-2">
+                      <div className="w-6 h-6 rounded-full border border-slate-400 flex items-center justify-center text-[9px] font-bold text-slate-500">
+                        ตัวอย่าง
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-bold text-slate-700">
+                          บัตรประจำตัวประชาชน (ตัวอย่าง)
+                        </div>
+                        <div className="text-[9px] font-mono text-slate-500">
+                          1 - XXXX - XXXXX - XX - X
+                        </div>
+                      </div>
+                    </div>
+                    <div className="w-11 h-12 rounded-md border border-slate-300 bg-slate-200/70 flex items-center justify-center">
+                      <User className="w-6 h-6 text-slate-400" />
+                    </div>
+                  </div>
+                  <div className="space-y-1 text-[10px] text-slate-600 pr-12">
+                    <div>
+                      <span className="text-slate-400">ชื่อตัวและชื่อสกุล</span>{' '}
+                      <span className="font-semibold text-slate-700">
+                        {fullName.trim() || 'นายตัวอย่าง ใจดี'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400">ที่อยู่</span>{' '}
+                      <span>ตามทะเบียนบ้าน (เห็นชัดเจนไม่ขีดทับ)</span>
+                    </div>
+                  </div>
+
+                  {/* Diagonal Two Parallel Cross Lines */}
+                  <div className="pointer-events-none absolute -right-6 bottom-2 w-48 border-t-2 border-b-2 border-[#0D47B8]/70 h-2 -rotate-12" />
+                </div>
+
+                {/* Handwritten Blue Ink Annotation */}
+                <div className="mt-3 sm:mt-4 mx-auto max-w-sm rounded-xl border border-dashed border-sky-200 bg-sky-50/50 px-4 py-3 text-center space-y-1 text-[#0D47B8]">
+                  <div className="text-sm font-bold italic underline decoration-[#0D47B8]/50">
+                    สำเนาถูกต้อง
+                  </div>
+                  <div className="text-xs sm:text-sm font-semibold leading-relaxed">
+                    ใช้สำหรับกู้ยืมเงินจำนวน{' '}
+                    <span className="font-bold underline tabular-nums">
+                      {formattedSampleAmount}
+                    </span>{' '}
+                    บาท
+                    <br />({sampleAmountThaiText}) เท่านั้น
+                  </div>
+                  <div className="pt-1 text-xs font-medium text-[#0B3B9E]">
+                    ลงชื่อ{' '}
+                    <span className="italic underline">
+                      {fullName.trim() || 'ลงลายมือชื่อผู้กู้'}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-[#0D47B8]/80">
+                    วันที่ {formatThaiDate(todayIso)}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-amber-50/80 border border-amber-200 p-3.5 text-xs text-amber-900 space-y-1.5 leading-relaxed">
+              <div className="font-bold">คำแนะนำเพื่อให้เอกสารอนุมัติรวดเร็วและปลอดภัย:</div>
+              <ul className="list-disc pl-4 space-y-1">
+                <li>ขีดเส้นขนาน 2 เส้นเฉียงบริเวณมุมสำเนาบัตร (ห้ามขีดทับใบหน้าและเลข 13 หลัก)</li>
+                <li>
+                  เขียนกำกับว่า{' '}
+                  <strong className="text-[#0D47B8]">
+                    &quot;ใช้สำหรับกู้ยืมเงินจำนวน {formattedSampleAmount} บาท (
+                    {sampleAmountThaiText}) เท่านั้น&quot;
+                  </strong>
+                </li>
+                <li>เขียนคำว่า &quot;สำเนาถูกต้อง&quot; พร้อมลงลายมือชื่อและวันที่ปัจจุบันให้ชัดเจน</li>
+              </ul>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowWritingSampleModal(false)}
+              className="w-full min-h-[44px] royal-btn text-xs font-bold rounded-2xl cursor-pointer"
+            >
+              เข้าใจแล้ว ปิดตัวอย่าง
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Lightbox Image Preview Modal */}
+      {previewDoc && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setPreviewDoc(null)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-2xl w-full max-h-[88dvh] overflow-hidden flex flex-col shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2">
+              <div className="text-sm font-bold text-[#0F2547] truncate">
+                {previewDoc.label}
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewDoc(null)}
+                className="min-w-[36px] min-h-[36px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 bg-slate-50 overflow-auto flex items-center justify-center">
+              <img
+                src={previewDoc.dataUrl}
+                alt={previewDoc.label}
+                className="max-h-[70dvh] w-auto object-contain rounded-xl border border-slate-200 bg-white"
+              />
+            </div>
           </div>
         </div>
       )}

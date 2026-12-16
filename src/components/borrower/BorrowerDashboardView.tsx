@@ -5,8 +5,10 @@ import {
   ArrowRight,
   Calendar,
   CheckCircle2,
+  ClipboardList,
   Clock,
   Download,
+  FilePlus2,
   FileText,
   KeyRound,
   Receipt,
@@ -14,6 +16,7 @@ import {
   Upload,
   Wallet,
 } from 'lucide-react';
+import { cancelLoanRequest } from '../../lib/firestoreService';
 import { downloadContractPdf } from '../../lib/pdfClient';
 import {
   CONTRACT_STATUS_LABELS,
@@ -29,6 +32,7 @@ import type {
   LoanContract,
   LoanInstallment,
   LoanPayment,
+  LoanRequest,
 } from '../../types/loan';
 import { MarqueeText } from '../MarqueeText';
 
@@ -36,9 +40,11 @@ interface BorrowerDashboardViewProps {
   uid: string;
   displayName: string;
   contracts: LoanContract[];
+  myLoanRequests: LoanRequest[];
   installmentsMap: Record<string, LoanInstallment[]>;
   paymentsMap: Record<string, LoanPayment[]>;
   onOpenContract: (contractId: string) => void;
+  onGoLoanRequest: () => void;
   onGoContracts: () => void;
   onGoSchedule: () => void;
   onGoSubmitPayment: (contractId?: string, installmentId?: string) => void;
@@ -50,9 +56,11 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
   uid,
   displayName,
   contracts,
+  myLoanRequests,
   installmentsMap,
   paymentsMap,
   onOpenContract,
+  onGoLoanRequest,
   onGoContracts,
   onGoSchedule,
   onGoSubmitPayment,
@@ -61,6 +69,7 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
 }) => {
   const [inviteInput, setInviteInput] = useState('');
   const [downloadingContractId, setDownloadingContractId] = useState<string | null>(null);
+  const [cancellingReqId, setCancellingReqId] = useState<string | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
 
   const borrowerCode = useMemo(() => generateBorrowerCode(uid), [uid]);
@@ -196,31 +205,42 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
               <MarqueeText text={`สวัสดีคุณ ${displayName}`} />
             </h1>
             <p className="text-xs text-sky-100/90 leading-relaxed">
-              <MarqueeText text="ตรวจสอบสัญญากู้ยืม ตารางค่างวด และส่งหลักฐานการชำระเงินถึงผู้ให้กู้โดยตรง" />
+              ตรวจสอบสัญญากู้ยืม ตารางค่างวด ยื่นคำขอกู้เงินใหม่ และส่งหลักฐานการชำระเงินถึงผู้ให้กู้โดยตรง
             </p>
           </div>
 
-          {nextInstallment ? (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() =>
-                onGoSubmitPayment(nextInstallment.contract.id, nextInstallment.inst.id)
-              }
-              className="min-h-[44px] px-4 py-2.5 bg-[#E8B94F] hover:bg-[#dca93a] text-[#062B59] rounded-2xl text-xs font-extrabold flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
+              onClick={onGoLoanRequest}
+              className="min-h-[44px] px-4 py-2.5 bg-[#E8B94F] hover:bg-[#dca93a] text-[#062B59] rounded-2xl text-xs font-extrabold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer shadow-sm"
             >
-              <Upload className="w-4 h-4 shrink-0" />
-              <span>ส่งหลักฐานงวดถัดไป</span>
+              <FilePlus2 className="w-4 h-4 shrink-0" />
+              <span>ยื่นคำขอกู้เงิน</span>
             </button>
-          ) : (
-            <button
-              type="button"
-              onClick={onGoContracts}
-              className="min-h-[44px] px-4 py-2.5 bg-white/15 hover:bg-white/25 text-white border border-white/25 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <FileText className="w-4 h-4 shrink-0" />
-              <span>ดูสัญญาของฉัน</span>
-            </button>
-          )}
+
+            {nextInstallment ? (
+              <button
+                type="button"
+                onClick={() =>
+                  onGoSubmitPayment(nextInstallment.contract.id, nextInstallment.inst.id)
+                }
+                className="min-h-[44px] px-4 py-2.5 bg-white/15 hover:bg-white/25 text-white border border-white/25 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+              >
+                <Upload className="w-4 h-4 shrink-0" />
+                <span>ส่งหลักฐานงวดถัดไป</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onGoContracts}
+                className="min-h-[44px] px-4 py-2.5 bg-white/15 hover:bg-white/25 text-white border border-white/25 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+              >
+                <FileText className="w-4 h-4 shrink-0" />
+                <span>ดูสัญญาของฉัน</span>
+              </button>
+            )}
+          </div>
         </div>
       </motion.section>
 
@@ -373,7 +393,16 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
             {pdfError}
           </div>
         )}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5">
+          <button
+            type="button"
+            onClick={onGoLoanRequest}
+            className="min-h-[46px] px-4 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-xs font-extrabold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+          >
+            <FilePlus2 className="w-4 h-4 text-amber-700 shrink-0" />
+            <span>ยื่นคำขอกู้เงิน</span>
+          </button>
+
           <button
             type="button"
             disabled={!primaryActionContract}
@@ -411,7 +440,7 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
             type="button"
             disabled={!primaryActionContract || downloadingContractId !== null}
             onClick={() => void handleDownloadPrimaryPdf()}
-            className="min-h-[46px] px-4 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50 text-[#062B59] text-xs font-bold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+            className="col-span-2 lg:col-span-1 min-h-[46px] px-4 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50 text-[#062B59] text-xs font-bold flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
           >
             <Download className="w-4 h-4 text-[#062B59] shrink-0" />
             <span>
@@ -420,6 +449,99 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
           </button>
         </div>
       </section>
+
+      {/* My Loan Requests Tracker */}
+      {myLoanRequests.length > 0 && (
+        <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-[#062B59]">
+              <ClipboardList className="w-4 h-4 text-[#0866D8]" />
+              <h2 className="text-sm font-extrabold">สถานะคำขอกู้เงินของฉัน ({myLoanRequests.length})</h2>
+            </div>
+            <button
+              type="button"
+              onClick={onGoLoanRequest}
+              className="text-xs font-bold text-[#0866D8] hover:underline whitespace-nowrap cursor-pointer"
+            >
+              + ยื่นคำขอใหม่
+            </button>
+          </div>
+          <div className="space-y-2.5">
+            {myLoanRequests.slice(0, 5).map((req) => {
+              const badgeCls =
+                req.status === 'approved'
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : req.status === 'rejected'
+                    ? 'bg-red-50 text-red-800 border-red-200'
+                    : req.status === 'cancelled'
+                      ? 'bg-slate-100 text-slate-600 border-slate-200'
+                      : 'bg-amber-50 text-amber-800 border-amber-200';
+              const badgeText =
+                req.status === 'approved'
+                  ? 'อนุมัติแล้ว'
+                  : req.status === 'rejected'
+                    ? 'ไม่ผ่านการอนุมัติ'
+                    : req.status === 'cancelled'
+                      ? 'ยกเลิกคำขอแล้ว'
+                      : 'รอผู้ให้กู้พิจารณา';
+              return (
+                <div
+                  key={req.id}
+                  className="p-3.5 rounded-xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono font-bold text-[#0866D8]">
+                        {req.requestNumber}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-md border text-[11px] font-bold ${badgeCls}`}>
+                        {badgeText}
+                      </span>
+                    </div>
+                    <div className="text-slate-600">
+                      ยื่นเมื่อ {formatThaiDate(req.requestDate)} · ผ่อน {req.monthlyCount || 12} งวด
+                      {req.reviewerNote ? ` · หมายเหตุ: ${req.reviewerNote}` : ''}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                    <div className="font-mono font-extrabold text-sm text-[#062B59] tabular-nums">
+                      {formatCurrencyTHB(req.approvedAmount || req.principalAmount)} ฿
+                    </div>
+                    {req.status === 'pending_review' && (
+                      <button
+                        type="button"
+                        disabled={cancellingReqId === req.id}
+                        onClick={async () => {
+                          setCancellingReqId(req.id);
+                          try {
+                            await cancelLoanRequest(req.id);
+                          } finally {
+                            setCancellingReqId(null);
+                          }
+                        }}
+                        className="min-h-[34px] px-3 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        {cancellingReqId === req.id ? 'กำลังยกเลิก...' : 'ยกเลิกคำขอ'}
+                      </button>
+                    )}
+                    {req.status === 'approved' && req.contractId && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenContract(req.contractId!)}
+                        className="min-h-[34px] px-3 rounded-lg bg-[#0866D8] hover:bg-[#0756B8] text-white font-bold cursor-pointer inline-flex items-center gap-1"
+                      >
+                        <span>เปิดสัญญา</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Claim Invite Link/Token Box */}
       <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3">

@@ -164,6 +164,7 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
   const [payRef, setPayRef] = useState<string>('');
   const [slipDataUrl, setSlipDataUrl] = useState<string>('');
   const [previewSlip, setPreviewSlip] = useState<string | null>(null);
+  const [previewTitle, setPreviewTitle] = useState<string>('หลักฐานสลิปการโอนเงิน');
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [earlyPayoffDate, setEarlyPayoffDate] = useState<string>(
     new Date().toISOString().slice(0, 10)
@@ -881,13 +882,13 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-              <div className="p-3 rounded-2xl bg-[#F5F8FC] border border-slate-200/70">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 rounded-2xl bg-[#F5F8FC] border border-slate-200/70 min-w-0">
                 <div className="text-slate-500">คู่สัญญา ({role === 'lender' ? 'ผู้ให้กู้' : 'ผู้กู้'})</div>
-                <div className="font-bold text-[#062B59] mt-0.5 truncate">
+                <div className="font-bold text-[#062B59] mt-0.5 break-words leading-snug">
                   ผู้ให้กู้: {contract.lenderSnapshot.fullName}
                 </div>
-                <div className="text-[11px] text-slate-600 truncate">
+                <div className="text-[11px] text-slate-600 break-words leading-snug mt-0.5">
                   ผู้กู้: {contract.borrowerSnapshot.fullName}
                 </div>
               </div>
@@ -1176,7 +1177,6 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                         <th className="py-2 px-3 text-right">ดอกเบี้ย (บาท)</th>
                         <th className="py-2 px-3 text-right">ยอดชำระ (บาท)</th>
                         <th className="py-2 px-3 text-right">เงินต้นคงเหลือ</th>
-                        <th className="py-2 px-3 text-right">ชำระยืนยันแล้ว</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -1195,9 +1195,6 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                           </td>
                           <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-700">
                             {formatCurrencyTHB(inst.remainingPrincipalAfter)}
-                          </td>
-                          <td className="py-2 px-3 text-right font-mono tabular-nums text-emerald-700">
-                            {formatCurrencyTHB(inst.paidAmount || 0)}
                           </td>
                         </tr>
                       ))}
@@ -1312,7 +1309,106 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                 คำเตือนทางกฎหมาย: ร่างสัญญาอิเล็กทรอนิกส์นี้ใช้สำหรับการกู้ยืมส่วนบุคคลเป็นครั้งคราว ควรให้ผู้เชี่ยวชาญด้านกฎหมายตรวจสอบก่อนนำไปใช้จริง และลายมือชื่ออิเล็กทรอนิกส์แต่ละประเภทมีน้ำหนักทางกฎหมายขึ้นอยู่กับความน่าเชื่อถือของกระบวนการพิสูจน์ตัวตนตาม พ.ร.บ.ธุรกรรมทางอิเล็กทรอนิกส์ พ.ศ. 2544
               </div>
             </div>
+
+            {(() => {
+              const docs = contract.borrowerDocuments;
+              const kycEntries = [
+                { key: 'idSelfie', label: 'รูปถ่ายคู่บัตรประชาชน', doc: docs?.idSelfie },
+                { key: 'signedIdCopy', label: 'สำเนาบัตรประชาชน (เซ็นสำเนาถูกต้อง)', doc: docs?.signedIdCopy },
+                { key: 'bankBook', label: 'หน้าสมุดบัญชีธนาคาร', doc: docs?.bankBook },
+                { key: 'incomeProof', label: 'สลิปเงินเดือน / สเตจเม้นท์', doc: docs?.incomeProof },
+              ].filter((item): item is { key: string; label: string; doc: NonNullable<typeof item.doc> } =>
+                Boolean(item.doc?.dataUrl)
+              );
+              if (kycEntries.length === 0) return null;
+              return (
+                <div className="hidden print:block print:break-before-page pt-2 space-y-4">
+                  <div className="border-b-2 border-[#0F2547] pb-2">
+                    <h2 className="text-lg font-bold text-[#0F2547]">
+                      ภาคผนวก: เอกสารยืนยันตัวตนและประกอบคำขอกู้ของผู้กู้
+                    </h2>
+                    <p className="text-xs text-slate-600 font-mono">
+                      เลขที่สัญญา: {contract.contractNumber} · ผู้กู้: {contract.borrowerSnapshot.fullName}
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 gap-4">
+                    {kycEntries.map((item, idx) => (
+                      <div
+                        key={item.key}
+                        className="border border-slate-300 rounded-xl p-3 space-y-2 break-inside-avoid"
+                      >
+                        <div className="text-xs font-bold text-[#0F2547]">
+                          เอกสารแนบ {idx + 1}: {item.label}
+                        </div>
+                        <div className="bg-slate-50 rounded-lg p-2 flex items-center justify-center">
+                          <img
+                            src={item.doc.dataUrl}
+                            alt={item.label}
+                            className="max-h-[360px] w-auto object-contain mx-auto"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
+
+          {(() => {
+            const docs = contract.borrowerDocuments;
+            const kycEntries = [
+              { key: 'idSelfie', label: 'รูปถ่ายคู่บัตรประชาชน', doc: docs?.idSelfie },
+              { key: 'signedIdCopy', label: 'สำเนาบัตรประชาชน (เซ็นสำเนาถูกต้อง)', doc: docs?.signedIdCopy },
+              { key: 'bankBook', label: 'หน้าสมุดบัญชีธนาคาร', doc: docs?.bankBook },
+              { key: 'incomeProof', label: 'สลิปเงินเดือน / สเตจเม้นท์', doc: docs?.incomeProof },
+            ].filter((item): item is { key: string; label: string; doc: NonNullable<typeof item.doc> } =>
+              Boolean(item.doc?.dataUrl)
+            );
+            if (kycEntries.length === 0) return null;
+            return (
+              <div className="no-print glass-panel rounded-3xl p-5 sm:p-6 max-w-4xl mx-auto space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200/70">
+                  <div>
+                    <h3 className="text-sm sm:text-base font-bold text-[#062B59]">
+                      เอกสารยืนยันตัวตนและประกอบคำขอกู้ ({kycEntries.length} รายการ)
+                    </h3>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      เอกสารเหล่านี้ถูกจัดเก็บแนบมากับคำขอกู้และจะรวมอยู่ในภาคผนวกไฟล์ PDF สัญญาขนาด A4 ด้วย
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {kycEntries.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => {
+                        setPreviewTitle(item.label);
+                        setPreviewSlip(item.doc.dataUrl);
+                      }}
+                      className="text-left rounded-2xl border border-slate-200 bg-[#F8FAFC] hover:border-[#0866D8]/40 hover:bg-[#EAF4FF]/40 p-3 space-y-2 transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#062B59]">{item.label}</span>
+                        <span className="text-[11px] font-semibold text-[#0866D8] shrink-0">ขยายดู</span>
+                      </div>
+                      <div className="h-36 rounded-xl bg-white border border-slate-200/80 overflow-hidden flex items-center justify-center p-1">
+                        <img
+                          src={item.doc.dataUrl}
+                          alt={item.label}
+                          className="max-h-full max-w-full object-contain"
+                        />
+                      </div>
+                      <div className="text-[11px] text-slate-500 truncate">
+                        {item.doc.fileName || 'เอกสารแนบ'}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Interactive Signing Box for Borrower */}
           {role === 'borrower' && contract.status === 'pending_borrower' && !borrowerSig && (
@@ -1498,7 +1594,10 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                   {contract.disbursementSlipDataUrl && (
                     <button
                       type="button"
-                      onClick={() => setPreviewSlip(contract.disbursementSlipDataUrl || null)}
+                      onClick={() => {
+                        setPreviewTitle('หลักฐานการโอนเงินกู้');
+                        setPreviewSlip(contract.disbursementSlipDataUrl || null);
+                      }}
                       className="mt-1 inline-flex items-center gap-1.5 px-3.5 min-h-[38px] bg-white border border-emerald-200 text-emerald-900 rounded-xl font-semibold cursor-pointer"
                     >
                       ดูสลิปการโอนเงินจากผู้ให้กู้
@@ -1983,7 +2082,10 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                       {p.slipDataUrl && (
                         <button
                           type="button"
-                          onClick={() => setPreviewSlip(p.slipDataUrl || null)}
+                          onClick={() => {
+                            setPreviewTitle('หลักฐานสลิปการโอนเงิน');
+                            setPreviewSlip(p.slipDataUrl || null);
+                          }}
                           className="px-3.5 min-h-[40px] glass-btn-ghost rounded-xl text-xs font-semibold cursor-pointer"
                         >
                           ดูสลิปโอนเงิน
@@ -2233,7 +2335,7 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
-              <h4 className="text-sm font-bold text-[#0F2547]">หลักฐานสลิปการโอนเงิน</h4>
+              <h4 className="text-sm font-bold text-[#0F2547]">{previewTitle}</h4>
               <button
                 type="button"
                 onClick={() => setPreviewSlip(null)}
@@ -2244,7 +2346,7 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
             </div>
             <img
               src={previewSlip}
-              alt="สลิปการโอนเงิน"
+              alt={previewTitle}
               className="w-full max-h-[70vh] object-contain rounded-2xl border border-white/80 bg-white"
             />
           </div>

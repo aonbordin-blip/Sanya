@@ -1233,10 +1233,8 @@ export const BorrowerManagementView: React.FC<BorrowerManagementViewProps> = ({
           </div>
           <div className="min-w-0 flex-1">
             <h2 className="text-lg sm:text-xl font-bold">จัดการผู้กู้ (Borrower Registry)</h2>
-            <p className="text-xs text-sky-100">
-              <MarqueeText
-                text={`รายชื่อผู้กู้ที่ลงทะเบียนและคู่สัญญาทั้งหมด (${unifiedBorrowers.length} ราย) สามารถแก้ไขข้อมูล ระงับสิทธิ์ ลบผู้กู้ และสร้างสัญญาได้โดยตรง`}
-              />
+            <p className="text-xs text-sky-100 leading-relaxed mt-0.5">
+              รายชื่อผู้กู้ที่ลงทะเบียนและคู่สัญญาทั้งหมด ({unifiedBorrowers.length} ราย) สามารถแก้ไขข้อมูล ระงับสิทธิ์ ลบผู้กู้ และสร้างสัญญาได้โดยตรง
             </p>
           </div>
         </div>
@@ -1250,13 +1248,13 @@ export const BorrowerManagementView: React.FC<BorrowerManagementViewProps> = ({
               : 'bg-red-50 border-red-200 text-red-900'
           }`}
         >
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-start gap-2 min-w-0">
             {actionBanner.type === 'ok' ? (
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
             ) : (
-              <AlertCircle className="w-4 h-4 shrink-0" />
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             )}
-            <MarqueeText text={actionBanner.text} />
+            <span className="leading-relaxed break-words">{actionBanner.text}</span>
           </div>
           <button
             type="button"
@@ -1285,7 +1283,7 @@ export const BorrowerManagementView: React.FC<BorrowerManagementViewProps> = ({
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2">
             <select
               value={statusFilter}
               onChange={(e) => {
@@ -1293,7 +1291,7 @@ export const BorrowerManagementView: React.FC<BorrowerManagementViewProps> = ({
                 setPage(1);
               }}
               aria-label="กรองตามสถานะผู้กู้"
-              className="glass-input !w-auto text-xs font-semibold"
+              className="glass-input sm:!w-auto text-xs font-semibold"
             >
               <option value="all">สถานะทั้งหมด</option>
               <option value="active">ใช้งานปกติ</option>
@@ -1306,7 +1304,7 @@ export const BorrowerManagementView: React.FC<BorrowerManagementViewProps> = ({
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
               aria-label="เรียงลำดับผู้กู้"
-              className="glass-input !w-auto text-xs font-semibold"
+              className="glass-input sm:!w-auto text-xs font-semibold"
             >
               <option value="recent">เรียง: เพิ่ม/อัปเดตล่าสุด</option>
               <option value="principal_desc">เรียง: เงินต้นคงเหลือสูงสุด</option>

@@ -71,12 +71,18 @@ export function formatDisplayNationalId(party?: {
   return fallback || '-';
 }
 
+function formatThaiPdfAddress(raw?: unknown): string {
+  const text = String(raw ?? '').trim();
+  if (!text) return '-';
+  return text.replace(/[ \t]+(\d{5})(?=\s|$)/g, '\u00A0$1');
+}
+
 function decodeDataUrlImage(dataUrl?: string): Buffer | null {
   if (!dataUrl || typeof dataUrl !== 'string') return null;
-  const match = /^data:image\/(png|jpeg|jpg);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
+  const match = /^data:image\/(png|jpeg|jpg);base64,([A-Za-z0-9+/=\s]+)$/i.exec(dataUrl.trim());
   if (!match) return null;
   try {
-    return Buffer.from(match[2], 'base64');
+    return Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
   } catch {
     return null;
   }
@@ -229,44 +235,45 @@ export async function buildContractPdfBuffer(input: ContractPdfInput): Promise<B
     { width: textAreaW }
   );
 
+  const contractLocation = formatThaiPdfAddress(contract.contractLocation);
   const timeSuffix = contract.contractTime ? ` เวลา ${contract.contractTime} น.` : '';
   doc.fontSize(8.5).fillColor('#CBD5E1').text(
-    `วันทำสัญญา: ${formatThaiDateShort(contract.contractDate)}${timeSuffix}   ·   สถานที่: ${contract.contractLocation || '-'}`,
+    `วันทำสัญญา: ${formatThaiDateShort(contract.contractDate)}${timeSuffix}   ·   สถานที่: ${contractLocation}`,
     leftMargin + 14,
     bannerY + 63,
     { width: textAreaW }
   );
 
-  doc.y = bannerY + bannerH + 12;
+  doc.y = bannerY + bannerH + 14;
 
   // --- Intro Paragraph ---
   setFontRegular();
   doc.fontSize(9.5).fillColor(COLOR_INK).text(
-    `สัญญาฉบับนี้ทำขึ้น ณ ${contract.contractLocation || '-'} เมื่อวันที่ ${formatThaiDateShort(contract.contractDate)}${timeSuffix} ระหว่างคู่สัญญาทั้งสองฝ่ายดังต่อไปนี้`,
+    `สัญญาฉบับนี้ทำขึ้น ณ ${contractLocation} เมื่อวันที่ ${formatThaiDateShort(contract.contractDate)}${timeSuffix} ระหว่างคู่สัญญาทั้งสองฝ่ายดังต่อไปนี้`,
     leftMargin,
     doc.y,
-    { width: pageWidth, lineGap: 2.5 }
+    { width: pageWidth, lineGap: 2.6 }
   );
-  doc.moveDown(0.55);
+  doc.moveDown(0.6);
 
   // --- Dual Bordered Party Cards (Unmasked Full 13-Digit National ID) ---
   const lender = contract.lenderSnapshot || {};
   const borrower = contract.borrowerSnapshot || {};
-  const partyGap = 10;
+  const partyGap = 12;
   const partyColW = (pageWidth - partyGap) / 2;
 
   const lenderLines = [
     `ชื่อ-นามสกุล: ${lender.fullName || '-'}`,
     `เลขบัตรประชาชน: ${formatDisplayNationalId(lender)}`,
-    `ที่อยู่ตามเอกสาร: ${lender.registeredAddress || '-'}`,
+    `ที่อยู่ตามเอกสาร: ${formatThaiPdfAddress(lender.registeredAddress)}`,
     `โทรศัพท์: ${lender.phone || '-'}${lender.email ? `\nอีเมล: ${lender.email}` : ''}`,
   ].join('\n');
 
   const borrowerLines = [
     `ชื่อ-นามสกุล: ${borrower.fullName || '-'}`,
     `เลขบัตรประชาชน: ${formatDisplayNationalId(borrower)}`,
-    `ที่อยู่ตามเอกสาร: ${borrower.registeredAddress || '-'}`,
-    `ที่อยู่ปัจจุบัน: ${borrower.currentAddress || borrower.registeredAddress || '-'}`,
+    `ที่อยู่ตามเอกสาร: ${formatThaiPdfAddress(borrower.registeredAddress)}`,
+    `ที่อยู่ปัจจุบัน: ${formatThaiPdfAddress(borrower.currentAddress || borrower.registeredAddress)}`,
     `โทรศัพท์: ${borrower.phone || '-'}${borrower.email ? `\nอีเมล: ${borrower.email}` : ''}`,
     ...(contract.borrowerReceivingAccount ? [`บัญชีรับเงินโอน: ${contract.borrowerReceivingAccount}`] : []),
   ].join('\n');
@@ -417,34 +424,32 @@ export async function buildContractPdfBuffer(input: ContractPdfInput): Promise<B
     `รูปแบบการชำระคืน: ${REPAYMENT_TH[contract.repaymentType] || contract.repaymentType} เริ่มชำระวันที่ ${formatThaiDateShort(contract.repaymentStartDate)} และครบกำหนดชำระทั้งหมดภายในวันที่ ${formatThaiDateShort(contract.maturityDate)}`
   );
 
-  // --- Zebra-Striped Installment Schedule Table ---
+  // --- Clean 5-Column Zebra-Striped Installment Schedule Table ---
   if (Array.isArray(installments) && installments.length > 0) {
-    doc.moveDown(0.35);
-    const colWidths = [44, 112, 88, 86, 92, pageWidth - (44 + 112 + 88 + 86 + 92)];
+    doc.moveDown(0.45);
+    const colWidths = [48, 132, 108, 108, pageWidth - (48 + 132 + 108 + 108)];
     const cols = [
       leftMargin,
       leftMargin + colWidths[0],
       leftMargin + colWidths[0] + colWidths[1],
       leftMargin + colWidths[0] + colWidths[1] + colWidths[2],
       leftMargin + colWidths[0] + colWidths[1] + colWidths[2] + colWidths[3],
-      leftMargin + colWidths[0] + colWidths[1] + colWidths[2] + colWidths[3] + colWidths[4],
     ];
 
     const drawTableHeader = () => {
-      ensureSpace(44);
+      ensureSpace(46);
       const y = doc.y;
-      doc.rect(leftMargin, y, pageWidth, 21).fill(COLOR_NAVY);
-      doc.rect(leftMargin, y + 20, pageWidth, 1).fill(COLOR_GOLD);
+      doc.rect(leftMargin, y, pageWidth, 22).fill(COLOR_NAVY);
+      doc.rect(leftMargin, y + 21, pageWidth, 1.2).fill(COLOR_GOLD);
       setFontBold();
-      doc.fontSize(8.3).fillColor('#FFFFFF');
-      doc.text('งวดที่', cols[0] + 5, y + 5, { width: colWidths[0] - 10, align: 'center' });
-      doc.text('วันครบกำหนด', cols[1] + 5, y + 5, { width: colWidths[1] - 10 });
-      doc.text('เงินต้น (บาท)', cols[2] + 5, y + 5, { width: colWidths[2] - 10, align: 'right' });
-      doc.text('ดอกเบี้ย (บาท)', cols[3] + 5, y + 5, { width: colWidths[3] - 10, align: 'right' });
-      doc.text('รวมชำระ (บาท)', cols[4] + 5, y + 5, { width: colWidths[4] - 10, align: 'right' });
-      doc.text('ชำระแล้ว (บาท)', cols[5] + 5, y + 5, { width: colWidths[5] - 10, align: 'right' });
+      doc.fontSize(8.5).fillColor('#FFFFFF');
+      doc.text('งวดที่', cols[0] + 5, y + 5.5, { width: colWidths[0] - 10, align: 'center' });
+      doc.text('วันครบกำหนด', cols[1] + 6, y + 5.5, { width: colWidths[1] - 12 });
+      doc.text('เงินต้น (บาท)', cols[2] + 6, y + 5.5, { width: colWidths[2] - 12, align: 'right' });
+      doc.text('ดอกเบี้ย (บาท)', cols[3] + 6, y + 5.5, { width: colWidths[3] - 12, align: 'right' });
+      doc.text('รวมชำระ (บาท)', cols[4] + 6, y + 5.5, { width: colWidths[4] - 12, align: 'right' });
       setFontRegular();
-      doc.y = y + 21;
+      doc.y = y + 22.2;
     };
 
     drawTableHeader();
@@ -452,7 +457,6 @@ export async function buildContractPdfBuffer(input: ContractPdfInput): Promise<B
     let sumPrincipal = 0;
     let sumInterest = 0;
     let sumTotalDue = 0;
-    let sumPaid = 0;
 
     installments.forEach((inst, idx) => {
       if (doc.y + 20 > usableBottom) {
@@ -461,10 +465,10 @@ export async function buildContractPdfBuffer(input: ContractPdfInput): Promise<B
       }
       const y = doc.y;
       const rowBg = idx % 2 === 1 ? COLOR_SURFACE : '#FFFFFF';
-      doc.rect(leftMargin, y, pageWidth, 18.5).fill(rowBg);
+      doc.rect(leftMargin, y, pageWidth, 19).fill(rowBg);
       doc
-        .moveTo(leftMargin, y + 18.5)
-        .lineTo(leftMargin + pageWidth, y + 18.5)
+        .moveTo(leftMargin, y + 19)
+        .lineTo(leftMargin + pageWidth, y + 19)
         .strokeColor(COLOR_ROW_BORDER)
         .lineWidth(0.5)
         .stroke();
@@ -472,58 +476,53 @@ export async function buildContractPdfBuffer(input: ContractPdfInput): Promise<B
       const pDue = Number(inst.principalDue || 0);
       const iDue = Number(inst.interestDue || 0);
       const tDue = Number(inst.totalDue || 0);
-      const pPaid = Number(inst.paidAmount || 0);
 
       sumPrincipal += pDue;
       sumInterest += iDue;
       sumTotalDue += tDue;
-      sumPaid += pPaid;
 
       setFontRegular();
-      doc.fontSize(8.3).fillColor(COLOR_INK);
-      doc.text(String(inst.installmentNumber), cols[0] + 5, y + 4.2, {
+      doc.fontSize(8.5).fillColor(COLOR_INK);
+      doc.text(String(inst.installmentNumber), cols[0] + 5, y + 4.4, {
         width: colWidths[0] - 10,
         align: 'center',
       });
-      doc.text(formatThaiDateShort(inst.dueDate), cols[1] + 5, y + 4.2, {
-        width: colWidths[1] - 10,
+      doc.text(formatThaiDateShort(inst.dueDate), cols[1] + 6, y + 4.4, {
+        width: colWidths[1] - 12,
       });
-      doc.text(formatBaht(pDue), cols[2] + 5, y + 4.2, { width: colWidths[2] - 10, align: 'right' });
-      doc.text(formatBaht(iDue), cols[3] + 5, y + 4.2, { width: colWidths[3] - 10, align: 'right' });
-      doc.text(formatBaht(tDue), cols[4] + 5, y + 4.2, { width: colWidths[4] - 10, align: 'right' });
-      doc.text(formatBaht(pPaid), cols[5] + 5, y + 4.2, { width: colWidths[5] - 10, align: 'right' });
-      doc.y = y + 18.5;
+      doc.text(formatBaht(pDue), cols[2] + 6, y + 4.4, { width: colWidths[2] - 12, align: 'right' });
+      doc.text(formatBaht(iDue), cols[3] + 6, y + 4.4, { width: colWidths[3] - 12, align: 'right' });
+      setFontBold();
+      doc.text(formatBaht(tDue), cols[4] + 6, y + 4.4, { width: colWidths[4] - 12, align: 'right' });
+      setFontRegular();
+      doc.y = y + 19;
     });
 
     // Totals summary row
-    if (doc.y + 22 > usableBottom) {
+    if (doc.y + 23 > usableBottom) {
       doc.addPage();
     }
     const totY = doc.y;
-    doc.rect(leftMargin, totY, pageWidth, 21).fillAndStroke(COLOR_HEADER_TINY, COLOR_BORDER);
+    doc.rect(leftMargin, totY, pageWidth, 22).fillAndStroke(COLOR_HEADER_TINY, COLOR_BORDER);
     setFontBold();
-    doc.fontSize(8.4).fillColor(COLOR_NAVY);
-    doc.text(`รวมทั้งสิ้น (${installments.length} งวด)`, cols[0] + 6, totY + 5.5, {
-      width: colWidths[0] + colWidths[1] - 12,
+    doc.fontSize(8.6).fillColor(COLOR_NAVY);
+    doc.text(`รวมทั้งสิ้น (${installments.length} งวด)`, cols[0] + 8, totY + 6, {
+      width: colWidths[0] + colWidths[1] - 14,
     });
-    doc.text(formatBaht(sumPrincipal), cols[2] + 5, totY + 5.5, {
-      width: colWidths[2] - 10,
+    doc.text(formatBaht(sumPrincipal), cols[2] + 6, totY + 6, {
+      width: colWidths[2] - 12,
       align: 'right',
     });
-    doc.text(formatBaht(sumInterest), cols[3] + 5, totY + 5.5, {
-      width: colWidths[3] - 10,
+    doc.text(formatBaht(sumInterest), cols[3] + 6, totY + 6, {
+      width: colWidths[3] - 12,
       align: 'right',
     });
-    doc.text(formatBaht(sumTotalDue), cols[4] + 5, totY + 5.5, {
-      width: colWidths[4] - 10,
-      align: 'right',
-    });
-    doc.text(formatBaht(sumPaid), cols[5] + 5, totY + 5.5, {
-      width: colWidths[5] - 10,
+    doc.text(formatBaht(sumTotalDue), cols[4] + 6, totY + 6, {
+      width: colWidths[4] - 12,
       align: 'right',
     });
     setFontRegular();
-    doc.y = totY + 26;
+    doc.y = totY + 28;
   }
 
   sectionTitle('ข้อ 4. การผิดนัดชำระหนี้');
@@ -552,7 +551,7 @@ export async function buildContractPdfBuffer(input: ContractPdfInput): Promise<B
   }
 
   // --- Dual Signature Verification Cards ---
-  ensureSpace(172);
+  ensureSpace(186);
   sectionTitle('การลงลายมือชื่ออิเล็กทรอนิกส์และหลักฐานการพิสูจน์ตัวตน');
 
   const borrowerSig = (signatures || []).find((s) => s.signerRole === 'borrower');
@@ -561,7 +560,7 @@ export async function buildContractPdfBuffer(input: ContractPdfInput): Promise<B
   const boxTop = doc.y + 4;
   const sigGap = 14;
   const boxWidth = (pageWidth - sigGap) / 2;
-  const boxHeight = 142;
+  const boxHeight = 156;
 
   const drawSigBox = (
     x: number,
@@ -583,22 +582,28 @@ export async function buildContractPdfBuffer(input: ContractPdfInput): Promise<B
       width: boxWidth - 20,
     });
     setFontRegular();
-    doc.fontSize(8.5).fillColor(COLOR_INK).text(
-      `ชื่อ: ${party.fullName || '-'}   ·   เลขบัตรฯ: ${formatDisplayNationalId(party)}`,
+    doc.fontSize(8.2).fillColor(COLOR_INK).text(
+      `ชื่อ: ${party.fullName || '-'}`,
       x + 10,
-      boxTop + 26,
-      { width: boxWidth - 20 }
+      boxTop + 25,
+      { width: boxWidth - 20, lineBreak: false, ellipsis: true }
+    );
+    doc.fontSize(8).fillColor(COLOR_MUTED).text(
+      `เลขบัตรฯ: ${formatDisplayNationalId(party)}`,
+      x + 10,
+      boxTop + 37,
+      { width: boxWidth - 20, lineBreak: false }
     );
 
     // Signature Pad Frame
-    doc.roundedRect(x + 10, boxTop + 42, boxWidth - 20, 52, 3).fillAndStroke(COLOR_SURFACE, COLOR_ROW_BORDER);
+    doc.roundedRect(x + 10, boxTop + 52, boxWidth - 20, 54, 3).fillAndStroke(COLOR_SURFACE, COLOR_ROW_BORDER);
 
     const imgBuf = decodeDataUrlImage(sigRecord?.signatureDataUrl);
     if (imgBuf) {
       try {
-        doc.image(imgBuf, x + 16, boxTop + 45, { fit: [boxWidth - 32, 46], align: 'center', valign: 'center' });
+        doc.image(imgBuf, x + 16, boxTop + 55, { fit: [boxWidth - 32, 48], align: 'center', valign: 'center' });
       } catch {
-        doc.fontSize(8.2).fillColor(COLOR_SUBTLE).text('[ลายมือชื่ออิเล็กทรอนิกส์ยืนยันแล้ว]', x + 12, boxTop + 62, {
+        doc.fontSize(8.2).fillColor(COLOR_SUBTLE).text('[ลายมือชื่ออิเล็กทรอนิกส์ยืนยันแล้ว]', x + 12, boxTop + 73, {
           width: boxWidth - 24,
           align: 'center',
         });
@@ -607,7 +612,7 @@ export async function buildContractPdfBuffer(input: ContractPdfInput): Promise<B
       doc.fontSize(8.5).fillColor('#94A3B8').text(
         sigRecord ? '[ลงนามอิเล็กทรอนิกส์แล้ว]' : '[รอการลงนาม]',
         x + 12,
-        boxTop + 62,
+        boxTop + 73,
         { width: boxWidth - 24, align: 'center' }
       );
     }
@@ -617,7 +622,7 @@ export async function buildContractPdfBuffer(input: ContractPdfInput): Promise<B
         ? `ยืนยันตัวตน: ${sigRecord.authMethod || 'Firebase + บัตรประชาชน'}\nเวลาลงนาม: ${sigRecord.readConfirmedAt || '-'}`
         : 'สถานะ: ยังไม่ลงนาม',
       x + 10,
-      boxTop + 100,
+      boxTop + 112,
       { width: boxWidth - 20, lineGap: 1.8 }
     );
   };
@@ -644,6 +649,134 @@ export async function buildContractPdfBuffer(input: ContractPdfInput): Promise<B
     width: pageWidth - 20,
     lineGap: 2,
   });
+
+  // --- Appendix A4 Pages: Borrower KYC & Supporting Attachments ---
+  const rawDocs = contract.borrowerDocuments && typeof contract.borrowerDocuments === 'object'
+    ? (contract.borrowerDocuments as Record<string, any>)
+    : null;
+
+  if (rawDocs) {
+    const docSpecs = [
+      {
+        key: 'idSelfie',
+        title: 'รูปถ่ายคู่บัตรประชาชนของผู้กู้',
+        subtitle: 'ภาพถ่ายยืนยันตัวตนผู้กู้คู่กับบัตรประจำตัวประชาชนฉบับจริง',
+      },
+      {
+        key: 'signedIdCopy',
+        title: 'สำเนาบัตรประชาชน (เซ็นสำเนาถูกต้อง)',
+        subtitle: 'สำเนาบัตรประจำตัวประชาชนพร้อมลงลายมือชื่อและระบุวัตถุประสงค์กู้ยืมเงิน',
+      },
+      {
+        key: 'bankBook',
+        title: 'หน้าสมุดบัญชีธนาคารของผู้กู้',
+        subtitle: 'หน้าแรกสมุดบัญชีธนาคารสำหรับรับโอนเงินกู้',
+      },
+      {
+        key: 'incomeProof',
+        title: 'สลิปเงินเดือน / รายการเดินบัญชี (Statement)',
+        subtitle: 'เอกสารแสดงรายได้และความสามารถในการชำระหนี้',
+      },
+    ];
+
+    const validAttachments: Array<{
+      indexLabel: number;
+      title: string;
+      subtitle: string;
+      fileName: string;
+      imgBuf: Buffer;
+    }> = [];
+
+    for (const spec of docSpecs) {
+      const entry = rawDocs[spec.key];
+      const imgBuf = decodeDataUrlImage(entry?.dataUrl);
+      if (imgBuf) {
+        validAttachments.push({
+          indexLabel: validAttachments.length + 1,
+          title: spec.title,
+          subtitle: spec.subtitle,
+          fileName: String(entry?.fileName || ''),
+          imgBuf,
+        });
+      }
+    }
+
+    if (validAttachments.length > 0) {
+      const slotGap = 14;
+      const slotH = 312;
+
+      for (let idx = 0; idx < validAttachments.length; idx += 2) {
+        doc.addPage();
+        const headerY = 36;
+        doc.rect(leftMargin, headerY + 2, 3.5, 28).fill(COLOR_NAVY);
+        setFontBold();
+        doc.fontSize(12.5).fillColor(COLOR_NAVY).text(
+          idx === 0
+            ? 'ภาคผนวก: เอกสารยืนยันตัวตนและประกอบคำขอกู้ของผู้กู้'
+            : 'ภาคผนวก: เอกสารยืนยันตัวตนและประกอบคำขอกู้ของผู้กู้ (ต่อ)',
+          leftMargin + 10,
+          headerY,
+          { width: pageWidth - 10 }
+        );
+        setFontRegular();
+        doc.fontSize(8.5).fillColor(COLOR_MUTED).text(
+          `แนบท้ายสัญญากู้ยืมเงินเลขที่ ${contract.contractNumber}   ·   ผู้กู้: ${borrower.fullName || '-'}`,
+          leftMargin + 10,
+          headerY + 18,
+          { width: pageWidth - 10 }
+        );
+
+        const pageItems = validAttachments.slice(idx, idx + 2);
+        pageItems.forEach((item, slotIdx) => {
+          const cardY = headerY + 46 + slotIdx * (slotH + slotGap);
+          doc.roundedRect(leftMargin, cardY, pageWidth, slotH, 5).fillAndStroke('#FFFFFF', COLOR_BORDER);
+          doc.rect(leftMargin + 0.5, cardY + 0.5, pageWidth - 1, 32).fill(COLOR_HEADER_TINY);
+          doc
+            .moveTo(leftMargin, cardY + 32.5)
+            .lineTo(leftMargin + pageWidth, cardY + 32.5)
+            .strokeColor(COLOR_BORDER)
+            .lineWidth(0.5)
+            .stroke();
+
+          setFontBold();
+          doc.fontSize(9.4).fillColor(COLOR_NAVY).text(
+            `เอกสารแนบ ${item.indexLabel}: ${item.title}`,
+            leftMargin + 12,
+            cardY + 6,
+            { width: pageWidth - 24 }
+          );
+          setFontRegular();
+          doc.fontSize(7.6).fillColor(COLOR_SUBTLE).text(
+            item.subtitle,
+            leftMargin + 12,
+            cardY + 19.5,
+            { width: pageWidth - 24, lineBreak: false, ellipsis: true }
+          );
+
+          const frameX = leftMargin + 12;
+          const frameY = cardY + 40;
+          const frameW = pageWidth - 24;
+          const frameH = slotH - 50;
+          doc.roundedRect(frameX, frameY, frameW, frameH, 4).fillAndStroke(COLOR_SURFACE, COLOR_ROW_BORDER);
+
+          try {
+            doc.image(item.imgBuf, frameX + 6, frameY + 6, {
+              fit: [frameW - 12, frameH - 12],
+              align: 'center',
+              valign: 'center',
+            });
+          } catch {
+            doc.fontSize(9).fillColor(COLOR_SUBTLE).text(
+              '[ไม่สามารถแสดงรูปภาพเอกสารแนบนี้ในไฟล์ PDF ได้]',
+              frameX + 10,
+              frameY + frameH / 2 - 6,
+              { width: frameW - 20, align: 'center' }
+            );
+          }
+        });
+      }
+    }
+  }
 
   applyFootersToAllPages(doc, hasSarabun, `เอกสารอิเล็กทรอนิกส์ SanyaTrust · เลขที่สัญญา ${contract.contractNumber}`);
 

@@ -7,6 +7,7 @@ import {
   Banknote,
   BarChart3,
   CheckCircle2,
+  ClipboardList,
   Clock,
   FilePlus2,
   FileText,
@@ -42,6 +43,7 @@ interface LenderDashboardViewProps {
   lenderName: string;
   contracts: LoanContract[];
   borrowersCount: number;
+  pendingRequestsCount?: number;
   borrowers: BorrowerRegistryRecord[];
   installmentsMap: Record<string, LoanInstallment[]>;
   paymentsMap: Record<string, LoanPayment[]>;
@@ -49,6 +51,7 @@ interface LenderDashboardViewProps {
   onNavigate: (
     route:
       | 'borrowers'
+      | 'requests'
       | 'create'
       | 'contracts'
       | 'payments'
@@ -88,6 +91,7 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
   lenderName,
   contracts,
   borrowersCount,
+  pendingRequestsCount = 0,
   installmentsMap,
   paymentsMap,
   loading,
@@ -324,7 +328,7 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
             <MarqueeText text={`สวัสดีคุณ ${lenderName}`} />
           </h1>
           <p className="text-xs sm:text-sm text-sky-100/95 leading-relaxed">
-            <MarqueeText text="ภาพรวมลูกหนี้ สัญญากู้ยืม เงินต้นคงเหลือ ดอกเบี้ยรับจริง กระแสเงินสดรายเดือน และคิวตรวจรับหลักฐานการชำระเงินจากฐานข้อมูลจริง" />
+            ภาพรวมลูกหนี้ สัญญากู้ยืม เงินต้นคงเหลือ ดอกเบี้ยรับจริง กระแสเงินสดรายเดือน และคิวตรวจรับหลักฐานการชำระเงินจากฐานข้อมูลจริง
           </p>
         </div>
 
@@ -355,6 +359,35 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
           </button>
         </div>
       </motion.div>
+
+      {/* Pending Loan Requests Alert Banner */}
+      {pendingRequestsCount > 0 && (
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="bg-[#EAF4FF] border border-[#0866D8]/30 rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-2.5 min-w-0">
+            <ClipboardList className="w-5 h-5 text-[#0866D8] shrink-0 mt-0.5" />
+            <div className="space-y-0.5 min-w-0">
+              <div className="text-xs sm:text-sm font-bold text-[#062B59]">
+                มีคำขอกู้เงินใหม่จากผู้กู้รอพิจารณา {pendingRequestsCount} รายการ
+              </div>
+              <p className="text-[11px] sm:text-xs text-slate-600 leading-relaxed">
+                ตรวจสอบเอกสาร KYC ที่แนบมา กำหนดเงื่อนไขดอกเบี้ยและอนุมัติสร้างสัญญาได้ทันที
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('requests')}
+            className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[40px] rounded-xl royal-btn text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <span>พิจารณาคำขอกู้</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </motion.div>
+      )}
 
       {/* Pending Verification Alert Banner */}
       {summary.pendingReviewPaymentsCount > 0 && (
@@ -557,8 +590,8 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
                 <TrendingUp className="w-4 h-4 text-[#0866D8] shrink-0" />
                 <h2 className="text-sm font-bold">กราฟกระแสเงินสดรายเดือน (6 เดือนล่าสุด)</h2>
               </div>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                <MarqueeText text="เปรียบเทียบยอดครบกำหนดตามแผน กับยอดรับจริง (เงินต้น + ดอกเบี้ย)" />
+              <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
+                เปรียบเทียบยอดครบกำหนดตามแผน กับยอดรับจริง (เงินต้น + ดอกเบี้ย)
               </p>
             </div>
             <div className="flex items-center gap-3 text-[11px] font-semibold text-slate-600 shrink-0">
@@ -689,8 +722,8 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
               <PieChart className="w-4 h-4 text-[#0866D8] shrink-0" />
               <h2 className="text-sm font-bold">สัดส่วนสถานะพอร์ตและอัตราเก็บคืน</h2>
             </div>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              <MarqueeText text="วิเคราะห์ความสมบูรณ์ของสัญญากู้ยืมทั้งหมดในระบบแบบเรียลไทม์" />
+            <p className="text-[11px] text-slate-500 mt-0.5 leading-relaxed">
+              วิเคราะห์ความสมบูรณ์ของสัญญากู้ยืมทั้งหมดในระบบแบบเรียลไทม์
             </p>
           </div>
 

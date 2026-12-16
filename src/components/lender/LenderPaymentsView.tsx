@@ -310,22 +310,22 @@ export const LenderPaymentsView: React.FC<LenderPaymentsViewProps> = ({
           <h3 className="text-sm font-bold text-[#062B59]">
             ทะเบียนรายการแจ้งชำระเงินทั้งหมด ({filteredEntries.length})
           </h3>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
+            <div className="relative flex-1 sm:w-56">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="ค้นหาผู้กู้ เลขสัญญา เลขใบเสร็จ..."
-                className="glass-input !pl-9 !w-56 text-xs"
+                className="glass-input !pl-9 text-xs"
               />
             </div>
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
               aria-label="กรองสถานะการชำระ"
-              className="glass-input !w-auto text-xs font-semibold"
+              className="glass-input sm:!w-auto text-xs font-semibold"
             >
               <option value="all">ทุกสถานะ</option>
               <option value="pending_verification">รอตรวจสอบ</option>
@@ -338,27 +338,17 @@ export const LenderPaymentsView: React.FC<LenderPaymentsViewProps> = ({
         {filteredEntries.length === 0 ? (
           <p className="py-8 text-center text-xs text-slate-500">ไม่พบรายการชำระเงิน</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 text-slate-500 font-semibold">
-                  <th className="py-3 px-3">วันที่โอน</th>
-                  <th className="py-3 px-3">ผู้กู้ / สัญญา</th>
-                  <th className="py-3 px-3">งวด</th>
-                  <th className="py-3 px-3 text-right">จำนวนเงิน</th>
-                  <th className="py-3 px-3">สถานะ</th>
-                  <th className="py-3 px-3">เลขใบเสร็จ / หมายเหตุ</th>
-                  <th className="py-3 px-3 text-right">เอกสาร</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredEntries.map(({ payment, contract }) => (
-                  <tr key={payment.id} className="hover:bg-[#F5F8FC]">
-                    <td className="py-3 px-3 whitespace-nowrap text-slate-700">
-                      {formatThaiDate(payment.paymentDate)}
-                    </td>
-                    <td className="py-3 px-3">
-                      <div className="font-bold text-[#062B59]">
+          <>
+            {/* Mobile Cards */}
+            <div className="md:hidden space-y-3">
+              {filteredEntries.map(({ payment, contract }) => (
+                <div
+                  key={payment.id}
+                  className="rounded-2xl border border-slate-200 bg-[#F8FAFD] p-3.5 space-y-2.5 text-xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-[#062B59] break-words">
                         {contract.borrowerSnapshot.fullName}
                       </div>
                       <button
@@ -366,64 +356,150 @@ export const LenderPaymentsView: React.FC<LenderPaymentsViewProps> = ({
                         onClick={() => onSelectContract(contract.id)}
                         className="font-mono text-[11px] text-[#0866D8] hover:underline cursor-pointer"
                       >
-                        {contract.contractNumber}
+                        {contract.contractNumber} · งวดที่ {payment.installmentNumber}
                       </button>
-                    </td>
-                    <td className="py-3 px-3 font-mono">{payment.installmentNumber}</td>
-                    <td className="py-3 px-3 text-right font-mono font-bold text-[#062B59] tabular-nums">
-                      {formatCurrencyTHB(payment.amount)} ฿
-                    </td>
-                    <td className="py-3 px-3">
-                      <span
-                        className={`font-semibold ${
-                          payment.status === 'approved'
-                            ? 'text-emerald-700'
-                            : payment.status === 'rejected'
-                              ? 'text-red-700'
-                              : 'text-amber-700'
-                        }`}
-                      >
-                        {PAYMENT_STATUS_LABELS[payment.status]}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3 text-slate-600 max-w-xs truncate">
-                      {payment.receiptNumber ? (
-                        <span className="font-mono font-semibold text-[#062B59]">
+                    </div>
+                    <span
+                      className={`font-semibold text-[11px] whitespace-nowrap shrink-0 ${
+                        payment.status === 'approved'
+                          ? 'text-emerald-700'
+                          : payment.status === 'rejected'
+                            ? 'text-red-700'
+                            : 'text-amber-700'
+                      }`}
+                    >
+                      {PAYMENT_STATUS_LABELS[payment.status]}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/70">
+                    <div className="text-[11px] text-slate-600 space-y-0.5">
+                      <div>โอนวันที่ {formatThaiDate(payment.paymentDate)}</div>
+                      {payment.receiptNumber && (
+                        <div className="font-mono font-semibold text-[#062B59]">
                           {payment.receiptNumber}
-                        </span>
-                      ) : (
-                        payment.reviewerNote || '-'
+                        </div>
                       )}
-                    </td>
-                    <td className="py-3 px-3 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
-                        {payment.slipDataUrl && (
-                          <button
-                            type="button"
-                            onClick={() => setSlipModalUrl(payment.slipDataUrl || null)}
-                            className="px-2.5 min-h-[34px] rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
-                          >
-                            สลิป
-                          </button>
-                        )}
-                        {payment.status === 'approved' && (
-                          <button
-                            type="button"
-                            disabled={downloadingId === payment.id}
-                            onClick={() => handleDownloadReceipt(contract, payment)}
-                            className="inline-flex items-center gap-1 px-2.5 min-h-[34px] rounded-lg bg-[#EAF4FF] text-[#062B59] font-semibold hover:bg-[#d8ebff] cursor-pointer disabled:opacity-50"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                            <span>{downloadingId === payment.id ? '...' : 'ใบเสร็จ'}</span>
-                          </button>
-                        )}
-                      </div>
-                    </td>
+                    </div>
+                    <div className="font-mono font-extrabold text-sm text-[#062B59] tabular-nums shrink-0">
+                      {formatCurrencyTHB(payment.amount)} ฿
+                    </div>
+                  </div>
+                  {(payment.slipDataUrl || payment.status === 'approved') && (
+                    <div className="flex items-center gap-2 pt-1">
+                      {payment.slipDataUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setSlipModalUrl(payment.slipDataUrl || null)}
+                          className="flex-1 min-h-[36px] rounded-xl border border-slate-200 bg-white text-slate-700 font-semibold cursor-pointer"
+                        >
+                          ดูสลิป
+                        </button>
+                      )}
+                      {payment.status === 'approved' && (
+                        <button
+                          type="button"
+                          disabled={downloadingId === payment.id}
+                          onClick={() => handleDownloadReceipt(contract, payment)}
+                          className="flex-1 inline-flex items-center justify-center gap-1 min-h-[36px] rounded-xl bg-[#EAF4FF] text-[#062B59] font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>{downloadingId === payment.id ? '...' : 'ใบเสร็จ PDF'}</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full min-w-[760px] text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500 font-semibold whitespace-nowrap">
+                    <th className="py-3 px-3">วันที่โอน</th>
+                    <th className="py-3 px-3">ผู้กู้ / สัญญา</th>
+                    <th className="py-3 px-3">งวด</th>
+                    <th className="py-3 px-3 text-right">จำนวนเงิน</th>
+                    <th className="py-3 px-3">สถานะ</th>
+                    <th className="py-3 px-3">เลขใบเสร็จ / หมายเหตุ</th>
+                    <th className="py-3 px-3 text-right">เอกสาร</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredEntries.map(({ payment, contract }) => (
+                    <tr key={payment.id} className="hover:bg-[#F5F8FC]">
+                      <td className="py-3 px-3 whitespace-nowrap text-slate-700">
+                        {formatThaiDate(payment.paymentDate)}
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="font-bold text-[#062B59]">
+                          {contract.borrowerSnapshot.fullName}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onSelectContract(contract.id)}
+                          className="font-mono text-[11px] text-[#0866D8] hover:underline cursor-pointer"
+                        >
+                          {contract.contractNumber}
+                        </button>
+                      </td>
+                      <td className="py-3 px-3 font-mono whitespace-nowrap">{payment.installmentNumber}</td>
+                      <td className="py-3 px-3 text-right font-mono font-bold text-[#062B59] tabular-nums whitespace-nowrap">
+                        {formatCurrencyTHB(payment.amount)} ฿
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <span
+                          className={`font-semibold ${
+                            payment.status === 'approved'
+                              ? 'text-emerald-700'
+                              : payment.status === 'rejected'
+                                ? 'text-red-700'
+                                : 'text-amber-700'
+                          }`}
+                        >
+                          {PAYMENT_STATUS_LABELS[payment.status]}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 text-slate-600 max-w-xs truncate">
+                        {payment.receiptNumber ? (
+                          <span className="font-mono font-semibold text-[#062B59]">
+                            {payment.receiptNumber}
+                          </span>
+                        ) : (
+                          payment.reviewerNote || '-'
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          {payment.slipDataUrl && (
+                            <button
+                              type="button"
+                              onClick={() => setSlipModalUrl(payment.slipDataUrl || null)}
+                              className="px-2.5 min-h-[34px] rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+                            >
+                              สลิป
+                            </button>
+                          )}
+                          {payment.status === 'approved' && (
+                            <button
+                              type="button"
+                              disabled={downloadingId === payment.id}
+                              onClick={() => handleDownloadReceipt(contract, payment)}
+                              className="inline-flex items-center gap-1 px-2.5 min-h-[34px] rounded-lg bg-[#EAF4FF] text-[#062B59] font-semibold hover:bg-[#d8ebff] cursor-pointer disabled:opacity-50"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                              <span>{downloadingId === payment.id ? '...' : 'ใบเสร็จ'}</span>
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
 

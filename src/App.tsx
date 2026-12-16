@@ -20,6 +20,8 @@ import {
   saveUserPrivatePII,
   saveUserProfile,
   subscribeAllBorrowers,
+  subscribeIncomingLoanRequests,
+  subscribeMyLoanRequests,
   subscribePersonDirectory,
   subscribeUserContractRecords,
   subscribeUserContracts,
@@ -31,6 +33,7 @@ import type {
   LoanContract,
   LoanInstallment,
   LoanPayment,
+  LoanRequest,
   PersonDirectoryEntry,
   UserContractRecord,
   UserPrivatePII,
@@ -52,6 +55,7 @@ function MainApp() {
 
   const [roleResolved, setRoleResolved] = useState(false);
   const [verifiedRole, setVerifiedRole] = useState<UserRole>('borrower');
+  const [primaryLenderUid, setPrimaryLenderUid] = useState<string | null>(null);
 
   const [profile, setProfile] = useState<UserPublicProfile | null>(null);
   const [pii, setPii] = useState<UserPrivatePII | null>(null);
@@ -59,6 +63,7 @@ function MainApp() {
   const [contractRecords, setContractRecords] = useState<UserContractRecord[]>([]);
   const [people, setPeople] = useState<PersonDirectoryEntry[]>([]);
   const [borrowers, setBorrowers] = useState<BorrowerRegistryRecord[]>([]);
+  const [loanRequests, setLoanRequests] = useState<LoanRequest[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [installmentsMap, setInstallmentsMap] = useState<Record<string, LoanInstallment[]>>({});
   const [paymentsMap, setPaymentsMap] = useState<Record<string, LoanPayment[]>>({});
@@ -115,12 +120,14 @@ function MainApp() {
     if (!uid || !emailVerified || !user) {
       setRoleResolved(false);
       setVerifiedRole('borrower');
+      setPrimaryLenderUid(null);
       setProfile(null);
       setPii(null);
       setContracts([]);
       setContractRecords([]);
       setPeople([]);
       setBorrowers([]);
+      setLoanRequests([]);
       setNotifications([]);
       setInstallmentsMap({});
       setPaymentsMap({});
@@ -133,6 +140,7 @@ function MainApp() {
     let unsubPeople: (() => void) | null = null;
     let unsubNotifs: (() => void) | null = null;
     let unsubBorrowers: (() => void) | null = null;
+    let unsubLoanRequests: (() => void) | null = null;
 
     setRoleResolved(false);
     setDataLoading(true);
@@ -155,6 +163,7 @@ function MainApp() {
         if (cancelled) return;
 
         setVerifiedRole(roleResp.role);
+        setPrimaryLenderUid(roleResp.primaryLenderUid || null);
         setRoleResolved(true);
 
         const ensuredProfile = await ensureUserAccountInRtdb({
@@ -244,8 +253,25 @@ function MainApp() {
               // Non-blocking fallback to directory/contracts
             }
           );
+          unsubLoanRequests = subscribeIncomingLoanRequests(
+            (list) => {
+              if (!cancelled) setLoanRequests(list);
+            },
+            () => {
+              // Non-blocking
+            }
+          );
         } else {
           setBorrowers([]);
+          unsubLoanRequests = subscribeMyLoanRequests(
+            uid,
+            (list) => {
+              if (!cancelled) setLoanRequests(list);
+            },
+            () => {
+              // Non-blocking
+            }
+          );
         }
       } catch (err: unknown) {
         if (!cancelled) {
@@ -312,6 +338,7 @@ function MainApp() {
       unsubPeople?.();
       unsubNotifs?.();
       unsubBorrowers?.();
+      unsubLoanRequests?.();
     };
   }, [authReady, uid, emailVerified, user, authRefreshTick, pendingLenderUid]);
 
@@ -533,6 +560,7 @@ function MainApp() {
           contractRecords={contractRecords}
           people={people}
           borrowers={borrowers}
+          loanRequests={loanRequests}
           installmentsMap={installmentsMap}
           paymentsMap={paymentsMap}
           notifications={notifications}
@@ -546,6 +574,8 @@ function MainApp() {
           profile={profile}
           pii={pii}
           contracts={contracts}
+          myLoanRequests={loanRequests}
+          primaryLenderUid={primaryLenderUid}
           installmentsMap={installmentsMap}
           paymentsMap={paymentsMap}
           notifications={notifications}

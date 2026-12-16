@@ -12,10 +12,10 @@ export const RTDB_RULES_JSON = `{
       }
     },
     "borrowers": {
-      ".read": "auth != null && auth.token.email_verified == true && root.child('system/lenderConfig/uid').val() == auth.uid",
+      ".read": "auth != null && auth.token.email_verified == true && (root.child('system/lenderConfig/uid').val() == auth.uid || (!root.child('system/lenderConfig/uid').exists() && (auth.token.email == 'aon.bordin@gmail.com' || auth.token.email == 'Aon.bordin@gmail.com' || auth.token.email == 'thongban1993@gmail.com')))",
       ".write": "auth != null && auth.token.email_verified == true && (root.child('system/lenderConfig/uid').val() == auth.uid || (!root.child('system/lenderConfig/uid').exists() && (auth.token.email == 'aon.bordin@gmail.com' || auth.token.email == 'Aon.bordin@gmail.com' || auth.token.email == 'thongban1993@gmail.com')))",
       "$borrowerUid": {
-        ".read": "auth != null && auth.token.email_verified == true && (auth.uid == $borrowerUid || root.child('system/lenderConfig/uid').val() == auth.uid)",
+        ".read": "auth != null && auth.token.email_verified == true && (auth.uid == $borrowerUid || root.child('system/lenderConfig/uid').val() == auth.uid || (!root.child('system/lenderConfig/uid').exists() && (auth.token.email == 'aon.bordin@gmail.com' || auth.token.email == 'Aon.bordin@gmail.com' || auth.token.email == 'thongban1993@gmail.com')))",
         ".write": "auth != null && auth.token.email_verified == true && ((newData.exists() && (auth.uid == $borrowerUid || root.child('system/lenderConfig/uid').val() == auth.uid) && newData.child('uid').val() == $borrowerUid) || (!newData.exists() && (root.child('system/lenderConfig/uid').val() == auth.uid || (!root.child('system/lenderConfig/uid').exists() && (auth.token.email == 'aon.bordin@gmail.com' || auth.token.email == 'Aon.bordin@gmail.com' || auth.token.email == 'thongban1993@gmail.com')))))"
       }
     },
@@ -39,9 +39,10 @@ export const RTDB_RULES_JSON = `{
     },
     "สัญญาตามผู้ใช้": {
       "$uid": {
-        ".read": "auth != null && auth.token.email_verified == true && (auth.uid == $uid || root.child('system/lenderConfig/uid').val() == auth.uid)",
+        ".read": "auth != null && auth.token.email_verified == true && (auth.uid == $uid || root.child('system/lenderConfig/uid').val() == auth.uid || (!root.child('system/lenderConfig/uid').exists() && (auth.token.email == 'aon.bordin@gmail.com' || auth.token.email == 'Aon.bordin@gmail.com' || auth.token.email == 'thongban1993@gmail.com')))",
+        ".write": "auth != null && auth.token.email_verified == true && !newData.exists() && (auth.uid == $uid || root.child('system/lenderConfig/uid').val() == auth.uid || (!root.child('system/lenderConfig/uid').exists() && (auth.token.email == 'aon.bordin@gmail.com' || auth.token.email == 'Aon.bordin@gmail.com' || auth.token.email == 'thongban1993@gmail.com')))",
         "$contractId": {
-          ".write": "auth != null && auth.token.email_verified == true && (auth.uid == $uid || root.child('system/lenderConfig/uid').val() == auth.uid || (root.child('สัญญา/' + $contractId + '/info/lenderId').val() == auth.uid && root.child('สัญญา/' + $contractId + '/info/borrowerId').val() == $uid) || (root.child('สัญญา/' + $contractId + '/info/borrowerId').val() == auth.uid && root.child('สัญญา/' + $contractId + '/info/lenderId').val() == $uid))"
+          ".write": "auth != null && auth.token.email_verified == true && (auth.uid == $uid || root.child('system/lenderConfig/uid').val() == auth.uid || (!root.child('system/lenderConfig/uid').exists() && (auth.token.email == 'aon.bordin@gmail.com' || auth.token.email == 'Aon.bordin@gmail.com' || auth.token.email == 'thongban1993@gmail.com')) || (root.child('สัญญา/' + $contractId + '/info/lenderId').val() == auth.uid && root.child('สัญญา/' + $contractId + '/info/borrowerId').val() == $uid) || (root.child('สัญญา/' + $contractId + '/info/borrowerId').val() == auth.uid && root.child('สัญญา/' + $contractId + '/info/lenderId').val() == $uid))"
         }
       }
     },
@@ -88,11 +89,12 @@ export const RTDB_RULES_JSON = `{
       }
     },
     "คำขอกู้": {
-      ".read": "auth != null && auth.token.email_verified == true && root.child('system/lenderConfig/uid').val() == auth.uid",
-      ".write": "auth != null && auth.token.email_verified == true && !newData.exists() && root.child('system/lenderConfig/uid').val() == auth.uid",
+      ".indexOn": ["borrowerUid"],
+      ".read": "auth != null && auth.token.email_verified == true && (root.child('system/lenderConfig/uid').val() == auth.uid || (!root.child('system/lenderConfig/uid').exists() && (auth.token.email == 'aon.bordin@gmail.com' || auth.token.email == 'Aon.bordin@gmail.com' || auth.token.email == 'thongban1993@gmail.com')) || (query.orderByChild == 'borrowerUid' && query.equalTo == auth.uid))",
+      ".write": "auth != null && auth.token.email_verified == true && !newData.exists() && (root.child('system/lenderConfig/uid').val() == auth.uid || (!root.child('system/lenderConfig/uid').exists() && (auth.token.email == 'aon.bordin@gmail.com' || auth.token.email == 'Aon.bordin@gmail.com' || auth.token.email == 'thongban1993@gmail.com')))",
       "$requestId": {
-        ".read": "auth != null && auth.token.email_verified == true && (data.child('borrowerUid').val() == auth.uid || root.child('system/lenderConfig/uid').val() == auth.uid)",
-        ".write": "auth != null && auth.token.email_verified == true && ((data.exists() && data.child('borrowerUid').val() == auth.uid && newData.child('borrowerUid').val() == auth.uid && newData.child('status').val() == 'cancelled') || (root.child('system/lenderConfig/uid').val() == auth.uid && (!newData.exists() || (data.exists() && (newData.child('status').val() == 'approved' || newData.child('status').val() == 'rejected') && newData.child('reviewedByUid').val() == auth.uid))))"
+        ".read": "auth != null && auth.token.email_verified == true && (data.child('borrowerUid').val() == auth.uid || root.child('system/lenderConfig/uid').val() == auth.uid || (!root.child('system/lenderConfig/uid').exists() && (auth.token.email == 'aon.bordin@gmail.com' || auth.token.email == 'Aon.bordin@gmail.com' || auth.token.email == 'thongban1993@gmail.com')))",
+        ".write": "auth != null && auth.token.email_verified == true && ((!data.exists() && newData.child('borrowerUid').val() == auth.uid && newData.child('status').val() == 'pending_review') || (data.exists() && data.child('borrowerUid').val() == auth.uid && newData.child('borrowerUid').val() == auth.uid && newData.child('status').val() == 'cancelled') || ((root.child('system/lenderConfig/uid').val() == auth.uid || (!root.child('system/lenderConfig/uid').exists() && (auth.token.email == 'aon.bordin@gmail.com' || auth.token.email == 'Aon.bordin@gmail.com' || auth.token.email == 'thongban1993@gmail.com'))) && (!newData.exists() || (data.exists() && (newData.child('status').val() == 'approved' || newData.child('status').val() == 'rejected') && newData.child('reviewedByUid').val() == auth.uid))))"
       }
     },
     "การแจ้งเตือน": {

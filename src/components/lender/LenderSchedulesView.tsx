@@ -132,81 +132,162 @@ export const LenderSchedulesView: React.FC<LenderSchedulesViewProps> = ({
         {filteredRows.length === 0 ? (
           <p className="py-10 text-center text-xs text-slate-500">ไม่พบรายการงวดชำระตามเงื่อนไข</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 text-slate-500 font-semibold">
-                  <th className="py-3 px-3">ครบกำหนด</th>
-                  <th className="py-3 px-3">ผู้กู้ / สัญญา</th>
-                  <th className="py-3 px-3">งวดที่</th>
-                  <th className="py-3 px-3 text-right">เงินต้น</th>
-                  <th className="py-3 px-3 text-right">ดอกเบี้ย</th>
-                  <th className="py-3 px-3 text-right">ยอดชำระ</th>
-                  <th className="py-3 px-3 text-right">เงินต้นคงเหลือ</th>
-                  <th className="py-3 px-3">สถานะ</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredRows.map(({ contract, installment, remainingPrincipalAfter, overdue, nearDue }) => (
-                  <tr
+          <>
+            {/* Mobile Cards */}
+            <div className="md:hidden space-y-3">
+              {filteredRows.map(({ contract, installment, remainingPrincipalAfter, overdue, nearDue }) => {
+                const statusText = overdue
+                  ? 'เกินกำหนดชำระ'
+                  : nearDue
+                    ? 'ใกล้ครบกำหนด'
+                    : INSTALLMENT_STATUS_LABELS[installment.status];
+                const statusCls = overdue
+                  ? 'text-red-700 bg-red-50 border-red-200'
+                  : nearDue
+                    ? 'text-amber-700 bg-amber-50 border-amber-200'
+                    : installment.status === 'paid'
+                      ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                      : installment.status === 'pending_verification'
+                        ? 'text-amber-700 bg-amber-50 border-amber-200'
+                        : 'text-slate-600 bg-white border-slate-200';
+                return (
+                  <button
                     key={`${contract.id}-${installment.id}`}
+                    type="button"
                     onClick={() => onSelectContract(contract.id)}
-                    className={`cursor-pointer transition-colors ${
+                    className={`w-full text-left rounded-2xl border p-3.5 space-y-2 cursor-pointer transition-colors ${
                       overdue
-                        ? 'bg-red-50/40 hover:bg-red-50/70'
+                        ? 'border-red-200 bg-red-50/40'
                         : nearDue
-                          ? 'bg-amber-50/40 hover:bg-amber-50/70'
-                          : 'hover:bg-[#F5F8FC]'
+                          ? 'border-amber-200 bg-amber-50/40'
+                          : 'border-slate-200 bg-[#F8FAFD]'
                     }`}
                   >
-                    <td className="py-3 px-3 whitespace-nowrap font-medium text-[#062B59]">
-                      {formatThaiDate(installment.dueDate)}
-                    </td>
-                    <td className="py-3 px-3">
-                      <div className="font-bold text-[#062B59]">
-                        {contract.borrowerSnapshot.fullName}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-[#062B59] break-words">
+                          {contract.borrowerSnapshot.fullName}
+                        </div>
+                        <div className="font-mono text-[11px] text-[#0866D8]">
+                          {contract.contractNumber} · งวดที่ {installment.installmentNumber}
+                        </div>
                       </div>
-                      <div className="font-mono text-[11px] text-[#0866D8]">
-                        {contract.contractNumber}
-                      </div>
-                    </td>
-                    <td className="py-3 px-3 font-mono">{installment.installmentNumber}</td>
-                    <td className="py-3 px-3 text-right font-mono tabular-nums">
-                      {formatCurrencyTHB(installment.principalDue)}
-                    </td>
-                    <td className="py-3 px-3 text-right font-mono tabular-nums">
-                      {formatCurrencyTHB(installment.interestDue)}
-                    </td>
-                    <td className="py-3 px-3 text-right font-mono font-bold text-[#062B59] tabular-nums">
-                      {formatCurrencyTHB(installment.totalDue)} ฿
-                    </td>
-                    <td className="py-3 px-3 text-right font-mono text-slate-600 tabular-nums">
-                      {formatCurrencyTHB(remainingPrincipalAfter)} ฿
-                    </td>
-                    <td className="py-3 px-3 whitespace-nowrap font-semibold">
-                      {overdue ? (
-                        <span className="text-red-700">เกินกำหนดชำระ</span>
-                      ) : nearDue ? (
-                        <span className="text-amber-700">ใกล้ครบกำหนด</span>
-                      ) : (
-                        <span
-                          className={
-                            installment.status === 'paid'
-                              ? 'text-emerald-700'
-                              : installment.status === 'pending_verification'
-                                ? 'text-amber-700'
-                                : 'text-slate-600'
-                          }
-                        >
-                          {INSTALLMENT_STATUS_LABELS[installment.status]}
+                      <span
+                        className={`px-2 py-0.5 rounded-lg border text-[11px] font-bold whitespace-nowrap shrink-0 ${statusCls}`}
+                      >
+                        {statusText}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-[11px] pt-2 border-t border-slate-200/70">
+                      <div>
+                        <span className="text-slate-500 block">วันครบกำหนด</span>
+                        <span className="font-semibold text-[#062B59]">
+                          {formatThaiDate(installment.dueDate)}
                         </span>
-                      )}
-                    </td>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-slate-500 block">ยอดชำระงวดนี้</span>
+                        <span className="font-mono font-extrabold text-[#062B59] tabular-nums">
+                          {formatCurrencyTHB(installment.totalDue)} ฿
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">ต้น / ดอกเบี้ย</span>
+                        <span className="font-mono text-slate-700 tabular-nums">
+                          {formatCurrencyTHB(installment.principalDue)} / {formatCurrencyTHB(installment.interestDue)}
+                        </span>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-slate-500 block">เงินต้นคงเหลือ</span>
+                        <span className="font-mono text-slate-700 tabular-nums">
+                          {formatCurrencyTHB(remainingPrincipalAfter)} ฿
+                        </span>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full min-w-[780px] text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500 font-semibold whitespace-nowrap">
+                    <th className="py-3 px-3">ครบกำหนด</th>
+                    <th className="py-3 px-3">ผู้กู้ / สัญญา</th>
+                    <th className="py-3 px-3">งวดที่</th>
+                    <th className="py-3 px-3 text-right">เงินต้น</th>
+                    <th className="py-3 px-3 text-right">ดอกเบี้ย</th>
+                    <th className="py-3 px-3 text-right">ยอดชำระ</th>
+                    <th className="py-3 px-3 text-right">เงินต้นคงเหลือ</th>
+                    <th className="py-3 px-3">สถานะ</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredRows.map(({ contract, installment, remainingPrincipalAfter, overdue, nearDue }) => (
+                    <tr
+                      key={`${contract.id}-${installment.id}`}
+                      onClick={() => onSelectContract(contract.id)}
+                      className={`cursor-pointer transition-colors ${
+                        overdue
+                          ? 'bg-red-50/40 hover:bg-red-50/70'
+                          : nearDue
+                            ? 'bg-amber-50/40 hover:bg-amber-50/70'
+                            : 'hover:bg-[#F5F8FC]'
+                      }`}
+                    >
+                      <td className="py-3 px-3 whitespace-nowrap font-medium text-[#062B59]">
+                        {formatThaiDate(installment.dueDate)}
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="font-bold text-[#062B59]">
+                          {contract.borrowerSnapshot.fullName}
+                        </div>
+                        <div className="font-mono text-[11px] text-[#0866D8] whitespace-nowrap">
+                          {contract.contractNumber}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 font-mono whitespace-nowrap">
+                        {installment.installmentNumber}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                        {formatCurrencyTHB(installment.principalDue)}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                        {formatCurrencyTHB(installment.interestDue)}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono font-bold text-[#062B59] tabular-nums whitespace-nowrap">
+                        {formatCurrencyTHB(installment.totalDue)} ฿
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono text-slate-600 tabular-nums whitespace-nowrap">
+                        {formatCurrencyTHB(remainingPrincipalAfter)} ฿
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap font-semibold">
+                        {overdue ? (
+                          <span className="text-red-700">เกินกำหนดชำระ</span>
+                        ) : nearDue ? (
+                          <span className="text-amber-700">ใกล้ครบกำหนด</span>
+                        ) : (
+                          <span
+                            className={
+                              installment.status === 'paid'
+                                ? 'text-emerald-700'
+                                : installment.status === 'pending_verification'
+                                  ? 'text-amber-700'
+                                  : 'text-slate-600'
+                            }
+                          >
+                            {INSTALLMENT_STATUS_LABELS[installment.status]}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
     </div>

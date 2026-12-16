@@ -1,6 +1,9 @@
 import {
+  equalTo,
   get as rtdbGet,
   onValue,
+  orderByChild,
+  query as rtdbQuery,
   ref,
   remove as rtdbRemove,
   set as rtdbSet,
@@ -53,6 +56,8 @@ import type {
   AuditLogEntry,
   AuthoritativeRoleResponse,
   BorrowerAccountStatus,
+  BorrowerKycAttachment,
+  BorrowerKycDocuments,
   BorrowerRegistryRecord,
   ContractAmendment,
   ContractSignature,
@@ -3373,6 +3378,7 @@ export async function submitLoanRequest(params: {
   monthlyIncome?: number;
   preferredLenderUid?: string;
   preferredLenderEmail?: string;
+  borrowerDocuments?: BorrowerKycDocuments;
 }): Promise<LoanRequest> {
   const activeRtdb = rtdb;
   if (!activeRtdb) {
@@ -3420,6 +3426,31 @@ export async function submitLoanRequest(params: {
   const safePrincipal = Math.max(1, round2(params.principalAmount));
   const safeRate = Math.min(15, Math.max(0, round2(params.proposedInterestRate)));
 
+  const kycKeys: Array<keyof BorrowerKycDocuments> = [
+    'idSelfie',
+    'signedIdCopy',
+    'bankBook',
+    'incomeProof',
+  ];
+  const sanitizedDocs: BorrowerKycDocuments = {};
+  if (params.borrowerDocuments) {
+    for (const key of kycKeys) {
+      const att: BorrowerKycAttachment | undefined = params.borrowerDocuments[key];
+      if (!att || !att.dataUrl) continue;
+      const imgCheck = validateImageDataUrl(att.dataUrl, 600000);
+      if (!imgCheck.valid) {
+        throw new Error(imgCheck.error || `ไฟล์เอกสาร (${att.label || key}) ไม่ถูกต้องหรือมีขนาดใหญ่เกินไป`);
+      }
+      sanitizedDocs[key] = {
+        label: String(att.label || key).trim().slice(0, 120),
+        fileName: String(att.fileName || `${key}.jpg`).trim().slice(0, 160),
+        dataUrl: att.dataUrl,
+        uploadedAt: String(att.uploadedAt || nowIso).slice(0, 40),
+      };
+    }
+  }
+  const hasBorrowerDocuments = Object.keys(sanitizedDocs).length > 0;
+
   const loanRequest: LoanRequest = stripUndefined({
     id: requestId,
     requestNumber,
@@ -3447,6 +3478,7 @@ export async function submitLoanRequest(params: {
     ...(params.preferredLenderEmail
       ? { preferredLenderEmail: params.preferredLenderEmail.trim().slice(0, 150) }
       : {}),
+    ...(hasBorrowerDocuments ? { borrowerDocuments: sanitizedDocs } : {}),
     status: 'pending_review',
     requestDate,
     requestTime,
@@ -3526,6 +3558,36 @@ export function subscribeIncomingLoanRequests(
   const path = 'คำขอกู้';
   return onValue(
     ref(activeRtdb, path),
+    (snap) => {
+      if (!snap.exists()) {
+        onUpdate([]);
+        return;
+      }
+      const raw = snap.val() as Record<string, LoanRequest>;
+      const list = Object.entries(raw)
+        .map(([id, item]) => ({ ...item, id: item?.id || id }))
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+      onUpdate(list);
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
+}
+
+export function subscribeMyLoanRequests(
+  borrowerUid: string,
+  onUpdate: (requests: LoanRequest[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const activeRtdb = rtdb;
+  if (!activeRtdb || !borrowerUid) {
+    onUpdate([]);
+    return () => {};
+  }
+  const q = rtdbQuery(ref(activeRtdb, 'คำขอกู้'), orderByChild('borrowerUid'), equalTo(borrowerUid));
+  return onValue(
+    q,
     (snap) => {
       if (!snap.exists()) {
         onUpdate([]);
@@ -3742,6 +3804,10 @@ export async function approveLoanRequestAndCreateContract(params: {
     lenderSnapshot,
     borrowerSnapshot,
     ...(receivingParts ? { borrowerReceivingAccount: receivingParts.slice(0, 300) } : {}),
+    ...(params.request.borrowerDocuments &&
+    Object.keys(params.request.borrowerDocuments).length > 0
+      ? { borrowerDocuments: params.request.borrowerDocuments }
+      : {}),
     contractDate: safeContractDate,
     contractTime: safeContractTime,
     contractLocation: params.contractLocation.trim().slice(0, 200),
@@ -4910,8 +4976,8 @@ export async function clearAllSystemDataByLender(params: {
         if (rec?.isDraft) {
           draftIdsToDelete.add(cid);
         }
+        updates[`สัญญาตามผู้ใช้/${params.lenderUid}/${cid}`] = null;
       }
-      updates[`สัญญาตามผู้ใช้/${params.lenderUid}`] = null;
     }
 
     if (draftsSnap.exists()) {
@@ -4927,7 +4993,10 @@ export async function clearAllSystemDataByLender(params: {
       updates[`วันเดือนปี/${params.lenderUid}`] = null;
     }
     if (notifSnap.exists()) {
-      updates[`การแจ้งเตือน/${params.lenderUid}`] = null;
+      const rawNotifs = notifSnap.val() as Record<string, unknown>;
+      for (const nid of Object.keys(rawNotifs)) {
+        updates[`การแจ้งเตือน/${params.lenderUid}/${nid}`] = null;
+      }
     }
 
     // Preserve self_owner and self_account in directory if present, delete all other directory entries

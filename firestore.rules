@@ -155,7 +155,7 @@ service cloud.firestore {
       ])
       && data.keys().hasOnly([
         'contractNumber', 'lenderId', 'borrowerId', 'activeInviteId',
-        'loanRequestId', 'borrowerReceivingAccount',
+        'loanRequestId', 'borrowerReceivingAccount', 'borrowerDocuments',
         'lenderSnapshot', 'borrowerSnapshot', 'witnessName', 'witnessRelation',
         'contractDate', 'contractTime', 'contractLocation', 'disbursementDate', 'disbursementMethod',
         'disbursementStatus', 'disbursementTransferredAt', 'disbursementReferenceNo', 'disbursementNote',
@@ -175,6 +175,7 @@ service cloud.firestore {
       && isOptionalString(data.activeInviteId, 128)
       && (!('loanRequestId' in data) || isOptionalString(data.loanRequestId, 128))
       && (!('borrowerReceivingAccount' in data) || isOptionalString(data.borrowerReceivingAccount, 300))
+      && (!('borrowerDocuments' in data) || data.borrowerDocuments is map)
       && isValidPartySnapshot(data.lenderSnapshot, false, isDraft)
       && isValidPartySnapshot(data.borrowerSnapshot, true, isDraft)
       && (!('witnessName' in data) || isOptionalString(data.witnessName, 150))

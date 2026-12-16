@@ -339,50 +339,87 @@ export const AccountClosureView: React.FC<AccountClosureViewProps> = ({
         {completedContracts.length === 0 ? (
           <p className="py-6 text-center text-xs text-slate-500">ยังไม่มีสัญญาที่ปิดบัญชีแล้ว</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 text-slate-500 font-semibold">
-                  <th className="py-3 px-3">เลขที่สัญญา</th>
-                  <th className="py-3 px-3">ผู้กู้</th>
-                  <th className="py-3 px-3">ประเภทการปิดบัญชี</th>
-                  <th className="py-3 px-3">วันที่ปิดบัญชี</th>
-                  <th className="py-3 px-3 text-right">เงินต้น</th>
-                  <th className="py-3 px-3 text-right">ยอดรับชำระรวม</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {completedContracts.map((c) => (
-                  <tr
-                    key={c.id}
-                    onClick={() => onSelectContract(c.id)}
-                    className="hover:bg-[#F5F8FC] cursor-pointer"
-                  >
-                    <td className="py-3 px-3 font-mono font-bold text-[#0866D8]">
-                      {c.contractNumber}
-                    </td>
-                    <td className="py-3 px-3 font-semibold text-[#062B59]">
-                      {c.borrowerSnapshot.fullName}
-                    </td>
-                    <td className="py-3 px-3 text-slate-600">
+          <>
+            {/* Mobile Cards */}
+            <div className="md:hidden space-y-2.5">
+              {completedContracts.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => onSelectContract(c.id)}
+                  className="w-full text-left rounded-2xl border border-slate-200 bg-[#F8FAFD] p-3.5 space-y-2 text-xs cursor-pointer"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-mono font-bold text-[#0866D8]">{c.contractNumber}</div>
+                      <div className="font-bold text-[#062B59] mt-0.5">
+                        {c.borrowerSnapshot.fullName}
+                      </div>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold whitespace-nowrap">
                       {c.closureType === 'early_settlement'
-                        ? 'ปิดบัญชีก่อนกำหนด'
-                        : 'ชำระครบตามกำหนด'}
-                    </td>
-                    <td className="py-3 px-3 text-slate-600">
-                      {formatThaiDate(c.closedAt || c.maturityDate)}
-                    </td>
-                    <td className="py-3 px-3 text-right font-mono tabular-nums">
-                      {formatCurrencyTHB(c.principalAmount)} ฿
-                    </td>
-                    <td className="py-3 px-3 text-right font-mono font-bold text-emerald-700 tabular-nums">
-                      {formatCurrencyTHB(c.verifiedPaidTotal)} ฿
-                    </td>
+                        ? 'ปิดก่อนกำหนด'
+                        : 'ครบตามกำหนด'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] pt-2 border-t border-slate-200/70">
+                    <span className="text-slate-500">
+                      ปิดเมื่อ {formatThaiDate(c.closedAt || c.maturityDate)}
+                    </span>
+                    <span className="font-mono font-bold text-emerald-700 tabular-nums">
+                      รับรวม {formatCurrencyTHB(c.verifiedPaidTotal)} ฿
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full min-w-[700px] text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500 font-semibold whitespace-nowrap">
+                    <th className="py-3 px-3">เลขที่สัญญา</th>
+                    <th className="py-3 px-3">ผู้กู้</th>
+                    <th className="py-3 px-3">ประเภทการปิดบัญชี</th>
+                    <th className="py-3 px-3">วันที่ปิดบัญชี</th>
+                    <th className="py-3 px-3 text-right">เงินต้น</th>
+                    <th className="py-3 px-3 text-right">ยอดรับชำระรวม</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {completedContracts.map((c) => (
+                    <tr
+                      key={c.id}
+                      onClick={() => onSelectContract(c.id)}
+                      className="hover:bg-[#F5F8FC] cursor-pointer"
+                    >
+                      <td className="py-3 px-3 font-mono font-bold text-[#0866D8] whitespace-nowrap">
+                        {c.contractNumber}
+                      </td>
+                      <td className="py-3 px-3 font-semibold text-[#062B59]">
+                        {c.borrowerSnapshot.fullName}
+                      </td>
+                      <td className="py-3 px-3 text-slate-600 whitespace-nowrap">
+                        {c.closureType === 'early_settlement'
+                          ? 'ปิดบัญชีก่อนกำหนด'
+                          : 'ชำระครบตามกำหนด'}
+                      </td>
+                      <td className="py-3 px-3 text-slate-600 whitespace-nowrap">
+                        {formatThaiDate(c.closedAt || c.maturityDate)}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                        {formatCurrencyTHB(c.principalAmount)} ฿
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono font-bold text-emerald-700 tabular-nums whitespace-nowrap">
+                        {formatCurrencyTHB(c.verifiedPaidTotal)} ฿
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </div>
     </div>

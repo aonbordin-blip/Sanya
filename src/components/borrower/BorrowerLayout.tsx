@@ -3,6 +3,7 @@ import type { User } from 'firebase/auth';
 import {
   Bell,
   Calendar,
+  FilePlus2,
   FileText,
   HelpCircle,
   Home,
@@ -26,10 +27,12 @@ import type {
   LoanContract,
   LoanInstallment,
   LoanPayment,
+  LoanRequest,
   UserPrivatePII,
   UserPublicProfile,
 } from '../../types/loan';
 import { AboutUsView } from '../AboutUsView';
+import { BorrowerLoanRequestView } from '../BorrowerLoanRequestView';
 import { ContactUsView } from '../ContactUsView';
 import { ContractDetailView } from '../ContractDetailView';
 import { FaqView } from '../FaqView';
@@ -46,6 +49,7 @@ import { BorrowerScheduleView } from './BorrowerScheduleView';
 
 export type BorrowerMenuRoute =
   | 'dashboard'
+  | 'loan-request'
   | 'contracts'
   | 'schedule'
   | 'submit-payment'
@@ -65,6 +69,8 @@ interface BorrowerLayoutProps {
   profile: UserPublicProfile | null;
   pii: UserPrivatePII | null;
   contracts: LoanContract[];
+  myLoanRequests: LoanRequest[];
+  primaryLenderUid?: string | null;
   installmentsMap: Record<string, LoanInstallment[]>;
   paymentsMap: Record<string, LoanPayment[]>;
   notifications: AppNotification[];
@@ -98,6 +104,8 @@ export const BorrowerLayout: React.FC<BorrowerLayoutProps> = ({
   profile,
   pii,
   contracts,
+  myLoanRequests,
+  primaryLenderUid,
   installmentsMap,
   paymentsMap,
   notifications,
@@ -368,14 +376,28 @@ export const BorrowerLayout: React.FC<BorrowerLayoutProps> = ({
             uid={user.uid}
             displayName={borrowerName}
             contracts={ownContracts}
+            myLoanRequests={myLoanRequests}
             installmentsMap={installmentsMap}
             paymentsMap={paymentsMap}
             onOpenContract={handleOpenContract}
+            onGoLoanRequest={() => navigate('loan-request')}
             onGoContracts={() => navigate('contracts')}
             onGoSchedule={() => handleGoSchedule()}
             onGoSubmitPayment={handleGoSubmitPayment}
             onGoPaymentHistory={() => navigate('payment-history')}
             onOpenInviteToken={handleOpenInviteToken}
+          />
+        )}
+
+        {route === 'loan-request' && (
+          <BorrowerLoanRequestView
+            borrowerUid={user.uid}
+            userEmail={user.email || ''}
+            displayName={borrowerName}
+            userPii={pii}
+            preferredLenderUid={primaryLenderUid}
+            onSubmitted={() => navigate('dashboard')}
+            onCancel={() => navigate('dashboard')}
           />
         )}
 
@@ -552,6 +574,11 @@ export const BorrowerLayout: React.FC<BorrowerLayoutProps> = ({
 
             <div className="grid grid-cols-1 gap-1.5">
               {[
+                {
+                  label: 'ยื่นคำขอกู้เงินใหม่',
+                  icon: FilePlus2,
+                  onClick: () => navigate('loan-request'),
+                },
                 {
                   label: 'ประวัติการชำระ',
                   icon: Receipt,

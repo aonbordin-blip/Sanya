@@ -4,6 +4,7 @@ import {
   BarChart3,
   Bell,
   Calculator,
+  ClipboardList,
   FileCheck2,
   FilePlus2,
   FileText,
@@ -30,6 +31,7 @@ import type {
   LoanContract,
   LoanInstallment,
   LoanPayment,
+  LoanRequest,
   PersonDirectoryEntry,
   UserContractRecord,
   UserPrivatePII,
@@ -52,6 +54,7 @@ import { BorrowerManagementView } from './BorrowerManagementView';
 import { FinancialReportsView } from './FinancialReportsView';
 import { LenderAuditLogsView } from './LenderAuditLogsView';
 import { LenderDashboardView } from './LenderDashboardView';
+import { LenderLoanRequestsPanel } from './LenderLoanRequestsPanel';
 import { LenderPaymentsView } from './LenderPaymentsView';
 import { LenderSchedulesView } from './LenderSchedulesView';
 import { LenderSystemSettingsView } from './LenderSystemSettingsView';
@@ -59,6 +62,7 @@ import { LenderSystemSettingsView } from './LenderSystemSettingsView';
 export type LenderMenuRoute =
   | 'dashboard'
   | 'borrowers'
+  | 'requests'
   | 'create'
   | 'contracts'
   | 'payments'
@@ -85,6 +89,7 @@ interface LenderLayoutProps {
   contractRecords: UserContractRecord[];
   people: PersonDirectoryEntry[];
   borrowers: BorrowerRegistryRecord[];
+  loanRequests: LoanRequest[];
   installmentsMap: Record<string, LoanInstallment[]>;
   paymentsMap: Record<string, LoanPayment[]>;
   notifications: AppNotification[];
@@ -101,6 +106,7 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
   contractRecords,
   people,
   borrowers,
+  loanRequests,
   installmentsMap,
   paymentsMap,
   notifications,
@@ -135,21 +141,50 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
     return count;
   }, [paymentsMap]);
 
+  const pendingLoanRequestsCount = useMemo(
+    () => loanRequests.filter((r) => r.status === 'pending_review').length,
+    [loanRequests]
+  );
+
   const distinctBorrowersCount = useMemo(() => {
-    const keys = new Set<string>();
+    const seenKeys = new Set<string>();
+    const seenHashes = new Set<string>();
+
+    const makeKey = (
+      uid?: string,
+      idHash?: string,
+      fullName?: string,
+      phone?: string
+    ): string => {
+      if (uid && uid.trim()) return `uid:${uid.trim()}`;
+      if (idHash && idHash.trim()) return `hash:${idHash.trim()}`;
+      return `name:${(fullName || '').trim().toLowerCase()}|${(phone || '').trim()}`;
+    };
+
     for (const b of borrowers) {
-      keys.add(b.uid ? `uid:${b.uid}` : b.nationalIdHash || b.borrowerCode);
+      const k = makeKey(b.uid, b.nationalIdHash, b.fullName, b.phone);
+      seenKeys.add(k);
+      if (b.nationalIdHash) seenHashes.add(b.nationalIdHash);
     }
+
     for (const p of people) {
-      if (p.roleTag === 'borrower') {
-        keys.add(p.nationalIdHash || p.id);
-      }
+      if (p.roleTag !== 'borrower') continue;
+      if (p.nationalIdHash && seenHashes.has(p.nationalIdHash)) continue;
+      const k = makeKey(undefined, p.nationalIdHash, p.fullName, p.phone);
+      seenKeys.add(k);
+      if (p.nationalIdHash) seenHashes.add(p.nationalIdHash);
     }
+
     for (const c of contracts) {
-      if (c.borrowerId) keys.add(`uid:${c.borrowerId}`);
-      else if (c.borrowerSnapshot.nationalIdHash) keys.add(c.borrowerSnapshot.nationalIdHash);
+      const snap = c.borrowerSnapshot;
+      if (c.borrowerId && seenKeys.has(`uid:${c.borrowerId}`)) continue;
+      if (snap.nationalIdHash && seenHashes.has(snap.nationalIdHash)) continue;
+      const k = makeKey(c.borrowerId || undefined, snap.nationalIdHash, snap.fullName, snap.phone);
+      seenKeys.add(k);
+      if (snap.nationalIdHash) seenHashes.add(snap.nationalIdHash);
     }
-    return keys.size;
+
+    return seenKeys.size;
   }, [borrowers, people, contracts]);
 
   const activeLenderContractsCount = useMemo(
@@ -165,6 +200,7 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
   }> = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'borrowers', label: 'จัดการผู้กู้', icon: Users },
+    { id: 'requests', label: 'คำขอกู้รออนุมัติ', icon: ClipboardList, badge: pendingLoanRequestsCount },
     { id: 'create', label: 'สร้างสัญญาใหม่', icon: FilePlus2 },
     { id: 'contracts', label: 'รายการสัญญาทั้งหมด', icon: FileText },
     { id: 'payments', label: 'การชำระเงิน', icon: Receipt, badge: pendingPaymentsCount },
@@ -394,12 +430,24 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
               lenderName={lenderName}
               contracts={contracts}
               borrowersCount={distinctBorrowersCount}
+              pendingRequestsCount={pendingLoanRequestsCount}
               borrowers={borrowers}
               installmentsMap={installmentsMap}
               paymentsMap={paymentsMap}
               loading={loadingContracts}
               onNavigate={(target) => handleNavigate(target)}
               onSelectContract={openContract}
+            />
+          )}
+
+          {route === 'requests' && (
+            <LenderLoanRequestsPanel
+              lenderUid={user.uid}
+              userEmail={user.email || ''}
+              lenderName={lenderName}
+              userPii={pii}
+              requests={loanRequests}
+              onApprovedContract={openContract}
             />
           )}
 

@@ -750,17 +750,17 @@ export const ContractWizard: React.FC<ContractWizardProps> = ({
               {savingDraft ? 'กำลังบันทึกร่าง...' : 'บันทึกแบบร่าง'}
             </motion.button>
 
-            <div className="grid grid-cols-3 gap-1 p-1 glass-inset rounded-2xl">
+            <div className="grid grid-cols-3 gap-1 p-1 glass-inset rounded-2xl w-full sm:w-auto">
               {[
                 { id: 1 as const, short: '1. คู่สัญญา', full: '1. คู่สัญญา' },
-                { id: 2 as const, short: '2. ยอดและดอกเบี้ย', full: '2. ยอดกู้และดอกเบี้ย' },
-                { id: 3 as const, short: '3. ตรวจสอบและสร้าง', full: '3. ตรวจสอบและสร้าง' },
+                { id: 2 as const, short: '2. ยอด/ดอกเบี้ย', full: '2. ยอดกู้และดอกเบี้ย' },
+                { id: 3 as const, short: '3. ตรวจสอบ', full: '3. ตรวจสอบและสร้าง' },
               ].map((s) => (
                 <button
                   key={s.id}
                   type="button"
                   onClick={() => handleGoToStep(s.id)}
-                  className={`px-2.5 sm:px-3 min-h-[40px] text-[11px] sm:text-xs font-semibold rounded-xl transition-all whitespace-nowrap cursor-pointer text-center ${
+                  className={`px-1.5 sm:px-3 min-h-[40px] min-w-0 text-[11px] sm:text-xs font-semibold rounded-xl transition-all truncate cursor-pointer text-center ${
                     step === s.id
                       ? 'bg-white text-[#0F2547] shadow-sm'
                       : 'text-slate-600 hover:text-[#0F2547] hover:bg-white/50'

@@ -60,6 +60,7 @@
         "disbursementReferenceNo": { "type": "string", "maxLength": 120 },
         "disbursementNote": { "type": "string", "maxLength": 500 },
         "borrowerReceivingAccount": { "type": "string", "maxLength": 300 },
+        "borrowerDocuments": { "type": "object" },
         "loanRequestId": { "type": "string", "maxLength": 128 },
         "repaymentStartDate": { "type": "string", "minLength": 10, "maxLength": 10 },
         "maturityDate": { "type": "string", "minLength": 10, "maxLength": 10 },
