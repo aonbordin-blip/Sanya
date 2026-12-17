@@ -26,9 +26,11 @@ const firebaseConfig = JSON.parse(fs.readFileSync(configPath, 'utf-8')) as {
 const RTDB_BASE_URL = (
   process.env.VITE_FIREBASE_DATABASE_URL ||
   firebaseConfig.databaseURL ||
-  (firebaseConfig.projectId === 'sanyatrust-e35aa'
-    ? 'https://sanyatrust-e35aa-default-rtdb.asia-southeast1.firebasedatabase.app'
-    : '')
+  (firebaseConfig.projectId === 'unjai-68d90'
+    ? 'https://unjai-68d90-default-rtdb.asia-southeast1.firebasedatabase.app'
+    : firebaseConfig.projectId === 'sanyatrust-e35aa'
+      ? 'https://sanyatrust-e35aa-default-rtdb.asia-southeast1.firebasedatabase.app'
+      : '')
 ).replace(/\/+$/, '');
 
 const FIRESTORE_DB_ID = firebaseConfig.firestoreDatabaseId || '(default)';

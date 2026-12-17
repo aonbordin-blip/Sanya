@@ -1,12 +1,12 @@
 {
-  "projectId": "sanyatrust-e35aa",
-  "appId": "1:813940829947:web:402dc4ff5961f08b65ca5e",
-  "apiKey": "AIzaSyBOqaVqWmylxHxhZLnTmrkyskHk-Y-DD9E",
-  "authDomain": "sanyatrust-e35aa.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-sanyatrust-a020ebda-6fd7-4537-abe7-55b3121d5d78",
-  "storageBucket": "sanyatrust-e35aa.firebasestorage.app",
-  "messagingSenderId": "813940829947",
+  "projectId": "unjai-68d90",
+  "appId": "1:207639497920:web:ec96a6fe8b707d8939b125",
+  "apiKey": "AIzaSyCzeE1Wqv4P9V6TbPk36UCNXY1Ht58x65E",
+  "authDomain": "unjai-68d90.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-sanya-14474e71-6593-4550-8c25-de0306787a7e",
+  "storageBucket": "unjai-68d90.firebasestorage.app",
+  "messagingSenderId": "207639497920",
   "measurementId": "",
-  "oAuthClientId": "813940829947-241uajjiicu67dgl4telm8vfglu4va95.apps.googleusercontent.com",
+  "oAuthClientId": "207639497920-sobf0gh56676c69rmnfnkr7i2s79g4fs.apps.googleusercontent.com",
   "recaptchaSiteKey": ""
 }

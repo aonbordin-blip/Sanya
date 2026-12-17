@@ -39,9 +39,11 @@ export const googleProvider = new GoogleAuthProvider();
 const resolvedDatabaseUrl =
   (firebaseConfig as { databaseURL?: string }).databaseURL ||
   import.meta.env.VITE_FIREBASE_DATABASE_URL ||
-  (firebaseConfig.projectId === 'sanyatrust-e35aa'
-    ? 'https://sanyatrust-e35aa-default-rtdb.asia-southeast1.firebasedatabase.app'
-    : undefined);
+  (firebaseConfig.projectId === 'unjai-68d90'
+    ? 'https://unjai-68d90-default-rtdb.asia-southeast1.firebasedatabase.app'
+    : firebaseConfig.projectId === 'sanyatrust-e35aa'
+      ? 'https://sanyatrust-e35aa-default-rtdb.asia-southeast1.firebasedatabase.app'
+      : undefined);
 
 export const rtdb: Database | null = resolvedDatabaseUrl
   ? getDatabase(app, resolvedDatabaseUrl)

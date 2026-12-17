@@ -1,5 +1,5 @@
 export const RTDB_RULES_CONSOLE_URL =
-  'https://console.firebase.google.com/project/sanyatrust-e35aa/database/sanyatrust-e35aa-default-rtdb/rules';
+  'https://console.firebase.google.com/project/unjai-68d90/database/unjai-68d90-default-rtdb/rules';
 
 export const RTDB_RULES_JSON = `{
   "rules": {
