@@ -61,6 +61,32 @@ export function formatThaiDateShort(iso?: string): string {
   return `${day} ${month} พ.ศ. ${year}`;
 }
 
+export function formatThaiTimestampPdf(isoTimestamp?: string, includeSeconds = true): string {
+  const raw = String(isoTimestamp || '').trim();
+  if (!raw) return '-';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    return formatThaiDateShort(raw);
+  }
+  const parsedMs = Date.parse(raw);
+  if (Number.isNaN(parsedMs)) {
+    return raw;
+  }
+  const bangkok = new Date(parsedMs + 7 * 60 * 60 * 1000);
+  const monthsShort = [
+    'ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.',
+    'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.',
+  ];
+  const yearBe = bangkok.getUTCFullYear() + 543;
+  const month = monthsShort[bangkok.getUTCMonth()] || String(bangkok.getUTCMonth() + 1).padStart(2, '0');
+  const day = bangkok.getUTCDate();
+  const hh = String(bangkok.getUTCHours()).padStart(2, '0');
+  const mm = String(bangkok.getUTCMinutes()).padStart(2, '0');
+  const ss = String(bangkok.getUTCSeconds()).padStart(2, '0');
+  return includeSeconds
+    ? `${day} ${month} ${yearBe} เวลา ${hh}:${mm}:${ss} น.`
+    : `${day} ${month} ${yearBe} เวลา ${hh}:${mm} น.`;
+}
+
 export function formatDisplayNationalId(party?: {
   nationalId?: string;
   nationalIdMasked?: string;
@@ -690,8 +716,8 @@ export async function buildContractPdfBuffer(input: ContractPdfInput): Promise<B
       ? `ยืนยันตัวตน: ${sigRecord.authMethod || 'Firebase + บัตรประชาชน'}\n` +
         `ชีวมิติ (Biometric): ${bioVerified ? `ยืนยันแล้ว (${bioMethod})` : bioMethod}` +
         (bioVerified && bioCred ? `\nรหัสอ้างอิง Biometric: ${bioCred}` : '') +
-        (bioVerified && bioAt ? `\nเวลายืนยัน Biometric: ${bioAt}` : '') +
-        `\nเวลาลงนาม: ${sigRecord.readConfirmedAt || '-'}`
+        (bioVerified && bioAt ? `\nเวลายืนยัน Biometric: ${formatThaiTimestampPdf(bioAt)}` : '') +
+        `\nเวลาลงนาม: ${sigRecord.readConfirmedAt ? formatThaiTimestampPdf(sigRecord.readConfirmedAt) : '-'}`
       : 'สถานะ: ยังไม่ลงนาม';
 
     doc.fontSize(7.1).fillColor(COLOR_MUTED).text(

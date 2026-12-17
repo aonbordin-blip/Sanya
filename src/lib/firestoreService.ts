@@ -635,15 +635,47 @@ export async function ensureUserAccountInRtdb(params: {
 
     if (existingSnap.exists()) {
       const existing = existingSnap.val() as UserPublicProfile;
+      // Preserve PDPA consent from Firestore users/{uid} if RTDB copy lacked it
+      let firestorePdpa: Partial<UserPublicProfile> | null = null;
+      if (!existing.pdpaAccepted) {
+        try {
+          const fsSnap = await getDoc(doc(db, 'users', params.uid));
+          if (fsSnap.exists()) {
+            const fsData = fsSnap.data() as Partial<UserPublicProfile>;
+            if (fsData?.pdpaAccepted) {
+              firestorePdpa = fsData;
+            }
+          }
+        } catch {
+          // Ignore Firestore fallback error
+        }
+      }
+
       if (
         existing.rolePreference !== assignedRole ||
-        (params.email && !existing.email)
+        (params.email && !existing.email) ||
+        Boolean(firestorePdpa)
       ) {
         const updatedProfile: UserPublicProfile = stripUndefined({
           ...existing,
           email: existing.email || params.email || undefined,
           authProvider: existing.authProvider || params.authProvider || undefined,
           rolePreference: assignedRole,
+          ...(firestorePdpa
+            ? {
+                pdpaAccepted: true,
+                pdpaCollectionAccepted:
+                  firestorePdpa.pdpaCollectionAccepted ?? firestorePdpa.pdpaAccepted ?? true,
+                pdpaDisclosureAccepted:
+                  firestorePdpa.pdpaDisclosureAccepted ?? firestorePdpa.pdpaAccepted ?? true,
+                ...(firestorePdpa.pdpaConsentVersion
+                  ? { pdpaConsentVersion: firestorePdpa.pdpaConsentVersion }
+                  : {}),
+                ...(firestorePdpa.pdpaAcceptedAt
+                  ? { pdpaAcceptedAt: firestorePdpa.pdpaAcceptedAt }
+                  : {}),
+              }
+            : {}),
           updatedAt: nowIso,
         });
         await rtdbUpdate(ref(activeRtdb), {
@@ -655,18 +687,62 @@ export async function ensureUserAccountInRtdb(params: {
         resolvedProfile = existing;
       }
     } else {
+      // Check Firestore users/{uid} and borrowers/{uid} first so existing accounts keep their PDPA status
+      let existingFsProfile: Partial<UserPublicProfile> | null = null;
+      try {
+        const fsSnap = await getDoc(doc(db, 'users', params.uid));
+        if (fsSnap.exists()) {
+          existingFsProfile = fsSnap.data() as Partial<UserPublicProfile>;
+        }
+      } catch {
+        // Ignore if unreadable
+      }
+      let existingBorrowerPdpa: Partial<BorrowerRegistryRecord> | null = null;
+      try {
+        const brwExistingSnap = await rtdbGet(ref(activeRtdb, `borrowers/${params.uid}`));
+        if (brwExistingSnap.exists()) {
+          existingBorrowerPdpa = brwExistingSnap.val() as Partial<BorrowerRegistryRecord>;
+        }
+      } catch {
+        // Ignore
+      }
+
+      const inheritedPdpaAccepted = Boolean(
+        existingFsProfile?.pdpaAccepted || existingBorrowerPdpa?.pdpaAccepted
+      );
+      const inheritedCollectionAccepted =
+        existingFsProfile?.pdpaCollectionAccepted ??
+        existingBorrowerPdpa?.pdpaCollectionAccepted ??
+        (inheritedPdpaAccepted ? true : undefined);
+      const inheritedDisclosureAccepted =
+        existingFsProfile?.pdpaDisclosureAccepted ??
+        existingBorrowerPdpa?.pdpaDisclosureAccepted ??
+        (inheritedPdpaAccepted ? true : undefined);
+      const inheritedPdpaAt =
+        existingFsProfile?.pdpaAcceptedAt || existingBorrowerPdpa?.pdpaAcceptedAt;
+      const inheritedPdpaVersion =
+        existingFsProfile?.pdpaConsentVersion || existingBorrowerPdpa?.pdpaConsentVersion;
+
       const newProfile: UserPublicProfile = stripUndefined({
         uid: params.uid,
-        displayName: fallbackName.slice(0, 120),
+        displayName: (existingFsProfile?.displayName || fallbackName).slice(0, 120),
         email: params.email.slice(0, 150),
         authProvider: (params.authProvider || 'email').slice(0, 50),
         rolePreference: assignedRole,
-        pdpaAccepted: false,
-        sessionTimeoutMinutes: 30,
+        pdpaAccepted: inheritedPdpaAccepted,
+        ...(inheritedCollectionAccepted !== undefined
+          ? { pdpaCollectionAccepted: inheritedCollectionAccepted }
+          : {}),
+        ...(inheritedDisclosureAccepted !== undefined
+          ? { pdpaDisclosureAccepted: inheritedDisclosureAccepted }
+          : {}),
+        ...(inheritedPdpaVersion ? { pdpaConsentVersion: inheritedPdpaVersion } : {}),
+        ...(inheritedPdpaAt ? { pdpaAcceptedAt: inheritedPdpaAt } : {}),
+        sessionTimeoutMinutes: existingFsProfile?.sessionTimeoutMinutes || 30,
         ...(assignedRole === 'lender'
           ? {
-              adminWipeCodeHash: ADMIN_WIPE_CODE_SHA256,
-              adminWipeCodeUpdatedAt: nowIso,
+              adminWipeCodeHash: existingFsProfile?.adminWipeCodeHash || ADMIN_WIPE_CODE_SHA256,
+              adminWipeCodeUpdatedAt: existingFsProfile?.adminWipeCodeUpdatedAt || nowIso,
             }
           : {}),
         createdAt: nowIso,
@@ -692,23 +768,33 @@ export async function ensureUserAccountInRtdb(params: {
       };
       await rtdbUpdate(ref(activeRtdb), updates);
 
-      await runFirestoreMirror(async () => {
-        await setDoc(doc(db, 'users', params.uid), {
-          uid: params.uid,
-          displayName: newProfile.displayName,
-          rolePreference: assignedRole,
-          pdpaAccepted: false,
-          sessionTimeoutMinutes: 30,
-          ...(assignedRole === 'lender'
-            ? {
-                adminWipeCodeHash: ADMIN_WIPE_CODE_SHA256,
-                adminWipeCodeUpdatedAt: nowIso,
-              }
-            : {}),
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
+      if (!existingFsProfile) {
+        await runFirestoreMirror(async () => {
+          await setDoc(doc(db, 'users', params.uid), {
+            uid: params.uid,
+            displayName: newProfile.displayName,
+            rolePreference: assignedRole,
+            pdpaAccepted: inheritedPdpaAccepted,
+            ...(inheritedCollectionAccepted !== undefined
+              ? { pdpaCollectionAccepted: inheritedCollectionAccepted }
+              : {}),
+            ...(inheritedDisclosureAccepted !== undefined
+              ? { pdpaDisclosureAccepted: inheritedDisclosureAccepted }
+              : {}),
+            ...(inheritedPdpaVersion ? { pdpaConsentVersion: inheritedPdpaVersion } : {}),
+            ...(inheritedPdpaAt ? { pdpaAcceptedAt: inheritedPdpaAt } : {}),
+            sessionTimeoutMinutes: 30,
+            ...(assignedRole === 'lender'
+              ? {
+                  adminWipeCodeHash: ADMIN_WIPE_CODE_SHA256,
+                  adminWipeCodeUpdatedAt: nowIso,
+                }
+              : {}),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
         });
-      });
+      }
       resolvedProfile = newProfile;
     }
 
@@ -4408,24 +4494,76 @@ export function subscribeUserNotifications(
     onUpdate([]);
     return () => {};
   }
+
   const path = `การแจ้งเตือน/${uid}`;
-  return onValue(
+  let latestRaw: Record<string, AppNotification> | null = null;
+  let lastWipeAt = '';
+  let hasLoadedNotifs = false;
+
+  const emitFiltered = () => {
+    if (!hasLoadedNotifs) return;
+    if (!latestRaw) {
+      onUpdate([]);
+      return;
+    }
+    const wipeMs = lastWipeAt ? Date.parse(lastWipeAt) : NaN;
+    const staleDeletes: Record<string, null> = {};
+    const list: AppNotification[] = [];
+
+    for (const [id, item] of Object.entries(latestRaw)) {
+      if (!item) continue;
+      const createdAtStr = String(item.createdAt || '');
+      const createdMs = createdAtStr ? Date.parse(createdAtStr) : NaN;
+      const isPreWipe =
+        Boolean(lastWipeAt) &&
+        (!Number.isNaN(wipeMs) && !Number.isNaN(createdMs)
+          ? createdMs <= wipeMs
+          : createdAtStr <= lastWipeAt);
+
+      if (isPreWipe) {
+        staleDeletes[`การแจ้งเตือน/${uid}/${id}`] = null;
+      } else {
+        list.push({ ...item, id: item.id || id });
+      }
+    }
+
+    if (Object.keys(staleDeletes).length > 0) {
+      void rtdbUpdate(ref(activeRtdb), staleDeletes).catch(() => {
+        // Non-blocking auto-purge of pre-wipe notifications
+      });
+    }
+
+    list.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    onUpdate(list);
+  };
+
+  const unsubWipe = onValue(
+    ref(activeRtdb, 'system/lenderConfig/lastSystemWipeAt'),
+    (snap) => {
+      lastWipeAt = snap.exists() ? String(snap.val() || '') : '';
+      emitFiltered();
+    },
+    () => {
+      // Non-blocking
+    }
+  );
+
+  const unsubNotifs = onValue(
     ref(activeRtdb, path),
     (snap) => {
-      if (!snap.exists()) {
-        onUpdate([]);
-        return;
-      }
-      const raw = snap.val() as Record<string, AppNotification>;
-      const list = Object.entries(raw)
-        .map(([id, item]) => ({ ...item, id: item?.id || id }))
-        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-      onUpdate(list);
+      hasLoadedNotifs = true;
+      latestRaw = snap.exists() ? (snap.val() as Record<string, AppNotification>) : null;
+      emitFiltered();
     },
     (error) => {
       if (onError) onError(error);
     }
   );
+
+  return () => {
+    unsubWipe();
+    unsubNotifs();
+  };
 }
 
 export async function markNotificationRead(uid: string, notifId: string): Promise<void> {
@@ -6487,10 +6625,7 @@ export async function clearAllSystemDataByLender(params: {
       updates[`วันเดือนปี/${params.lenderUid}`] = null;
     }
     if (notifSnap.exists()) {
-      const rawNotifs = notifSnap.val() as Record<string, unknown>;
-      for (const nid of Object.keys(rawNotifs)) {
-        updates[`การแจ้งเตือน/${params.lenderUid}/${nid}`] = null;
-      }
+      updates[`การแจ้งเตือน/${params.lenderUid}`] = null;
     }
 
     // Preserve self_owner and self_account in directory if present, delete all other directory entries
@@ -6586,12 +6721,13 @@ export async function clearAllSystemDataByLender(params: {
       }
     }
 
-    // 5. Loan requests (delete per child request ID)
+    // 5. Loan requests (delete per child request ID & collect borrower UIDs)
     try {
       const reqSnap = await rtdbGet(ref(rtdb, 'คำขอกู้'));
       if (reqSnap.exists()) {
-        const rawReqs = reqSnap.val() as Record<string, unknown>;
-        for (const reqId of Object.keys(rawReqs)) {
+        const rawReqs = reqSnap.val() as Record<string, { borrowerUid?: string }>;
+        for (const [reqId, reqItem] of Object.entries(rawReqs)) {
+          if (reqItem?.borrowerUid) borrowerUidsToDelete.add(reqItem.borrowerUid);
           updates[`คำขอกู้/${reqId}`] = null;
         }
       }
@@ -6599,7 +6735,45 @@ export async function clearAllSystemDataByLender(params: {
       // Ignore if unreadable
     }
 
+    // 6. Clean PDPA requests & best-effort direct borrower notifications cleanup
+    for (const buid of borrowerUidsToDelete) {
+      if (await rtdbPathExists(`pdpaRequests/${buid}`)) {
+        updates[`pdpaRequests/${buid}`] = null;
+      }
+    }
+    if (await rtdbPathExists(`pdpaRequests/${params.lenderUid}`)) {
+      updates[`pdpaRequests/${params.lenderUid}`] = null;
+    }
+
     await applySafeRtdbDeletions(updates, ['สัญญา', 'แบบร่าง', 'borrowers']);
+
+    // Explicitly ensure lender's notifications & date index are cleared
+    try {
+      await rtdbSet(ref(rtdb, `การแจ้งเตือน/${params.lenderUid}`), null);
+    } catch {
+      // Ignore if already empty
+    }
+    try {
+      await rtdbSet(ref(rtdb, `วันเดือนปี/${params.lenderUid}`), null);
+    } catch {
+      // Ignore if already empty
+    }
+
+    // Record global wipe timestamp on system/lenderConfig so all borrower notifications/activities before this wipe are cleared & purged
+    try {
+      const cfgSnap = await rtdbGet(ref(rtdb, 'system/lenderConfig'));
+      if (cfgSnap.exists()) {
+        const existingCfg = cfgSnap.val() as LenderSystemConfig;
+        await rtdbUpdate(ref(rtdb), {
+          'system/lenderConfig': {
+            ...existingCfg,
+            lastSystemWipeAt: new Date().toISOString(),
+          },
+        });
+      }
+    } catch {
+      // Non-blocking timestamp update
+    }
   }
 
   await runFirestoreMirror(async () => {

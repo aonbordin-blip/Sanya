@@ -71,6 +71,7 @@ import {
   formatCurrencyTHB,
   formatThaiDate,
   formatThaiDateTime,
+  formatThaiTimestamp,
   getCurrentTimeHHMM,
   getDetailedContractStatus,
   getOverdueDays,
@@ -1132,33 +1133,40 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
         <div className="space-y-5">
           {/* FinTech Contract Summary Card */}
           <div className="no-print glass-panel rounded-3xl p-5 sm:p-6 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200/60">
-              <div>
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#0866D8]">
-                  สรุปข้อมูลสัญญา (Contract Summary)
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-slate-200/60">
+              <div className="flex items-start justify-between gap-2.5 sm:block">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#0866D8]">
+                    สรุปข้อมูลสัญญา (Contract Summary)
+                  </div>
+                  <div className="text-base font-bold text-[#062B59] mt-0.5 font-mono">
+                    {contract.contractNumber}
+                  </div>
                 </div>
-                <div className="text-base font-bold text-[#062B59] mt-0.5 font-mono">
-                  {contract.contractNumber}
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="px-3 py-1 rounded-xl bg-[#EAF4FF] text-[#062B59] text-xs font-bold border border-[#0866D8]/20">
+                <span className="sm:hidden px-2.5 py-1 rounded-xl bg-[#EAF4FF] text-[#062B59] text-[11px] font-bold border border-[#0866D8]/20 whitespace-nowrap shrink-0 mt-0.5">
                   {DETAILED_CONTRACT_STATUS_LABELS[getDetailedContractStatus(contract)]}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('amendments')}
-                  className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:border-[#0866D8]/40 text-xs font-semibold text-[#062B59] cursor-pointer"
-                >
-                  แก้ไขสัญญา ({amendments.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('audit')}
-                  className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:border-[#0866D8]/40 text-xs font-semibold text-[#062B59] cursor-pointer"
-                >
-                  ประวัติการเปลี่ยนแปลง ({auditLogs.length})
-                </button>
+              </div>
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                <span className="hidden sm:inline-flex items-center px-3 py-1.5 rounded-xl bg-[#EAF4FF] text-[#062B59] text-xs font-bold border border-[#0866D8]/20 whitespace-nowrap">
+                  {DETAILED_CONTRACT_STATUS_LABELS[getDetailedContractStatus(contract)]}
+                </span>
+                <div className="grid grid-cols-2 sm:flex sm:items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('amendments')}
+                    className="inline-flex items-center justify-center px-3 min-h-[38px] rounded-xl bg-white border border-slate-200 hover:border-[#0866D8]/40 text-xs font-semibold text-[#062B59] whitespace-nowrap cursor-pointer"
+                  >
+                    แก้ไขสัญญา ({amendments.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('audit')}
+                    className="inline-flex items-center justify-center px-3 min-h-[38px] rounded-xl bg-white border border-slate-200 hover:border-[#0866D8]/40 text-xs font-semibold text-[#062B59] whitespace-nowrap cursor-pointer"
+                  >
+                    ประวัติ ({auditLogs.length})
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -1594,7 +1602,10 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                           )}
                           {(borrowerSig.biometricVerifiedAt || contract.borrowerBiometricVerifiedAt) && (
                             <div className="font-mono text-[10px]">
-                              เวลายืนยัน Biometric: {borrowerSig.biometricVerifiedAt || contract.borrowerBiometricVerifiedAt}
+                              เวลายืนยัน Biometric:{' '}
+                              {formatThaiTimestamp(
+                                borrowerSig.biometricVerifiedAt || contract.borrowerBiometricVerifiedAt
+                              )}
                             </div>
                           )}
                         </div>
@@ -1603,7 +1614,9 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                           ชีวมิติ (Biometric): {borrowerSig.biometricMethod || contract.borrowerBiometricMethod || 'ไม่ได้สแกน Biometric (ยืนยันด้วยบัญชี + บัตรประชาชน)'}
                         </div>
                       )}
-                      <div className="font-mono text-slate-500">เวลาลงนาม: {borrowerSig.readConfirmedAt}</div>
+                      <div className="font-mono text-slate-500">
+                        เวลาลงนาม: {formatThaiTimestamp(borrowerSig.readConfirmedAt)}
+                      </div>
                     </div>
                   </>
                 ) : (
@@ -1641,7 +1654,10 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                           )}
                           {(lenderSig.biometricVerifiedAt || contract.lenderBiometricVerifiedAt) && (
                             <div className="font-mono text-[10px]">
-                              เวลายืนยัน Biometric: {lenderSig.biometricVerifiedAt || contract.lenderBiometricVerifiedAt}
+                              เวลายืนยัน Biometric:{' '}
+                              {formatThaiTimestamp(
+                                lenderSig.biometricVerifiedAt || contract.lenderBiometricVerifiedAt
+                              )}
                             </div>
                           )}
                         </div>
@@ -1650,7 +1666,9 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                           ชีวมิติ (Biometric): {lenderSig.biometricMethod || contract.lenderBiometricMethod || 'ไม่ได้สแกน Biometric (ยืนยันด้วยบัญชี + บัตรประชาชน)'}
                         </div>
                       )}
-                      <div className="font-mono text-slate-500">เวลาลงนาม: {lenderSig.readConfirmedAt}</div>
+                      <div className="font-mono text-slate-500">
+                        เวลาลงนาม: {formatThaiTimestamp(lenderSig.readConfirmedAt)}
+                      </div>
                     </div>
                   </>
                 ) : (
@@ -1910,7 +1928,7 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                     </div>
                     <div className="font-mono text-[11px] text-emerald-800">
                       รหัสอ้างอิง Biometric: {biometricProof.biometricCredentialId || '-'} · เวลา:{' '}
-                      {biometricProof.biometricVerifiedAt}
+                      {formatThaiTimestamp(biometricProof.biometricVerifiedAt)}
                     </div>
                     <div className="pt-1">
                       <button
@@ -2052,7 +2070,7 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                     </div>
                     <div className="font-mono text-[11px] text-emerald-800">
                       รหัสอ้างอิง Biometric: {biometricProof.biometricCredentialId || '-'} · เวลา:{' '}
-                      {biometricProof.biometricVerifiedAt}
+                      {formatThaiTimestamp(biometricProof.biometricVerifiedAt)}
                     </div>
                     <div className="pt-1">
                       <button

@@ -63,6 +63,7 @@ export interface LenderSystemConfig {
   lockedAt: string;
   defaultMaxInterestRate?: number;
   defaultSessionTimeoutMinutes?: number;
+  lastSystemWipeAt?: string;
 }
 
 export interface BorrowerPdpaConsentSnapshot {

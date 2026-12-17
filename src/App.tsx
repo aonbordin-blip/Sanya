@@ -58,6 +58,7 @@ function MainApp() {
   const [authRefreshTick, setAuthRefreshTick] = useState(0);
 
   const [roleResolved, setRoleResolved] = useState(false);
+  const [profileResolved, setProfileResolved] = useState(false);
   const [verifiedRole, setVerifiedRole] = useState<UserRole>('borrower');
   const [primaryLenderUid, setPrimaryLenderUid] = useState<string | null>(null);
 
@@ -126,6 +127,7 @@ function MainApp() {
     if (!authReady) return;
     if (!uid || !emailVerified || !user) {
       setRoleResolved(false);
+      setProfileResolved(false);
       setVerifiedRole('borrower');
       setPrimaryLenderUid(null);
       setProfile(null);
@@ -150,6 +152,7 @@ function MainApp() {
     let unsubLoanRequests: (() => void) | null = null;
 
     setRoleResolved(false);
+    setProfileResolved(false);
     setDataLoading(true);
     setSyncError(null);
 
@@ -250,6 +253,7 @@ function MainApp() {
         if (cancelled) return;
         setProfile(loadedProf);
         setPii(loadedPii);
+        setProfileResolved(true);
 
         if (pendingLenderUid && !handledLegacyLinkRef.current) {
           handledLegacyLinkRef.current = true;
@@ -290,6 +294,7 @@ function MainApp() {
       } catch (err: unknown) {
         if (!cancelled) {
           setRoleResolved(true);
+          setProfileResolved(true);
           setSyncError(
             `ไม่สามารถเชื่อมต่อข้อมูลบัญชีผู้ใช้ได้: ${formatFirestoreErrorMessage(err)}`
           );
@@ -387,6 +392,12 @@ function MainApp() {
   useEffect(() => {
     processedOverdueAlertKeysRef.current.clear();
   }, [uid]);
+
+  useEffect(() => {
+    if (contracts.length === 0) {
+      processedOverdueAlertKeysRef.current.clear();
+    }
+  }, [contracts.length]);
 
   useEffect(() => {
     if (!uid || !emailVerified || !roleResolved || contracts.length === 0) return;
@@ -524,7 +535,7 @@ function MainApp() {
     );
   }
 
-  if (!roleResolved) {
+  if (!roleResolved || !profileResolved) {
     return (
       <SanyaBrandSplash
         mode="loading"
@@ -533,6 +544,23 @@ function MainApp() {
       />
     );
   }
+
+  const hasExistingAccountData =
+    contracts.length > 0 ||
+    contractRecords.length > 0 ||
+    Boolean(profile?.pdpaAcceptedAt) ||
+    Boolean(pii?.nationalIdHash);
+
+  const hasCompletedPdpa =
+    Boolean(profile?.pdpaAccepted) &&
+    profile?.pdpaCollectionAccepted !== false &&
+    profile?.pdpaDisclosureAccepted !== false;
+
+  const shouldShowPdpaModal =
+    profileResolved &&
+    !dataLoading &&
+    !hasCompletedPdpa &&
+    !hasExistingAccountData;
 
   return (
     <div className="min-h-dvh flex flex-col bg-transparent">
@@ -595,11 +623,7 @@ function MainApp() {
         </div>
       )}
 
-      {!dataLoading &&
-        (!profile ||
-          !profile.pdpaAccepted ||
-          (verifiedRole === 'borrower' &&
-            (!profile.pdpaCollectionAccepted || !profile.pdpaDisclosureAccepted))) && (
+      {shouldShowPdpaModal && (
           <PdpaConsentModal
             userName={
               profile?.displayName ||

@@ -103,9 +103,9 @@
       "$uid": {
         ".read": "auth != null && auth.token.email_verified == true && auth.uid == $uid",
         "$notifId": {
-          ".write": "auth != null && auth.token.email_verified == true && (auth.uid == $uid || (!data.exists() && newData.child('recipientUid').val() == $uid))"
+          ".write": "auth != null && auth.token.email_verified == true && (auth.uid == $uid || (!data.exists() && newData.child('recipientUid').val() == $uid) || (!newData.exists() && root.child('system/lenderConfig/uid').val() == auth.uid))"
         },
-        ".write": "auth != null && auth.token.email_verified == true && auth.uid == $uid && !newData.exists()"
+        ".write": "auth != null && auth.token.email_verified == true && (auth.uid == $uid || root.child('system/lenderConfig/uid').val() == auth.uid) && !newData.exists()"
       }
     },
     "invites": {

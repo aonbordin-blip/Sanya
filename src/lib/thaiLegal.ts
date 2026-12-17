@@ -641,6 +641,31 @@ export function formatThaiDateTime(isoDate?: string, timeHHMM?: string): string 
   return `${dateStr} เวลา ${timeHHMM.trim()} น.`;
 }
 
+export function formatThaiTimestamp(isoTimestamp?: string, includeSeconds = true): string {
+  const raw = (isoTimestamp || '').trim();
+  if (!raw) return '-';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    return formatThaiDate(raw);
+  }
+  const parsedMs = Date.parse(raw);
+  if (Number.isNaN(parsedMs)) {
+    return raw;
+  }
+  // Convert to Thailand local time (UTC+7 / Asia/Bangkok) consistently across environments
+  const bangkok = new Date(parsedMs + 7 * 60 * 60 * 1000);
+  const yearBe = bangkok.getUTCFullYear() + 543;
+  const monthLabel =
+    THAI_MONTHS_SHORT[bangkok.getUTCMonth()] ||
+    String(bangkok.getUTCMonth() + 1).padStart(2, '0');
+  const day = bangkok.getUTCDate();
+  const hh = String(bangkok.getUTCHours()).padStart(2, '0');
+  const mm = String(bangkok.getUTCMinutes()).padStart(2, '0');
+  const ss = String(bangkok.getUTCSeconds()).padStart(2, '0');
+  return includeSeconds
+    ? `${day} ${monthLabel} ${yearBe} เวลา ${hh}:${mm}:${ss} น.`
+    : `${day} ${monthLabel} ${yearBe} เวลา ${hh}:${mm} น.`;
+}
+
 export function generateContractNumber(): string {
   const now = new Date();
   const ym = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;
