@@ -123,6 +123,7 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
 }) => {
   const [route, setRoute] = useState<LenderMenuRoute>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileDrawerSettled, setMobileDrawerSettled] = useState(false);
   const [selectedContractId, setSelectedContractId] = useState<string | null>(null);
   const [selectedBorrowerKey, setSelectedBorrowerKey] = useState<string | null>(null);
   const [editingDraftId, setEditingDraftId] = useState<string | undefined>(undefined);
@@ -326,25 +327,33 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
         />
       </aside>
 
-      {/* Animated Frosted-Glass Mobile Drawer */}
-      <AnimatePresence>
+      {/* Animated Frosted-Glass Mobile Drawer (GPU transform-only during slide for 60fps) */}
+      <AnimatePresence
+        onExitComplete={() => setMobileDrawerSettled(false)}
+      >
         {mobileMenuOpen && (
           <motion.div
             key="lender-mobile-drawer-backdrop"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.22 }}
-            className="fixed inset-0 z-50 lg:hidden bg-[#031530]/45 backdrop-blur-md flex"
-            onClick={() => setMobileMenuOpen(false)}
+            transition={{ duration: 0.18, ease: 'easeOut' }}
+            className="fixed inset-0 z-50 lg:hidden bg-[#03122B]/58 flex"
+            onClick={() => {
+              setMobileDrawerSettled(false);
+              setMobileMenuOpen(false);
+            }}
           >
             <motion.div
               key="lender-mobile-drawer-panel"
-              initial={{ x: '-100%', opacity: 0.7 }}
-              animate={{ x: 0, opacity: 1 }}
-              exit={{ x: '-100%', opacity: 0.7 }}
-              transition={{ type: 'spring', stiffness: 360, damping: 34 }}
-              className="w-[292px] max-w-[84vw] h-full shadow-[24px_0_60px_-12px_rgba(3,16,44,0.72)]"
+              initial={{ x: '-100%' }}
+              animate={{ x: '0%' }}
+              exit={{ x: '-100%' }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              onAnimationComplete={() => {
+                if (mobileMenuOpen) setMobileDrawerSettled(true);
+              }}
+              className="w-[292px] max-w-[84vw] h-full shadow-[24px_0_54px_-12px_rgba(3,16,44,0.72)] will-change-transform"
               onClick={(e) => e.stopPropagation()}
             >
               <LenderSidebarNav
@@ -354,8 +363,15 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
                 lenderName={lenderName}
                 userEmail={user.email || ''}
                 photoURL={user.photoURL}
-                onNavigate={handleNavigate}
-                onCloseMobile={() => setMobileMenuOpen(false)}
+                glassReady={mobileDrawerSettled}
+                onNavigate={(target) => {
+                  setMobileDrawerSettled(false);
+                  handleNavigate(target);
+                }}
+                onCloseMobile={() => {
+                  setMobileDrawerSettled(false);
+                  setMobileMenuOpen(false);
+                }}
                 onSignOut={onSignOut}
               />
             </motion.div>
@@ -372,7 +388,10 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
               <button
                 type="button"
-                onClick={() => setMobileMenuOpen(true)}
+                onClick={() => {
+                  setMobileDrawerSettled(false);
+                  setMobileMenuOpen(true);
+                }}
                 aria-label="เปิดเมนูผู้ดูแลระบบ"
                 className="min-w-[40px] min-h-[40px] rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/25 flex items-center justify-center text-white cursor-pointer shrink-0"
               >

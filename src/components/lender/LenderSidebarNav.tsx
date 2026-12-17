@@ -7,7 +7,6 @@ import {
   UserCircle,
   X,
 } from 'lucide-react';
-import { MarqueeText } from '../MarqueeText';
 import type { LenderMenuRoute } from './LenderLayout';
 
 export interface LenderSidebarNavItem {
@@ -24,6 +23,7 @@ interface LenderSidebarNavProps {
   lenderName: string;
   userEmail: string;
   photoURL?: string | null;
+  glassReady?: boolean;
   onNavigate: (target: LenderMenuRoute) => void;
   onCloseMobile?: () => void;
   onSignOut: () => void;
@@ -54,6 +54,7 @@ export const LenderSidebarNav: React.FC<LenderSidebarNavProps> = ({
   lenderName,
   userEmail,
   photoURL,
+  glassReady = true,
   onNavigate,
   onCloseMobile,
   onSignOut,
@@ -65,34 +66,27 @@ export const LenderSidebarNav: React.FC<LenderSidebarNavProps> = ({
     (id === 'profile' &&
       ['personal-info', 'notification-settings', 'faq', 'about', 'contact'].includes(route));
 
-  const renderMenuButton = (item: LenderSidebarNavItem, staggerIdx: number) => {
+  const renderMenuButton = (item: LenderSidebarNavItem) => {
     const Icon = item.icon;
     const active = isRouteActive(item.id);
     return (
-      <motion.button
+      <button
         key={item.id}
         type="button"
-        initial={variant === 'mobile' ? { opacity: 0, x: -12 } : false}
-        animate={{ opacity: 1, x: 0 }}
-        transition={{
-          duration: 0.22,
-          delay: variant === 'mobile' ? 0.03 + staggerIdx * 0.015 : 0,
-          ease: [0.16, 1, 0.3, 1],
-        }}
-        whileHover={{ x: 3 }}
-        whileTap={{ scale: 0.975 }}
         onClick={() => onNavigate(item.id)}
-        className={`group relative w-full min-h-[44px] px-2.5 py-1.5 rounded-2xl flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer whitespace-nowrap border transition-colors ${
+        className={`group relative w-full min-h-[44px] px-2.5 py-1.5 rounded-2xl flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer whitespace-nowrap border transition-transform duration-150 ease-out active:scale-[0.98] ${
           active
-            ? 'text-white border-transparent'
+            ? variant === 'desktop'
+              ? 'text-white border-transparent'
+              : 'text-white bg-gradient-to-r from-[#238CFF]/92 via-[#0866D8]/90 to-[#3AA3FF]/82 border-white/40 shadow-[0_10px_22px_-8px_rgba(24,132,255,0.72),inset_0_1px_0_rgba(255,255,255,0.55)]'
             : 'text-sky-100/85 border-transparent hover:bg-white/[0.09] hover:border-white/[0.16] hover:text-white'
         }`}
       >
-        {active && (
+        {active && variant === 'desktop' && (
           <motion.span
-            layoutId={`lender-nav-active-${variant}`}
-            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-            className="absolute inset-0 rounded-2xl bg-gradient-to-r from-[#238CFF]/92 via-[#0866D8]/88 to-[#3AA3FF]/78 backdrop-blur-md border border-white/40 shadow-[0_12px_26px_-8px_rgba(24,132,255,0.75),inset_0_1px_0_rgba(255,255,255,0.58)]"
+            layoutId="lender-nav-active-desktop"
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            className="absolute inset-0 rounded-2xl bg-gradient-to-r from-[#238CFF]/92 via-[#0866D8]/88 to-[#3AA3FF]/78 border border-white/40 shadow-[0_10px_22px_-8px_rgba(24,132,255,0.72),inset_0_1px_0_rgba(255,255,255,0.55)]"
           />
         )}
 
@@ -107,9 +101,7 @@ export const LenderSidebarNav: React.FC<LenderSidebarNavProps> = ({
             <Icon className="w-4 h-4" />
           </span>
 
-          <span className="min-w-0 flex-1 text-left">
-            <MarqueeText text={item.label} />
-          </span>
+          <span className="min-w-0 flex-1 text-left truncate">{item.label}</span>
         </span>
 
         <span className="relative z-10 flex items-center gap-1.5 shrink-0">
@@ -120,26 +112,30 @@ export const LenderSidebarNav: React.FC<LenderSidebarNavProps> = ({
           )}
           {active && <ChevronRight className="w-3.5 h-3.5 text-white/85" />}
         </span>
-      </motion.button>
+      </button>
     );
   };
 
-  let runningIndex = 0;
-
   return (
     <div
-      className={`relative flex flex-col h-full text-white overflow-hidden bg-[linear-gradient(164deg,rgba(8,44,100,0.88)_0%,rgba(6,34,78,0.84)_52%,rgba(4,22,52,0.92)_100%)] backdrop-blur-2xl backdrop-saturate-150 border-r border-white/25 shadow-[20px_0_52px_-14px_rgba(3,18,45,0.68),inset_-1px_0_0_rgba(255,255,255,0.22),inset_0_1px_0_rgba(255,255,255,0.34)] ${
-        variant === 'mobile' ? 'rounded-r-[28px]' : ''
+      className={`relative flex flex-col h-full text-white overflow-hidden bg-[linear-gradient(164deg,rgba(9,48,108,0.92)_0%,rgba(6,34,78,0.89)_52%,rgba(4,22,52,0.95)_100%)] border-r border-white/25 shadow-[20px_0_48px_-14px_rgba(3,18,45,0.65),inset_-1px_0_0_rgba(255,255,255,0.22),inset_0_1px_0_rgba(255,255,255,0.34)] ${
+        variant === 'desktop'
+          ? 'backdrop-blur-xl'
+          : `rounded-r-[28px] ${glassReady ? 'backdrop-blur-md' : ''}`
       }`}
     >
-      {/* Ambient Liquid Crystal Light Orbs */}
+      {/* Static Ambient Light Glows (animated only on desktop to avoid mobile drawer slide jank) */}
       <span
         aria-hidden="true"
-        className="sanya-aurora-orb pointer-events-none -top-14 -right-12 w-48 h-48 rounded-full bg-[radial-gradient(circle,rgba(56,163,255,0.34)_0%,transparent_70%)] absolute"
+        className={`${
+          variant === 'desktop' ? 'sanya-aurora-orb' : ''
+        } pointer-events-none -top-14 -right-12 w-48 h-48 rounded-full bg-[radial-gradient(circle,rgba(56,163,255,0.34)_0%,transparent_70%)] absolute`}
       />
       <span
         aria-hidden="true"
-        className="sanya-aurora-orb-delayed pointer-events-none bottom-16 -left-16 w-48 h-48 rounded-full bg-[radial-gradient(circle,rgba(232,185,79,0.22)_0%,transparent_70%)] absolute"
+        className={`${
+          variant === 'desktop' ? 'sanya-aurora-orb-delayed' : ''
+        } pointer-events-none bottom-16 -left-16 w-48 h-48 rounded-full bg-[radial-gradient(circle,rgba(232,185,79,0.22)_0%,transparent_70%)] absolute`}
       />
       {/* Specular Crystal Edge Highlight */}
       <span
@@ -147,8 +143,12 @@ export const LenderSidebarNav: React.FC<LenderSidebarNavProps> = ({
         className="pointer-events-none absolute inset-y-4 right-0 w-px bg-gradient-to-b from-white/45 via-sky-200/15 to-white/35"
       />
 
-      {/* Frosted Crystal Brand Header */}
-      <div className="relative z-10 mx-3 mt-3 mb-1 p-3 rounded-2xl bg-white/[0.09] backdrop-blur-xl border border-white/20 shadow-[0_12px_28px_-14px_rgba(2,14,38,0.65),inset_0_1px_0_rgba(255,255,255,0.34)] sanya-hero-shimmer flex items-center justify-between gap-2">
+      {/* Frosted Crystal Brand Header (no nested backdrop-filter for 60fps mobile compositing) */}
+      <div
+        className={`relative z-10 mx-3 mt-3 mb-1 p-3 rounded-2xl bg-[linear-gradient(145deg,rgba(255,255,255,0.14)_0%,rgba(255,255,255,0.06)_100%)] border border-white/22 shadow-[0_10px_24px_-14px_rgba(2,14,38,0.6),inset_0_1px_0_rgba(255,255,255,0.36)] flex items-center justify-between gap-2 ${
+          variant === 'desktop' ? 'sanya-hero-shimmer' : ''
+        }`}
+      >
         <button
           type="button"
           onClick={() => onNavigate('dashboard')}
@@ -162,32 +162,29 @@ export const LenderSidebarNav: React.FC<LenderSidebarNavProps> = ({
             />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-sm font-extrabold tracking-tight text-white leading-tight">
-              <MarqueeText text="SanyaTrust" />
+            <div className="text-sm font-extrabold tracking-tight text-white leading-tight truncate">
+              SanyaTrust
             </div>
-            <div className="text-[11px] text-[#F5C758] font-semibold">
-              <MarqueeText text="Lender Admin Portal" />
+            <div className="text-[11px] text-[#F5C758] font-semibold truncate">
+              Lender Admin Portal
             </div>
           </div>
         </button>
 
         {variant === 'mobile' && onCloseMobile && (
-          <motion.button
+          <button
             type="button"
-            whileHover={{ rotate: 90 }}
-            whileTap={{ scale: 0.92 }}
-            transition={{ duration: 0.18 }}
             onClick={onCloseMobile}
-            className="min-w-[40px] min-h-[40px] rounded-full bg-white/12 hover:bg-white/22 border border-white/25 backdrop-blur-md flex items-center justify-center text-white cursor-pointer shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]"
+            className="min-w-[40px] min-h-[40px] rounded-full bg-white/14 hover:bg-white/24 border border-white/25 flex items-center justify-center text-white cursor-pointer shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] transition-transform duration-150 active:scale-90"
             aria-label="ปิดเมนู"
           >
             <X className="w-4 h-4" />
-          </motion.button>
+          </button>
         )}
       </div>
 
       {/* Grouped Glass Navigation */}
-      <nav className="relative z-10 flex-1 overflow-y-auto px-3 py-2.5 space-y-3">
+      <nav className="relative z-10 flex-1 overflow-y-auto overscroll-contain px-3 py-2.5 space-y-3">
         {SECTION_GROUPS.map((group, groupIdx) => {
           const items = group.ids
             .map((id) => byId.get(id))
@@ -202,35 +199,25 @@ export const LenderSidebarNav: React.FC<LenderSidebarNavProps> = ({
               <div className="px-2.5 pb-0.5 text-[10.5px] font-bold text-sky-200/65 tracking-wide">
                 {group.title}
               </div>
-              {items.map((item) => {
-                const idx = runningIndex++;
-                return renderMenuButton(item, idx);
-              })}
+              {items.map((item) => renderMenuButton(item))}
 
               {groupIdx === SECTION_GROUPS.length - 1 && (
-                <motion.button
+                <button
                   type="button"
-                  initial={variant === 'mobile' ? { opacity: 0, x: -12 } : false}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{
-                    duration: 0.22,
-                    delay: variant === 'mobile' ? 0.03 + runningIndex * 0.015 : 0,
-                    ease: [0.16, 1, 0.3, 1],
-                  }}
-                  whileHover={{ x: 3 }}
-                  whileTap={{ scale: 0.975 }}
                   onClick={() => onNavigate('calculator')}
-                  className={`group relative w-full min-h-[44px] px-2.5 py-1.5 rounded-2xl flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer whitespace-nowrap border transition-colors ${
+                  className={`group relative w-full min-h-[44px] px-2.5 py-1.5 rounded-2xl flex items-center justify-between gap-2 text-xs font-semibold cursor-pointer whitespace-nowrap border transition-transform duration-150 ease-out active:scale-[0.98] ${
                     route === 'calculator'
-                      ? 'text-white border-transparent'
+                      ? variant === 'desktop'
+                        ? 'text-white border-transparent'
+                        : 'text-white bg-gradient-to-r from-[#238CFF]/92 via-[#0866D8]/90 to-[#3AA3FF]/82 border-white/40 shadow-[0_10px_22px_-8px_rgba(24,132,255,0.72),inset_0_1px_0_rgba(255,255,255,0.55)]'
                       : 'text-sky-100/85 border-transparent hover:bg-white/[0.09] hover:border-white/[0.16] hover:text-white'
                   }`}
                 >
-                  {route === 'calculator' && (
+                  {route === 'calculator' && variant === 'desktop' && (
                     <motion.span
-                      layoutId={`lender-nav-active-${variant}`}
-                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                      className="absolute inset-0 rounded-2xl bg-gradient-to-r from-[#238CFF]/92 via-[#0866D8]/88 to-[#3AA3FF]/78 backdrop-blur-md border border-white/40 shadow-[0_12px_26px_-8px_rgba(24,132,255,0.75),inset_0_1px_0_rgba(255,255,255,0.58)]"
+                      layoutId="lender-nav-active-desktop"
+                      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                      className="absolute inset-0 rounded-2xl bg-gradient-to-r from-[#238CFF]/92 via-[#0866D8]/88 to-[#3AA3FF]/78 border border-white/40 shadow-[0_10px_22px_-8px_rgba(24,132,255,0.72),inset_0_1px_0_rgba(255,255,255,0.55)]"
                     />
                   )}
                   <span className="relative z-10 flex items-center gap-2.5 min-w-0 flex-1">
@@ -243,22 +230,22 @@ export const LenderSidebarNav: React.FC<LenderSidebarNavProps> = ({
                     >
                       <Calculator className="w-4 h-4" />
                     </span>
-                    <span className="min-w-0 flex-1 text-left">
-                      <MarqueeText text="เครื่องมือคำนวณดอกเบี้ย" />
+                    <span className="min-w-0 flex-1 text-left truncate">
+                      เครื่องมือคำนวณดอกเบี้ย
                     </span>
                   </span>
                   {route === 'calculator' && (
                     <ChevronRight className="relative z-10 w-3.5 h-3.5 text-white/85 shrink-0" />
                   )}
-                </motion.button>
+                </button>
               )}
             </div>
           );
         })}
       </nav>
 
-      {/* Frosted Glass Account Dock */}
-      <div className="relative z-10 m-3 p-3 rounded-2xl bg-white/[0.09] backdrop-blur-xl border border-white/20 shadow-[0_12px_28px_-14px_rgba(2,14,38,0.65),inset_0_1px_0_rgba(255,255,255,0.28)] space-y-2.5">
+      {/* Frosted Crystal Account Dock */}
+      <div className="relative z-10 m-3 p-3 rounded-2xl bg-[linear-gradient(145deg,rgba(255,255,255,0.12)_0%,rgba(255,255,255,0.05)_100%)] border border-white/20 shadow-[0_10px_24px_-14px_rgba(2,14,38,0.6),inset_0_1px_0_rgba(255,255,255,0.28)] space-y-2.5">
         <button
           type="button"
           onClick={() => onNavigate('profile')}
@@ -279,25 +266,19 @@ export const LenderSidebarNav: React.FC<LenderSidebarNavProps> = ({
             )}
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-xs font-bold text-white">
-              <MarqueeText text={lenderName} />
-            </div>
-            <div className="text-[11px] font-mono text-sky-200/80">
-              <MarqueeText text={userEmail} />
-            </div>
+            <div className="text-xs font-bold text-white truncate">{lenderName}</div>
+            <div className="text-[11px] font-mono text-sky-200/80 truncate">{userEmail}</div>
           </div>
         </button>
 
-        <motion.button
+        <button
           type="button"
-          whileHover={{ scale: 1.01 }}
-          whileTap={{ scale: 0.975 }}
           onClick={onSignOut}
-          className="w-full min-h-[42px] px-3 rounded-xl bg-white/12 hover:bg-red-500/25 border border-white/22 hover:border-red-300/45 backdrop-blur-md text-xs font-bold text-white flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]"
+          className="w-full min-h-[42px] px-3 rounded-xl bg-white/12 hover:bg-red-500/25 border border-white/22 hover:border-red-300/45 text-xs font-bold text-white flex items-center justify-center gap-2 cursor-pointer transition-all duration-150 active:scale-[0.975] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]"
         >
           <LogOut className="w-4 h-4" />
           <span>ออกจากระบบ</span>
-        </motion.button>
+        </button>
       </div>
     </div>
   );
