@@ -47,7 +47,7 @@ import { MessagesView } from '../MessagesView';
 import { NotificationSettingsView } from '../NotificationSettingsView';
 import { ProfileAndPdpaView } from '../ProfileAndPdpaView';
 import { ProfileHubView, type ProfileSubRoute } from '../ProfileHubView';
-import { RoyalWaveBackdrop } from '../RoyalWaveBanner';
+import { RoyalWaveBackdrop, TitleBarBubbles } from '../RoyalWaveBanner';
 import { BorrowerContractsView } from './BorrowerContractsView';
 import { BorrowerDashboardView } from './BorrowerDashboardView';
 import { MarqueeText } from '../MarqueeText';
@@ -359,8 +359,9 @@ export const BorrowerLayout: React.FC<BorrowerLayoutProps> = ({
       </header>
 
       {/* Desktop Compact Sticky Top Header */}
-      <header className="no-print hidden lg:flex sticky top-0 z-30 h-14 bg-[#062B59]/95 backdrop-blur-xl text-white border-b border-white/15 px-6 items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <header className="no-print hidden lg:flex overflow-hidden sticky top-0 z-30 h-14 bg-[#062B59]/95 backdrop-blur-xl text-white border-b border-white/15 px-6 items-center justify-between gap-3 shrink-0">
+        <TitleBarBubbles />
+        <div className="relative z-10 flex items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={() => navigate('dashboard')}
@@ -378,7 +379,7 @@ export const BorrowerLayout: React.FC<BorrowerLayoutProps> = ({
           </button>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="relative z-10 flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setNotifPopupOpen(true)}

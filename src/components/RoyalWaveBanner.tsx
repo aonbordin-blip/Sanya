@@ -5,15 +5,64 @@ import { ShieldCheck } from 'lucide-react';
 interface RoyalWaveBackdropProps {
   className?: string;
   curvedBottom?: boolean;
+  showBubbles?: boolean;
 }
 
+const TITLE_BAR_BUBBLES: Array<{
+  left: string;
+  size: number;
+  duration: string;
+  delay: string;
+  sway: string;
+  opacity: number;
+  variant: 'a' | 'b';
+}> = [
+  { left: '6%', size: 10, duration: '5.6s', delay: '-1.2s', sway: '7px', opacity: 0.58, variant: 'a' },
+  { left: '14%', size: 16, duration: '7.4s', delay: '-4.6s', sway: '-9px', opacity: 0.52, variant: 'b' },
+  { left: '23%', size: 7, duration: '4.9s', delay: '-2.1s', sway: '6px', opacity: 0.66, variant: 'a' },
+  { left: '34%', size: 13, duration: '6.8s', delay: '-5.4s', sway: '-7px', opacity: 0.48, variant: 'b' },
+  { left: '44%', size: 9, duration: '5.4s', delay: '-0.8s', sway: '8px', opacity: 0.6, variant: 'a' },
+  { left: '53%', size: 18, duration: '8.1s', delay: '-3.7s', sway: '-10px', opacity: 0.44, variant: 'b' },
+  { left: '62%', size: 8, duration: '5.1s', delay: '-2.9s', sway: '5px', opacity: 0.64, variant: 'a' },
+  { left: '72%', size: 14, duration: '6.5s', delay: '-1.6s', sway: '-8px', opacity: 0.54, variant: 'b' },
+  { left: '81%', size: 11, duration: '5.9s', delay: '-4.2s', sway: '7px', opacity: 0.58, variant: 'a' },
+  { left: '89%', size: 17, duration: '7.8s', delay: '-2.4s', sway: '-9px', opacity: 0.46, variant: 'b' },
+  { left: '95%', size: 7, duration: '4.7s', delay: '-3.5s', sway: '5px', opacity: 0.68, variant: 'a' },
+];
+
+export const TitleBarBubbles: React.FC<{ className?: string }> = ({ className = '' }) => (
+  <div
+    className={`pointer-events-none absolute inset-0 overflow-hidden ${className}`}
+    aria-hidden="true"
+  >
+    {TITLE_BAR_BUBBLES.map((b, idx) => (
+      <span
+        key={idx}
+        className={`sanya-soap-bubble sanya-soap-bubble--${b.variant}`}
+        style={
+          {
+            left: b.left,
+            width: `${b.size}px`,
+            height: `${b.size}px`,
+            '--bubble-duration': b.duration,
+            '--bubble-delay': b.delay,
+            '--bubble-sway': b.sway,
+            '--bubble-opacity': String(b.opacity),
+          } as React.CSSProperties
+        }
+      />
+    ))}
+  </div>
+);
+
 /**
- * Crisp inline SVG flowing Royal Cobalt & Metallic Gold ribbon wave backdrop.
- * Zero external asset dependencies; renders razor-sharp across mobile and 4K displays.
+ * Crisp inline SVG flowing Royal Cobalt & Metallic Gold ribbon wave backdrop
+ * with continuous rising soap-bubble shimmer.
  */
 export const RoyalWaveBackdrop: React.FC<RoyalWaveBackdropProps> = ({
   className = '',
   curvedBottom = true,
+  showBubbles = true,
 }) => {
   const uid = React.useId().replace(/:/g, '');
   const bgGradId = `royal-bg-${uid}`;
@@ -63,15 +112,24 @@ export const RoyalWaveBackdrop: React.FC<RoyalWaveBackdropProps> = ({
           d="M0,136 C115,108 265,152 430,88 L430,112 C270,166 115,126 0,148 Z"
           fill={`url(#${goldGradId})`}
         />
+      </svg>
 
-        {/* Optional curved transition into atmospheric light page canvas */}
-        {curvedBottom && (
+      {/* Continuous Floating Soap Bubbles */}
+      {showBubbles && <TitleBarBubbles />}
+
+      {/* Curved bottom cutout sits above bubbles so bubbles emerge cleanly from behind the wave */}
+      {curvedBottom && (
+        <svg
+          viewBox="0 0 430 160"
+          preserveAspectRatio="none"
+          className="pointer-events-none absolute inset-0 w-full h-full block"
+        >
           <path
             d="M0,138 C128,116 290,162 430,116 L430,160 L0,160 Z"
             fill="#EFF5FE"
           />
-        )}
-      </svg>
+        </svg>
+      )}
     </div>
   );
 };
