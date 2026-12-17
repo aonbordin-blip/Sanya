@@ -11,6 +11,7 @@ import {
   FileCheck2,
   FilePenLine,
   FileText,
+  Fingerprint,
   History,
   Landmark,
   Link2,
@@ -19,10 +20,16 @@ import {
   Receipt,
   Send,
   ShieldCheck,
+  Smartphone,
   Trash2,
   Upload,
   XCircle,
 } from 'lucide-react';
+import {
+  detectBiometricSupport,
+  verifySignerWithBiometric,
+  type BiometricSupportStatus,
+} from '../lib/biometricAuth';
 import { formatFirestoreErrorMessage } from '../lib/firebase';
 import {
   cancelContractByLender,
@@ -70,6 +77,7 @@ import { MarqueeText } from './MarqueeText';
 import { RtdbPermissionGuide } from './RtdbPermissionGuide';
 import { SignaturePad } from './SignaturePad';
 import type {
+  BiometricVerificationProof,
   DisbursementMethod,
   LoanInvite,
   LoanPayment,
@@ -164,6 +172,12 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
   const [borrowerSignId, setBorrowerSignId] = useState('');
   const [lenderSignId, setLenderSignId] = useState('');
   const [sigDataUrl, setSigDataUrl] = useState<string | null>(null);
+  const [biometricSupport, setBiometricSupport] = useState<BiometricSupportStatus | null>(null);
+  const [biometricBusy, setBiometricBusy] = useState(false);
+  const [biometricProof, setBiometricProof] = useState<BiometricVerificationProof | null>(null);
+  const [biometricError, setBiometricError] = useState<string | null>(null);
+  const [biometricIframeBlocked, setBiometricIframeBlocked] = useState(false);
+  const [allowNonBiometricFallback, setAllowNonBiometricFallback] = useState(false);
 
   // Payment submission state
   const [selectedInstallmentId, setSelectedInstallmentId] = useState<string>('');
@@ -249,6 +263,52 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
     );
     return unsub;
   }, [contractId, currentUid, refreshInvitesOnly]);
+
+  useEffect(() => {
+    setBiometricProof(null);
+    setBiometricError(null);
+    setBiometricIframeBlocked(false);
+    setAllowNonBiometricFallback(false);
+    let cancelled = false;
+    void detectBiometricSupport().then((status) => {
+      if (!cancelled) {
+        setBiometricSupport(status);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [contractId]);
+
+  const handleVerifyBiometric = async (signerRole: 'borrower' | 'lender', signerName: string) => {
+    if (!bundle) return;
+    setBiometricBusy(true);
+    setBiometricError(null);
+    setActionError(null);
+    try {
+      const proof = await verifySignerWithBiometric({
+        uid: currentUid,
+        signerName,
+        role: signerRole,
+        contractId: bundle.contract.id,
+        contractNumber: bundle.contract.contractNumber,
+      });
+      setBiometricProof(proof);
+      setBiometricIframeBlocked(false);
+      setAllowNonBiometricFallback(false);
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : 'ไม่สามารถยืนยันตัวตนด้วย Biometric บนอุปกรณ์นี้ได้';
+      setBiometricError(message);
+      if (message.includes('หน้าต่างที่ฝังอยู่') || message.includes('SecurityError')) {
+        setBiometricIframeBlocked(true);
+      }
+    } finally {
+      setBiometricBusy(false);
+    }
+  };
 
   const role = useMemo(() => {
     if (!bundle) return null;
@@ -422,6 +482,22 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
         return;
       }
     }
+    const biometricOptionalByHardware =
+      Boolean(biometricSupport && !biometricSupport.supported) || biometricIframeBlocked;
+    if (!biometricProof?.biometricVerified) {
+      if (!biometricOptionalByHardware) {
+        setActionError(
+          'กรุณาสแกนยืนยันตัวตนด้วย Biometric บนโทรศัพท์มือถือ (สแกนลายนิ้วมือ / Face ID) ก่อนลงลายมือชื่อ'
+        );
+        return;
+      }
+      if (!allowNonBiometricFallback) {
+        setActionError(
+          'อุปกรณ์นี้ยังไม่สามารถใช้ Biometric ได้ กรุณาสแกนยืนยันหรือติ๊กยอมรับการลงนามโดยไม่ใช้ Biometric'
+        );
+        return;
+      }
+    }
     if (!sigDataUrl) {
       setActionError('กรุณาวาดลายมือชื่ออิเล็กทรอนิกส์ในช่องลงนาม');
       return;
@@ -436,11 +512,14 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
         rawNationalId: borrowerSignId,
         readStartedAt,
         signatureDataUrl: sigDataUrl,
+        biometricProof,
       });
       setActionSuccess(
-        'ผู้กู้ลงลายมือชื่ออิเล็กทรอนิกส์สำเร็จ กำลังรอผู้ให้กู้ลงนามและดำเนินการโอนเงิน'
+        'ผู้กู้ยืนยันตัวตนและลงลายมือชื่ออิเล็กทรอนิกส์สำเร็จ กำลังรอผู้ให้กู้ลงนามและดำเนินการโอนเงิน'
       );
       setSigDataUrl(null);
+      setBiometricProof(null);
+      setAllowNonBiometricFallback(false);
       await loadData();
     } catch (err: any) {
       setActionError(`ลงนามไม่สำเร็จ: ${formatFirestoreErrorMessage(err)}`);
@@ -464,6 +543,22 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
         return;
       }
     }
+    const biometricOptionalByHardware =
+      Boolean(biometricSupport && !biometricSupport.supported) || biometricIframeBlocked;
+    if (!biometricProof?.biometricVerified) {
+      if (!biometricOptionalByHardware) {
+        setActionError(
+          'กรุณาสแกนยืนยันตัวตนด้วย Biometric บนอุปกรณ์ของผู้ให้กู้ก่อนลงนามและล็อกเอกสาร'
+        );
+        return;
+      }
+      if (!allowNonBiometricFallback) {
+        setActionError(
+          'อุปกรณ์นี้ยังไม่สามารถใช้ Biometric ได้ กรุณาสแกนยืนยันหรือติ๊กยอมรับการลงนามโดยไม่ใช้ Biometric'
+        );
+        return;
+      }
+    }
     if (!sigDataUrl) {
       setActionError('กรุณาวาดลายมือชื่ออิเล็กทรอนิกส์ของผู้ให้กู้');
       return;
@@ -475,12 +570,15 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
         lenderUid: currentUid,
         lenderName: bundle.contract.lenderSnapshot.fullName,
         signatureDataUrl: sigDataUrl,
+        biometricProof,
       });
       setActionSuccess(
         `ลงนามครบทั้งสองฝ่ายและล็อกสัญญา v${bundle.contract.version}.0 เรียบร้อยแล้ว (Hash: ${finalHash.slice(0, 12)}...) สามารถแจ้งโอนเงินให้ผู้กู้ด้านล่างได้ทันที`
       );
       setSigDataUrl(null);
       setLenderSignId('');
+      setBiometricProof(null);
+      setAllowNonBiometricFallback(false);
       await loadData();
     } catch (err: any) {
       setActionError(`ลงนามและล็อกสัญญาไม่สำเร็จ: ${formatFirestoreErrorMessage(err)}`);
@@ -1300,9 +1398,45 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                 </p>
               </div>
 
+              <div>
+                <h3 className="font-semibold text-[#0F2547] mb-1">
+                  ข้อ 6. การให้ความยินยอมเก็บรวบรวมและเปิดเผยข้อมูลส่วนบุคคล (PDPA พ.ศ. 2562)
+                </h3>
+                <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-2 text-xs text-slate-700 leading-relaxed">
+                  <p>
+                    ผู้กู้ ({contract.borrowerSnapshot.fullName}) ได้รับทราบและให้ความยินยอมโดยชัดแจ้งในการเก็บรวบรวม ใช้ และเปิดเผยข้อมูลส่วนบุคคล ได้แก่ ชื่อ-นามสกุล เลขประจำตัวประชาชน ที่อยู่ หมายเลขโทรศัพท์ บัญชีธนาคารรับโอนเงิน เอกสารยืนยันตัวตน (KYC) และหลักฐานชีวมิติในการลงลายมือชื่ออิเล็กทรอนิกส์ แก่ผู้ให้กู้ ({contract.lenderSnapshot.fullName}) เพื่อระบุลงในสัญญากู้ยืมเงินฉบับนี้ การพิสูจน์ตัวตนคู่สัญญา และการดำเนินการตามสิทธิและหน้าที่ทางกฎหมาย
+                  </p>
+                  {contract.borrowerPdpaConsent ? (
+                    <div className="pt-1 border-t border-slate-200/80 space-y-1 text-[11px] text-slate-600">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          {contract.borrowerPdpaConsent.collectionAccepted
+                            ? 'ยินยอมให้เก็บรวบรวมข้อมูลส่วนบุคคลแล้ว'
+                            : 'รอการยืนยันเก็บรวบรวมข้อมูล'}
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          {contract.borrowerPdpaConsent.disclosureAccepted
+                            ? 'ยินยอมให้เปิดเผยข้อมูลและระบุในสัญญาแล้ว'
+                            : 'รอการยืนยันเปิดเผยข้อมูล'}
+                        </span>
+                      </div>
+                      <div className="font-mono text-slate-500">
+                        บันทึกความยินยอมเมื่อ: {contract.borrowerPdpaConsent.consentedAt || '-'} · เวอร์ชัน: {contract.borrowerPdpaConsent.consentVersion || 'PDPA-2562-v2'}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="pt-1 border-t border-slate-200/80 text-[11px] text-slate-500">
+                      สถานะความยินยอม PDPA: จะบันทึกวัน-เวลาและหลักฐานความยินยอมลงในสัญญาโดยอัตโนมัติเมื่อผู้กู้ยืนยันบัญชีและลงนามในสัญญา
+                    </div>
+                  )}
+                </div>
+              </div>
+
               {contract.additionalTerms && (
                 <div>
-                  <h3 className="font-semibold text-[#0F2547] mb-1">ข้อ 6. เงื่อนไขเพิ่มเติม</h3>
+                  <h3 className="font-semibold text-[#0F2547] mb-1">ข้อ 7. เงื่อนไขเพิ่มเติม</h3>
                   <p className="whitespace-pre-line">{contract.additionalTerms}</p>
                 </div>
               )}
@@ -1327,9 +1461,34 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                       alt="ลายมือชื่อผู้กู้"
                       className="h-20 object-contain border border-slate-100 rounded bg-white p-1"
                     />
-                    <div className="text-[11px] text-slate-500 space-y-0.5">
+                    <div className="text-[11px] text-slate-600 space-y-1">
                       <div>วิธีพิสูจน์ตัวตน: {borrowerSig.authMethod}</div>
-                      <div className="font-mono">เวลาลงนาม: {borrowerSig.readConfirmedAt}</div>
+                      {(borrowerSig.biometricVerified ?? contract.borrowerBiometricVerified) ? (
+                        <div className="rounded-md bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 text-emerald-900 space-y-0.5">
+                          <div className="font-semibold inline-flex items-center gap-1">
+                            <Fingerprint className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                            <span>ยืนยันตัวตนด้วย Biometric บนมือถือแล้ว</span>
+                          </div>
+                          <div>
+                            รูปแบบ: {borrowerSig.biometricMethod || contract.borrowerBiometricMethod}
+                          </div>
+                          {(borrowerSig.biometricCredentialId || contract.borrowerBiometricCredentialId) && (
+                            <div className="font-mono text-[10px]">
+                              รหัสอ้างอิง Biometric: {borrowerSig.biometricCredentialId || contract.borrowerBiometricCredentialId}
+                            </div>
+                          )}
+                          {(borrowerSig.biometricVerifiedAt || contract.borrowerBiometricVerifiedAt) && (
+                            <div className="font-mono text-[10px]">
+                              เวลายืนยัน Biometric: {borrowerSig.biometricVerifiedAt || contract.borrowerBiometricVerifiedAt}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="rounded-md bg-slate-50 border border-slate-200 px-2.5 py-1 text-slate-500">
+                          ชีวมิติ (Biometric): {borrowerSig.biometricMethod || contract.borrowerBiometricMethod || 'ไม่ได้สแกน Biometric (ยืนยันด้วยบัญชี + บัตรประชาชน)'}
+                        </div>
+                      )}
+                      <div className="font-mono text-slate-500">เวลาลงนาม: {borrowerSig.readConfirmedAt}</div>
                     </div>
                   </>
                 ) : (
@@ -1349,9 +1508,34 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                       alt="ลายมือชื่อผู้ให้กู้"
                       className="h-20 object-contain border border-slate-100 rounded bg-white p-1"
                     />
-                    <div className="text-[11px] text-slate-500 space-y-0.5">
+                    <div className="text-[11px] text-slate-600 space-y-1">
                       <div>วิธีพิสูจน์ตัวตน: {lenderSig.authMethod}</div>
-                      <div className="font-mono">เวลาลงนาม: {lenderSig.readConfirmedAt}</div>
+                      {(lenderSig.biometricVerified ?? contract.lenderBiometricVerified) ? (
+                        <div className="rounded-md bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 text-emerald-900 space-y-0.5">
+                          <div className="font-semibold inline-flex items-center gap-1">
+                            <Fingerprint className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                            <span>ยืนยันตัวตนด้วย Biometric บนมือถือแล้ว</span>
+                          </div>
+                          <div>
+                            รูปแบบ: {lenderSig.biometricMethod || contract.lenderBiometricMethod}
+                          </div>
+                          {(lenderSig.biometricCredentialId || contract.lenderBiometricCredentialId) && (
+                            <div className="font-mono text-[10px]">
+                              รหัสอ้างอิง Biometric: {lenderSig.biometricCredentialId || contract.lenderBiometricCredentialId}
+                            </div>
+                          )}
+                          {(lenderSig.biometricVerifiedAt || contract.lenderBiometricVerifiedAt) && (
+                            <div className="font-mono text-[10px]">
+                              เวลายืนยัน Biometric: {lenderSig.biometricVerifiedAt || contract.lenderBiometricVerifiedAt}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="rounded-md bg-slate-50 border border-slate-200 px-2.5 py-1 text-slate-500">
+                          ชีวมิติ (Biometric): {lenderSig.biometricMethod || contract.lenderBiometricMethod || 'ไม่ได้สแกน Biometric (ยืนยันด้วยบัญชี + บัตรประชาชน)'}
+                        </div>
+                      )}
+                      <div className="font-mono text-slate-500">เวลาลงนาม: {lenderSig.readConfirmedAt}</div>
                     </div>
                   </>
                 ) : (
@@ -1537,7 +1721,7 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                     className="mt-0.5 w-5 h-5 rounded border-slate-300 text-[#0284C7] shrink-0"
                   />
                   <span>
-                    ข้าพเจ้าได้อ่านข้อความในสัญญากู้ยืมเงินฉบับเต็ม (ข้อ 1–6) และตารางกำหนดชำระครบถ้วนแล้ว
+                    ข้าพเจ้าได้อ่านข้อความในสัญญากู้ยืมเงินฉบับเต็ม (ข้อ 1–{contract.additionalTerms ? '7' : '6'}) รวมถึงข้อตกลงความยินยอมข้อมูลส่วนบุคคล (PDPA) และตารางกำหนดชำระครบถ้วนแล้ว
                   </span>
                 </label>
                 <label className="flex items-start gap-3 cursor-pointer">
@@ -1559,7 +1743,7 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                     className="mt-0.5 w-5 h-5 rounded border-slate-300 text-[#0284C7] shrink-0"
                   />
                   <span>
-                    ข้าพเจ้าแสดงเจตนาลงลายมือชื่ออิเล็กทรอนิกส์เพื่อผูกพันตามสัญญานี้โดยสมัครใจ และยินยอมให้ระบบบันทึกเวลา วิธีพิสูจน์ตัวตน และค่า Document Hash เป็นหลักฐาน
+                    ข้าพเจ้าแสดงเจตนาลงลายมือชื่ออิเล็กทรอนิกส์เพื่อผูกพันตามสัญญานี้โดยสมัครใจ และยินยอมให้ระบบบันทึกเวลา หลักฐาน Biometric วิธีพิสูจน์ตัวตน และค่า Document Hash เป็นหลักฐาน
                   </span>
                 </label>
               </div>
@@ -1578,6 +1762,99 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                   placeholder="กรอกเลขบัตรประชาชน 13 หลัก"
                   className="glass-input sm:!w-80 font-mono tabular-nums"
                 />
+              </div>
+
+              {/* Mobile Biometric Identity Verification Card (Borrower) */}
+              <div className="rounded-2xl border border-[#0866D8]/25 bg-gradient-to-br from-[#F0F7FF] via-white to-[#F8FAFF] p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-start gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-[#0866D8]/10 border border-[#0866D8]/20 flex items-center justify-center shrink-0">
+                      <Fingerprint className="w-5 h-5 text-[#0866D8]" />
+                    </div>
+                    <div>
+                      <div className="text-xs sm:text-sm font-bold text-[#0F2547]">
+                        ยืนยันตัวตนด้วย Biometric บนโทรศัพท์มือถือ *
+                      </div>
+                      <div className="text-[11px] text-slate-600">
+                        อุปกรณ์ที่ตรวจพบ: {biometricSupport?.platformLabel || 'กำลังตรวจสอบเซ็นเซอร์บนอุปกรณ์...'}
+                      </div>
+                    </div>
+                  </div>
+                  {biometricProof?.biometricVerified && (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-100 text-emerald-800 text-xs font-bold shrink-0">
+                      <CheckCircle2 className="w-4 h-4" />
+                      สแกนยืนยันตัวตนสำเร็จ
+                    </span>
+                  )}
+                </div>
+
+                {biometricProof?.biometricVerified ? (
+                  <div className="rounded-xl bg-emerald-50/90 border border-emerald-200 p-3 text-xs text-emerald-950 space-y-1">
+                    <div className="font-semibold">
+                      ยืนยันตัวตนด้วย: {biometricProof.biometricMethod}
+                    </div>
+                    <div className="font-mono text-[11px] text-emerald-800">
+                      รหัสอ้างอิง Biometric: {biometricProof.biometricCredentialId || '-'} · เวลา:{' '}
+                      {biometricProof.biometricVerifiedAt}
+                    </div>
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleVerifyBiometric('borrower', contract.borrowerSnapshot.fullName)
+                        }
+                        disabled={biometricBusy}
+                        className="text-[11px] font-semibold text-[#0866D8] hover:underline cursor-pointer"
+                      >
+                        สแกนยืนยันตัวตนใหม่อีกครั้ง
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    <button
+                      type="button"
+                      disabled={biometricBusy || (biometricSupport ? !biometricSupport.supported : false)}
+                      onClick={() =>
+                        void handleVerifyBiometric('borrower', contract.borrowerSnapshot.fullName)
+                      }
+                      className="inline-flex items-center justify-center gap-2 px-4 min-h-[44px] rounded-xl bg-[#0F2547] hover:bg-[#17396D] text-white text-xs sm:text-sm font-semibold transition-all disabled:opacity-50 cursor-pointer"
+                    >
+                      <Smartphone className="w-4 h-4 text-[#F2B705]" />
+                      {biometricBusy
+                        ? 'กำลังเรียกเซ็นเซอร์สแกนนิ้ว / ใบหน้า...'
+                        : 'สแกนยืนยันตัวตนด้วย Biometric บนมือถือ (สแกนนิ้ว / Face ID)'}
+                    </button>
+
+                    {biometricError && (
+                      <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                        {biometricError}
+                      </div>
+                    )}
+
+                    {((biometricSupport && !biometricSupport.supported) || biometricIframeBlocked) && (
+                      <div className="p-3 rounded-xl bg-slate-100 border border-slate-200 space-y-2 text-xs text-slate-700">
+                        <div>
+                          {biometricIframeBlocked
+                            ? 'หน้าต่างพรีวิวที่ฝังอยู่จำกัดการเข้าถึงเซ็นเซอร์ Biometric แนะนำให้เปิดแอปในเบราว์เซอร์หลักของมือถือ (Safari / Chrome)'
+                            : biometricSupport?.reason ||
+                              'อุปกรณ์หรือเบราว์เซอร์ปัจจุบันยังไม่มีเซ็นเซอร์ Biometric ที่พร้อมใช้งาน'}
+                        </div>
+                        <label className="flex items-start gap-2.5 cursor-pointer font-medium text-[#0F2547]">
+                          <input
+                            type="checkbox"
+                            checked={allowNonBiometricFallback}
+                            onChange={(e) => setAllowNonBiometricFallback(e.target.checked)}
+                            className="mt-0.5 w-4 h-4 rounded border-slate-300 text-[#0866D8] shrink-0"
+                          />
+                          <span>
+                            รับทราบว่าอุปกรณ์นี้ไม่สามารถสแกน Biometric ได้ และยืนยันลงนามด้วยบัญชีที่ยืนยันอีเมล + เลขบัตรประชาชน 13 หลักแทน (ระบบจะระบุลงในสัญญาตามจริง)
+                          </span>
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               <SignaturePad
@@ -1608,7 +1885,7 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                 </h3>
               </div>
               <p className="text-xs text-slate-600 leading-relaxed">
-                ผู้กู้ได้ยืนยันตัวตนและลงลายมือชื่ออิเล็กทรอนิกส์แล้ว เมื่อท่านลงนามในขั้นตอนนี้ ระบบจะล็อกเอกสารสัญญาฉบับสมบูรณ์และสร้างค่า Document Hash เพื่อป้องกันการแก้ไขโดยตรง
+                ผู้กู้ได้ยืนยันตัวตนและลงลายมือชื่ออิเล็กทรอนิกส์แล้ว เมื่อท่านยืนยันด้วย Biometric บนอุปกรณ์และลงนามในขั้นตอนนี้ ระบบจะบันทึกหลักฐาน Biometric พร้อมล็อกเอกสารสัญญาฉบับสมบูรณ์และสร้างค่า Document Hash
               </p>
 
               {contract.lenderSnapshot.nationalIdHash && (
@@ -1628,6 +1905,99 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                   />
                 </div>
               )}
+
+              {/* Mobile Biometric Identity Verification Card (Lender) */}
+              <div className="rounded-2xl border border-[#0866D8]/25 bg-gradient-to-br from-[#F0F7FF] via-white to-[#F8FAFF] p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-start gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-[#0866D8]/10 border border-[#0866D8]/20 flex items-center justify-center shrink-0">
+                      <Fingerprint className="w-5 h-5 text-[#0866D8]" />
+                    </div>
+                    <div>
+                      <div className="text-xs sm:text-sm font-bold text-[#0F2547]">
+                        ยืนยันตัวตนผู้ให้กู้ด้วย Biometric บนโทรศัพท์มือถือ *
+                      </div>
+                      <div className="text-[11px] text-slate-600">
+                        อุปกรณ์ที่ตรวจพบ: {biometricSupport?.platformLabel || 'กำลังตรวจสอบเซ็นเซอร์บนอุปกรณ์...'}
+                      </div>
+                    </div>
+                  </div>
+                  {biometricProof?.biometricVerified && (
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-100 text-emerald-800 text-xs font-bold shrink-0">
+                      <CheckCircle2 className="w-4 h-4" />
+                      สแกนยืนยันตัวตนสำเร็จ
+                    </span>
+                  )}
+                </div>
+
+                {biometricProof?.biometricVerified ? (
+                  <div className="rounded-xl bg-emerald-50/90 border border-emerald-200 p-3 text-xs text-emerald-950 space-y-1">
+                    <div className="font-semibold">
+                      ยืนยันตัวตนด้วย: {biometricProof.biometricMethod}
+                    </div>
+                    <div className="font-mono text-[11px] text-emerald-800">
+                      รหัสอ้างอิง Biometric: {biometricProof.biometricCredentialId || '-'} · เวลา:{' '}
+                      {biometricProof.biometricVerifiedAt}
+                    </div>
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleVerifyBiometric('lender', contract.lenderSnapshot.fullName)
+                        }
+                        disabled={biometricBusy}
+                        className="text-[11px] font-semibold text-[#0866D8] hover:underline cursor-pointer"
+                      >
+                        สแกนยืนยันตัวตนใหม่อีกครั้ง
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    <button
+                      type="button"
+                      disabled={biometricBusy || (biometricSupport ? !biometricSupport.supported : false)}
+                      onClick={() =>
+                        void handleVerifyBiometric('lender', contract.lenderSnapshot.fullName)
+                      }
+                      className="inline-flex items-center justify-center gap-2 px-4 min-h-[44px] rounded-xl bg-[#0F2547] hover:bg-[#17396D] text-white text-xs sm:text-sm font-semibold transition-all disabled:opacity-50 cursor-pointer"
+                    >
+                      <Smartphone className="w-4 h-4 text-[#F2B705]" />
+                      {biometricBusy
+                        ? 'กำลังเรียกเซ็นเซอร์สแกนนิ้ว / ใบหน้า...'
+                        : 'สแกนยืนยันตัวตนด้วย Biometric บนมือถือ (สแกนนิ้ว / Face ID)'}
+                    </button>
+
+                    {biometricError && (
+                      <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                        {biometricError}
+                      </div>
+                    )}
+
+                    {((biometricSupport && !biometricSupport.supported) || biometricIframeBlocked) && (
+                      <div className="p-3 rounded-xl bg-slate-100 border border-slate-200 space-y-2 text-xs text-slate-700">
+                        <div>
+                          {biometricIframeBlocked
+                            ? 'หน้าต่างพรีวิวที่ฝังอยู่จำกัดการเข้าถึงเซ็นเซอร์ Biometric แนะนำให้เปิดแอปในเบราว์เซอร์หลักของมือถือ (Safari / Chrome)'
+                            : biometricSupport?.reason ||
+                              'อุปกรณ์หรือเบราว์เซอร์ปัจจุบันยังไม่มีเซ็นเซอร์ Biometric ที่พร้อมใช้งาน'}
+                        </div>
+                        <label className="flex items-start gap-2.5 cursor-pointer font-medium text-[#0F2547]">
+                          <input
+                            type="checkbox"
+                            checked={allowNonBiometricFallback}
+                            onChange={(e) => setAllowNonBiometricFallback(e.target.checked)}
+                            className="mt-0.5 w-4 h-4 rounded border-slate-300 text-[#0866D8] shrink-0"
+                          />
+                          <span>
+                            รับทราบว่าอุปกรณ์นี้ไม่สามารถสแกน Biometric ได้ และยืนยันลงนามด้วยบัญชีผู้ให้กู้แทน (ระบบจะระบุลงในสัญญาตามจริง)
+                          </span>
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
 
               <SignaturePad
                 signerName={contract.lenderSnapshot.fullName}

@@ -146,6 +146,9 @@ export const ProfileAndPdpaView: React.FC<ProfileAndPdpaViewProps> = ({
           displayName: displayName.trim(),
           rolePreference: accountRole,
           pdpaAccepted: profile?.pdpaAccepted ?? true,
+          pdpaCollectionAccepted: profile?.pdpaCollectionAccepted ?? profile?.pdpaAccepted ?? true,
+          pdpaDisclosureAccepted: profile?.pdpaDisclosureAccepted ?? profile?.pdpaAccepted ?? true,
+          pdpaConsentVersion: profile?.pdpaConsentVersion || 'PDPA-2562-v2',
           pdpaAcceptedAt: profile?.pdpaAcceptedAt || new Date().toISOString(),
           sessionTimeoutMinutes: sessionTimeout,
         },
@@ -461,6 +464,29 @@ export const ProfileAndPdpaView: React.FC<ProfileAndPdpaViewProps> = ({
           <p>
             <strong>3. นโยบายการเก็บรักษาและลบข้อมูล:</strong> ข้อมูลสัญญาระหว่างคู่สัญญาจะถูกเก็บรักษาตลอดอายุสัญญาและระยะเวลาอายุความตามกฎหมายแพ่ง (ไม่เกิน 10 ปีหลังสัญญาสิ้นสุด) หลังจากนั้นเจ้าของข้อมูลสามารถยื่นขอลบหรือทำลายข้อมูลได้ทันที
           </p>
+          <div className="mt-2 rounded-2xl border border-emerald-200 bg-emerald-50/80 p-3 text-emerald-950 space-y-1">
+            <div className="font-bold flex items-center gap-1.5 text-emerald-800">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>สถานะความยินยอมของบัญชีท่าน</span>
+            </div>
+            <div>
+              • ยินยอมให้เก็บรวบรวมข้อมูลส่วนบุคคล:{' '}
+              <strong>
+                {profile?.pdpaCollectionAccepted || profile?.pdpaAccepted ? 'ยินยอมแล้ว' : 'รอยืนยัน'}
+              </strong>
+            </div>
+            <div>
+              • ยินยอมให้เปิดเผยข้อมูลแก่คู่สัญญาและระบุในสัญญา:{' '}
+              <strong>
+                {profile?.pdpaDisclosureAccepted || profile?.pdpaAccepted ? 'ยินยอมแล้ว' : 'รอยืนยัน'}
+              </strong>
+            </div>
+            {profile?.pdpaAcceptedAt && (
+              <div className="text-[11px] font-mono text-emerald-800">
+                บันทึกเมื่อ: {new Date(profile.pdpaAcceptedAt).toLocaleString('th-TH')}
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="glass-panel rounded-3xl p-5 sm:p-6 space-y-4">

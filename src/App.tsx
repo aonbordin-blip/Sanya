@@ -6,6 +6,7 @@ import { BorrowerLayout } from './components/borrower/BorrowerLayout';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LenderLayout } from './components/lender/LenderLayout';
 import { OfflineIndicator } from './components/PWAInstallBanner';
+import { PDPA_CONSENT_VERSION, PdpaConsentModal } from './components/PdpaConsentModal';
 import { RtdbPermissionGuide } from './components/RtdbPermissionGuide';
 import { SanyaBrandSplash } from './components/SanyaBrandSplash';
 import { clearAppCaches } from './main';
@@ -70,6 +71,7 @@ function MainApp() {
   const [paymentsMap, setPaymentsMap] = useState<Record<string, LoanPayment[]>>({});
   const [dataLoading, setDataLoading] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [savingPdpaConsent, setSavingPdpaConsent] = useState(false);
   const [legacyLinkNotice, setLegacyLinkNotice] = useState(false);
 
   const [pendingInviteToken, setPendingInviteToken] = useState<string | null>(() => {
@@ -198,8 +200,15 @@ function MainApp() {
                 {
                   displayName: full,
                   rolePreference: roleResp.role,
-                  pdpaAccepted: true,
-                  pdpaAcceptedAt: new Date().toISOString(),
+                  pdpaAccepted: loadedProf?.pdpaAccepted ?? false,
+                  pdpaCollectionAccepted: loadedProf?.pdpaCollectionAccepted ?? false,
+                  pdpaDisclosureAccepted: loadedProf?.pdpaDisclosureAccepted ?? false,
+                  ...(loadedProf?.pdpaAcceptedAt
+                    ? { pdpaAcceptedAt: loadedProf.pdpaAcceptedAt }
+                    : {}),
+                  ...(loadedProf?.pdpaConsentVersion
+                    ? { pdpaConsentVersion: loadedProf.pdpaConsentVersion }
+                    : {}),
                   sessionTimeoutMinutes: loadedProf?.sessionTimeoutMinutes || 30,
                 },
                 !loadedProf
@@ -407,24 +416,38 @@ function MainApp() {
     };
   }, [user, profile?.sessionTimeoutMinutes, handleSignOut]);
 
-  const handleAcceptPdpaInitial = async () => {
+  const handleAcceptPdpaInitial = async (consent: {
+    collectionAccepted: boolean;
+    disclosureAccepted: boolean;
+  }) => {
     if (!user) return;
     setSyncError(null);
+    setSavingPdpaConsent(true);
     try {
       await saveUserProfile(
         user.uid,
         {
-          displayName: user.displayName || user.email?.split('@')[0] || 'ผู้ใช้งาน',
+          displayName:
+            profile?.displayName ||
+            pii?.fullName ||
+            user.displayName ||
+            user.email?.split('@')[0] ||
+            'ผู้ใช้งาน',
           rolePreference: verifiedRole,
-          pdpaAccepted: true,
+          pdpaAccepted: consent.collectionAccepted && consent.disclosureAccepted,
+          pdpaCollectionAccepted: consent.collectionAccepted,
+          pdpaDisclosureAccepted: consent.disclosureAccepted,
+          pdpaConsentVersion: PDPA_CONSENT_VERSION,
           pdpaAcceptedAt: new Date().toISOString(),
-          sessionTimeoutMinutes: 30,
+          sessionTimeoutMinutes: profile?.sessionTimeoutMinutes || 30,
         },
         !profile
       );
       await refreshProfileAndPii();
     } catch (err: unknown) {
       setSyncError(`ไม่สามารถบันทึกการยินยอม PDPA ได้: ${formatFirestoreErrorMessage(err)}`);
+    } finally {
+      setSavingPdpaConsent(false);
     }
   };
 
@@ -528,23 +551,25 @@ function MainApp() {
         </div>
       )}
 
-      {!dataLoading && (!profile || !profile.pdpaAccepted) && (
-        <div className="no-print bg-white border-b border-[#0866D8]/25 px-4 sm:px-6 py-3">
-          <div className="max-w-6xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="text-xs text-[#062B59] leading-relaxed">
-              <strong>ประกาศความเป็นส่วนตัว (PDPA พ.ศ. 2562):</strong>{' '}
-              ระบบจะจัดเก็บและประมวลผลข้อมูลส่วนบุคคลของท่านเฉพาะเพื่อการจัดทำสัญญากู้ยืมเงิน การยืนยันตัวตนลงนาม และการตรวจสอบหลักฐานชำระเงินระหว่างคู่สัญญาเท่านั้น
-            </div>
-            <button
-              type="button"
-              onClick={handleAcceptPdpaInitial}
-              className="px-4 min-h-[42px] royal-btn text-xs font-bold rounded-xl whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              ยอมรับประกาศความเป็นส่วนตัว
-            </button>
-          </div>
-        </div>
-      )}
+      {!dataLoading &&
+        (!profile ||
+          !profile.pdpaAccepted ||
+          (verifiedRole === 'borrower' &&
+            (!profile.pdpaCollectionAccepted || !profile.pdpaDisclosureAccepted))) && (
+          <PdpaConsentModal
+            userName={
+              profile?.displayName ||
+              pii?.fullName ||
+              user.displayName ||
+              user.email?.split('@')[0] ||
+              'ผู้ใช้งาน'
+            }
+            role={verifiedRole}
+            saving={savingPdpaConsent}
+            error={syncError}
+            onConfirm={handleAcceptPdpaInitial}
+          />
+        )}
 
       {verifiedRole === 'lender' ? (
         <LenderLayout

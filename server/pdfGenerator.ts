@@ -540,8 +540,23 @@ export async function buildContractPdfBuffer(input: ContractPdfInput): Promise<B
     'เมื่อคู่สัญญาทั้งสองฝ่ายลงนามครบถ้วนแล้ว เอกสารฉบับนี้จะถูกล็อกเวอร์ชัน หากมีการแก้ไขเปลี่ยนแปลงเงื่อนไขใดๆ จะต้องจัดทำเป็นเอกสารแก้ไขเพิ่มเติม (Addendum) ฉบับใหม่และได้รับการยืนยันลงลายมือชื่ออิเล็กทรอนิกส์จากทั้งสองฝ่าย การตีความและการระงับข้อพิพาทให้อยู่ภายใต้บังคับแห่งกฎหมายไทยและเขตอำนาจศาลไทย'
   );
 
+  sectionTitle('ข้อ 7. การให้ความยินยอมเก็บรวบรวมและเปิดเผยข้อมูลส่วนบุคคล (PDPA พ.ศ. 2562)');
+  const pdpaSnap =
+    contract.borrowerPdpaConsent && typeof contract.borrowerPdpaConsent === 'object'
+      ? (contract.borrowerPdpaConsent as Record<string, any>)
+      : null;
+  const pdpaCollectionText = pdpaSnap?.collectionAccepted
+    ? 'ยินยอมให้เก็บรวบรวมและใช้ข้อมูลส่วนบุคคลแล้ว'
+    : 'รอยืนยันความยินยอมเก็บรวบรวมข้อมูล';
+  const pdpaDisclosureText = pdpaSnap?.disclosureAccepted
+    ? 'ยินยอมให้เปิดเผยข้อมูลและระบุในสัญญาแล้ว'
+    : 'รอยืนยันความยินยอมเปิดเผยข้อมูล';
+  bodyLine(
+    `ผู้กู้ (${borrower.fullName || '-'}) ให้ความยินยอมโดยชัดแจ้งในการเก็บรวบรวม ใช้ และเปิดเผยข้อมูลส่วนบุคคล (ชื่อ-สกุล เลขประจำตัวประชาชน ที่อยู่ หมายเลขโทรศัพท์ ข้อมูลบัญชีรับเงิน เอกสาร KYC และหลักฐานชีวมิติในการลงนาม) แก่ผู้ให้กู้ (${lender.fullName || '-'}) เพื่อระบุลงในสัญญากู้ยืมเงินฉบับนี้และใช้ประกอบการดำเนินการตามกฎหมาย | สถานะ: ${pdpaCollectionText} / ${pdpaDisclosureText}${pdpaSnap?.consentedAt ? ` (บันทึกเมื่อ: ${pdpaSnap.consentedAt} · เวอร์ชัน ${pdpaSnap.consentVersion || 'PDPA-2562-v2'})` : ''}`
+  );
+
   if (contract.additionalTerms) {
-    sectionTitle('ข้อ 7. ข้อตกลงและเงื่อนไขเพิ่มเติม');
+    sectionTitle('ข้อ 8. ข้อตกลงและเงื่อนไขเพิ่มเติม');
     bodyLine(String(contract.additionalTerms));
   }
 
@@ -551,7 +566,7 @@ export async function buildContractPdfBuffer(input: ContractPdfInput): Promise<B
   }
 
   // --- Dual Signature Verification Cards ---
-  ensureSpace(186);
+  ensureSpace(226);
   sectionTitle('การลงลายมือชื่ออิเล็กทรอนิกส์และหลักฐานการพิสูจน์ตัวตน');
 
   const borrowerSig = (signatures || []).find((s) => s.signerRole === 'borrower');
@@ -560,13 +575,19 @@ export async function buildContractPdfBuffer(input: ContractPdfInput): Promise<B
   const boxTop = doc.y + 4;
   const sigGap = 14;
   const boxWidth = (pageWidth - sigGap) / 2;
-  const boxHeight = 156;
+  const boxHeight = 194;
 
   const drawSigBox = (
     x: number,
     roleTitle: string,
     party: Record<string, any>,
-    sigRecord?: Record<string, any>
+    sigRecord: Record<string, any> | undefined,
+    contractBio: {
+      verified?: boolean;
+      method?: string;
+      credId?: string;
+      verifiedAt?: string;
+    }
   ) => {
     doc.roundedRect(x, boxTop, boxWidth, boxHeight, 4).fillAndStroke('#FFFFFF', COLOR_BORDER);
     doc.rect(x + 0.5, boxTop + 0.5, boxWidth - 1, 21).fill(COLOR_HEADER_TINY);
@@ -596,14 +617,14 @@ export async function buildContractPdfBuffer(input: ContractPdfInput): Promise<B
     );
 
     // Signature Pad Frame
-    doc.roundedRect(x + 10, boxTop + 52, boxWidth - 20, 54, 3).fillAndStroke(COLOR_SURFACE, COLOR_ROW_BORDER);
+    doc.roundedRect(x + 10, boxTop + 52, boxWidth - 20, 52, 3).fillAndStroke(COLOR_SURFACE, COLOR_ROW_BORDER);
 
     const imgBuf = decodeDataUrlImage(sigRecord?.signatureDataUrl);
     if (imgBuf) {
       try {
-        doc.image(imgBuf, x + 16, boxTop + 55, { fit: [boxWidth - 32, 48], align: 'center', valign: 'center' });
+        doc.image(imgBuf, x + 16, boxTop + 55, { fit: [boxWidth - 32, 46], align: 'center', valign: 'center' });
       } catch {
-        doc.fontSize(8.2).fillColor(COLOR_SUBTLE).text('[ลายมือชื่ออิเล็กทรอนิกส์ยืนยันแล้ว]', x + 12, boxTop + 73, {
+        doc.fontSize(8.2).fillColor(COLOR_SUBTLE).text('[ลายมือชื่ออิเล็กทรอนิกส์ยืนยันแล้ว]', x + 12, boxTop + 72, {
           width: boxWidth - 24,
           align: 'center',
         });
@@ -612,23 +633,50 @@ export async function buildContractPdfBuffer(input: ContractPdfInput): Promise<B
       doc.fontSize(8.5).fillColor('#94A3B8').text(
         sigRecord ? '[ลงนามอิเล็กทรอนิกส์แล้ว]' : '[รอการลงนาม]',
         x + 12,
-        boxTop + 73,
+        boxTop + 72,
         { width: boxWidth - 24, align: 'center' }
       );
     }
 
-    doc.fontSize(7.5).fillColor(COLOR_MUTED).text(
-      sigRecord
-        ? `ยืนยันตัวตน: ${sigRecord.authMethod || 'Firebase + บัตรประชาชน'}\nเวลาลงนาม: ${sigRecord.readConfirmedAt || '-'}`
-        : 'สถานะ: ยังไม่ลงนาม',
+    const bioVerified = Boolean(sigRecord?.biometricVerified ?? contractBio.verified);
+    const bioMethod = String(
+      sigRecord?.biometricMethod ||
+        contractBio.method ||
+        (bioVerified
+          ? 'Biometric บนอุปกรณ์มือถือ'
+          : 'ไม่ได้สแกน Biometric (ยืนยันด้วยบัญชี + บัตรประชาชน)')
+    );
+    const bioCred = String(sigRecord?.biometricCredentialId || contractBio.credId || '');
+    const bioAt = String(sigRecord?.biometricVerifiedAt || contractBio.verifiedAt || '');
+
+    const sigMetaText = sigRecord
+      ? `ยืนยันตัวตน: ${sigRecord.authMethod || 'Firebase + บัตรประชาชน'}\n` +
+        `ชีวมิติ (Biometric): ${bioVerified ? `ยืนยันแล้ว (${bioMethod})` : bioMethod}` +
+        (bioVerified && bioCred ? `\nรหัสอ้างอิง Biometric: ${bioCred}` : '') +
+        (bioVerified && bioAt ? `\nเวลายืนยัน Biometric: ${bioAt}` : '') +
+        `\nเวลาลงนาม: ${sigRecord.readConfirmedAt || '-'}`
+      : 'สถานะ: ยังไม่ลงนาม';
+
+    doc.fontSize(7.1).fillColor(COLOR_MUTED).text(
+      sigMetaText,
       x + 10,
-      boxTop + 112,
-      { width: boxWidth - 20, lineGap: 1.8 }
+      boxTop + 109,
+      { width: boxWidth - 20, lineGap: 1.5 }
     );
   };
 
-  drawSigBox(leftMargin, 'ลายมือชื่อผู้กู้ (Borrower)', borrower, borrowerSig);
-  drawSigBox(leftMargin + boxWidth + sigGap, 'ลายมือชื่อผู้ให้กู้ (Lender)', lender, lenderSig);
+  drawSigBox(leftMargin, 'ลายมือชื่อผู้กู้ (Borrower)', borrower, borrowerSig, {
+    verified: contract.borrowerBiometricVerified,
+    method: contract.borrowerBiometricMethod,
+    credId: contract.borrowerBiometricCredentialId,
+    verifiedAt: contract.borrowerBiometricVerifiedAt,
+  });
+  drawSigBox(leftMargin + boxWidth + sigGap, 'ลายมือชื่อผู้ให้กู้ (Lender)', lender, lenderSig, {
+    verified: contract.lenderBiometricVerified,
+    method: contract.lenderBiometricMethod,
+    credId: contract.lenderBiometricCredentialId,
+    verifiedAt: contract.lenderBiometricVerifiedAt,
+  });
 
   doc.y = boxTop + boxHeight + 12;
 

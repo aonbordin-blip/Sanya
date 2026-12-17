@@ -90,6 +90,7 @@ service cloud.firestore {
       ])
       && data.keys().hasOnly([
         'uid', 'displayName', 'rolePreference', 'pdpaAccepted',
+        'pdpaCollectionAccepted', 'pdpaDisclosureAccepted', 'pdpaConsentVersion',
         'pdpaAcceptedAt', 'sessionTimeoutMinutes', 'notifyInApp',
         'notifyEmail', 'notifyDueReminder', 'createdAt', 'updatedAt'
       ])
@@ -98,6 +99,9 @@ service cloud.firestore {
       && isNonEmptyString(data.displayName, 1, 120)
       && data.rolePreference in ['lender', 'borrower']
       && data.pdpaAccepted is bool
+      && (!('pdpaCollectionAccepted' in data) || data.pdpaCollectionAccepted is bool)
+      && (!('pdpaDisclosureAccepted' in data) || data.pdpaDisclosureAccepted is bool)
+      && (!('pdpaConsentVersion' in data) || isOptionalString(data.pdpaConsentVersion, 40))
       && (!('pdpaAcceptedAt' in data) || isOptionalString(data.pdpaAcceptedAt, 40))
       && data.sessionTimeoutMinutes is number
       && data.sessionTimeoutMinutes >= 5
@@ -141,6 +145,17 @@ service cloud.firestore {
         && (!requireCurrentAddress || isOptionalString(snap.currentAddress, 500));
     }
 
+    function isValidBorrowerPdpaConsent(consent) {
+      return consent is map
+        && consent.keys().hasAll(['collectionAccepted', 'disclosureAccepted', 'consentedAt', 'consentVersion'])
+        && consent.keys().hasOnly(['collectionAccepted', 'disclosureAccepted', 'consentedAt', 'consentVersion', 'consentedByName'])
+        && consent.collectionAccepted is bool
+        && consent.disclosureAccepted is bool
+        && isOptionalString(consent.consentedAt, 40)
+        && isOptionalString(consent.consentVersion, 40)
+        && (!('consentedByName' in consent) || isOptionalString(consent.consentedByName, 150));
+    }
+
     function isValidLoanContract(data) {
       let isDraft = data.status == 'draft';
       return data.keys().hasAll([
@@ -164,7 +179,10 @@ service cloud.firestore {
         'totalRepayable', 'stampDutyAmount', 'verifiedPaidPrincipal',
         'verifiedPaidInterest', 'verifiedPaidTotal', 'additionalTerms', 'status',
         'version', 'isLocked', 'documentHash', 'borrowerReadAt',
-        'borrowerAcceptedTerms', 'borrowerSignedAt', 'lenderSignedAt',
+        'borrowerAcceptedTerms', 'borrowerPdpaConsent', 'borrowerSignedAt',
+        'borrowerBiometricVerified', 'borrowerBiometricMethod', 'borrowerBiometricCredentialId', 'borrowerBiometricVerifiedAt',
+        'lenderSignedAt',
+        'lenderBiometricVerified', 'lenderBiometricMethod', 'lenderBiometricCredentialId', 'lenderBiometricVerifiedAt',
         'closureType', 'closedAt', 'closedNote',
         'createdAt', 'updatedAt'
       ])
@@ -209,8 +227,17 @@ service cloud.firestore {
       && isOptionalString(data.documentHash, 64)
       && (!('borrowerReadAt' in data) || isOptionalString(data.borrowerReadAt, 40))
       && data.borrowerAcceptedTerms is bool
+      && (!('borrowerPdpaConsent' in data) || isValidBorrowerPdpaConsent(data.borrowerPdpaConsent))
       && (!('borrowerSignedAt' in data) || isOptionalString(data.borrowerSignedAt, 40))
+      && (!('borrowerBiometricVerified' in data) || data.borrowerBiometricVerified is bool)
+      && (!('borrowerBiometricMethod' in data) || isOptionalString(data.borrowerBiometricMethod, 150))
+      && (!('borrowerBiometricCredentialId' in data) || isOptionalString(data.borrowerBiometricCredentialId, 80))
+      && (!('borrowerBiometricVerifiedAt' in data) || isOptionalString(data.borrowerBiometricVerifiedAt, 40))
       && (!('lenderSignedAt' in data) || isOptionalString(data.lenderSignedAt, 40))
+      && (!('lenderBiometricVerified' in data) || data.lenderBiometricVerified is bool)
+      && (!('lenderBiometricMethod' in data) || isOptionalString(data.lenderBiometricMethod, 150))
+      && (!('lenderBiometricCredentialId' in data) || isOptionalString(data.lenderBiometricCredentialId, 80))
+      && (!('lenderBiometricVerifiedAt' in data) || isOptionalString(data.lenderBiometricVerifiedAt, 40))
       && (!('closureType' in data) || data.closureType in ['early_settlement', 'scheduled_completion'])
       && (!('closedAt' in data) || isOptionalString(data.closedAt, 40))
       && (!('closedNote' in data) || isOptionalString(data.closedNote, 500))
@@ -283,13 +310,16 @@ service cloud.firestore {
       && data.keys().hasOnly([
         'contractId', 'signerUid', 'signerRole', 'signerName', 'authMethod',
         'nationalIdHash', 'intentDeclaration', 'readStartedAt', 'readConfirmedAt',
-        'signatureDataUrl', 'documentVersion', 'documentHash', 'signedAt'
+        'signatureDataUrl', 'documentVersion', 'documentHash',
+        'biometricVerified', 'biometricMethod', 'biometricCredentialId',
+        'biometricChallengeHash', 'biometricVerifiedAt', 'biometricDeviceInfo',
+        'signedAt'
       ])
       && data.contractId == contractId
       && data.signerUid == request.auth.uid
       && data.signerRole in ['lender', 'borrower']
       && isNonEmptyString(data.signerName, 1, 150)
-      && isNonEmptyString(data.authMethod, 1, 120)
+      && isNonEmptyString(data.authMethod, 1, 150)
       && isSha256(data.nationalIdHash)
       && isNonEmptyString(data.intentDeclaration, 1, 500)
       && isNonEmptyString(data.readStartedAt, 10, 40)
@@ -297,6 +327,12 @@ service cloud.firestore {
       && isNonEmptyString(data.signatureDataUrl, 10, 160000)
       && data.documentVersion is number && data.documentVersion >= 1
       && isSha256(data.documentHash)
+      && (!('biometricVerified' in data) || data.biometricVerified is bool)
+      && (!('biometricMethod' in data) || isOptionalString(data.biometricMethod, 150))
+      && (!('biometricCredentialId' in data) || isOptionalString(data.biometricCredentialId, 80))
+      && (!('biometricChallengeHash' in data) || isOptionalString(data.biometricChallengeHash, 64))
+      && (!('biometricVerifiedAt' in data) || isOptionalString(data.biometricVerifiedAt, 40))
+      && (!('biometricDeviceInfo' in data) || isOptionalString(data.biometricDeviceInfo, 150))
       && data.signedAt is timestamp;
     }
 
@@ -442,7 +478,9 @@ service cloud.firestore {
       && data.keys().hasOnly([
         'uid', 'borrowerCode', 'fullName', 'phone', 'email',
         'nationalIdMasked', 'nationalIdHash', 'registeredAddress', 'currentAddress',
-        'occupation', 'monthlyIncome', 'accountStatus', 'lenderNote', 'createdAt', 'updatedAt'
+        'occupation', 'monthlyIncome', 'accountStatus', 'lenderNote',
+        'pdpaAccepted', 'pdpaCollectionAccepted', 'pdpaDisclosureAccepted', 'pdpaAcceptedAt', 'pdpaConsentVersion',
+        'createdAt', 'updatedAt'
       ])
       && data.uid == borrowerUid
       && isNonEmptyString(data.borrowerCode, 4, 30)
@@ -457,6 +495,11 @@ service cloud.firestore {
       && (!('monthlyIncome' in data) || data.monthlyIncome is number)
       && data.accountStatus in ['active', 'pending_kyc', 'suspended']
       && (!('lenderNote' in data) || isOptionalString(data.lenderNote, 500))
+      && (!('pdpaAccepted' in data) || data.pdpaAccepted is bool)
+      && (!('pdpaCollectionAccepted' in data) || data.pdpaCollectionAccepted is bool)
+      && (!('pdpaDisclosureAccepted' in data) || data.pdpaDisclosureAccepted is bool)
+      && (!('pdpaAcceptedAt' in data) || isOptionalString(data.pdpaAcceptedAt, 40))
+      && (!('pdpaConsentVersion' in data) || isOptionalString(data.pdpaConsentVersion, 40))
       && (!('createdAt' in data) || isOptionalString(data.createdAt, 40))
       && (!('updatedAt' in data) || isOptionalString(data.updatedAt, 40));
     }
@@ -522,8 +565,10 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName', 'rolePreference', 'pdpaAccepted', 'pdpaAcceptedAt',
-          'sessionTimeoutMinutes', 'notifyInApp', 'notifyEmail', 'notifyDueReminder', 'updatedAt'
+          'displayName', 'rolePreference', 'pdpaAccepted',
+          'pdpaCollectionAccepted', 'pdpaDisclosureAccepted', 'pdpaConsentVersion',
+          'pdpaAcceptedAt', 'sessionTimeoutMinutes', 'notifyInApp', 'notifyEmail',
+          'notifyDueReminder', 'updatedAt'
         ]);
       allow delete: if isOwner(userId) && isValidId(userId);
 
@@ -657,7 +702,7 @@ service cloud.firestore {
             && incoming().borrowerId == existing().borrowerId
             && incoming().isLocked == false
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'activeInviteId', 'lenderSnapshot', 'borrowerSnapshot',
+              'activeInviteId', 'lenderSnapshot', 'borrowerSnapshot', 'borrowerPdpaConsent',
               'witnessName', 'witnessRelation', 'contractDate', 'contractTime', 'contractLocation',
               'disbursementDate', 'disbursementMethod', 'repaymentStartDate', 'maturityDate',
               'repaymentType', 'principalAmount', 'principalThaiText', 'annualInterestRate',
@@ -672,7 +717,7 @@ service cloud.firestore {
             && existing().isLocked == false
             && existing().activeInviteId != ''
             && incoming().borrowerId == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly(['borrowerId', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['borrowerId', 'borrowerPdpaConsent', 'updatedAt'])
             && getAfter(/databases/$(database)/documents/invites/$(existing().activeInviteId)).data.claimedByUid == request.auth.uid
             && getAfter(/databases/$(database)/documents/invites/$(existing().activeInviteId)).data.contractId == contractId
           )
@@ -686,7 +731,9 @@ service cloud.firestore {
             && incoming().borrowerAcceptedTerms == true
             && incoming().isLocked == false
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'borrowerReadAt', 'borrowerAcceptedTerms', 'borrowerSignedAt', 'status', 'updatedAt'
+              'borrowerReadAt', 'borrowerAcceptedTerms', 'borrowerPdpaConsent', 'borrowerSignedAt',
+              'borrowerBiometricVerified', 'borrowerBiometricMethod', 'borrowerBiometricCredentialId', 'borrowerBiometricVerifiedAt',
+              'status', 'updatedAt'
             ])
             && existsAfter(/databases/$(database)/documents/contracts/$(contractId)/signatures/borrower)
           )
@@ -699,7 +746,9 @@ service cloud.firestore {
             && incoming().status == 'active'
             && incoming().isLocked == true
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'lenderSignedAt', 'documentHash', 'isLocked', 'status', 'updatedAt'
+              'lenderSignedAt', 'lenderBiometricVerified', 'lenderBiometricMethod',
+              'lenderBiometricCredentialId', 'lenderBiometricVerifiedAt',
+              'documentHash', 'isLocked', 'status', 'updatedAt'
             ])
             && existsAfter(/databases/$(database)/documents/contracts/$(contractId)/signatures/lender)
           )
@@ -752,7 +801,7 @@ service cloud.firestore {
             && incoming().isLocked == existing().isLocked
             && incoming().version >= existing().version
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'activeInviteId', 'lenderSnapshot', 'borrowerSnapshot',
+              'activeInviteId', 'lenderSnapshot', 'borrowerSnapshot', 'borrowerPdpaConsent',
               'witnessName', 'witnessRelation', 'contractDate', 'contractTime', 'contractLocation',
               'disbursementDate', 'disbursementMethod', 'repaymentStartDate', 'maturityDate',
               'repaymentType', 'principalAmount', 'principalThaiText', 'annualInterestRate',

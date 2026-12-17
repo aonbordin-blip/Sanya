@@ -55,9 +55,11 @@ import type {
   AppNotificationType,
   AuditLogEntry,
   AuthoritativeRoleResponse,
+  BiometricVerificationProof,
   BorrowerAccountStatus,
   BorrowerKycAttachment,
   BorrowerKycDocuments,
+  BorrowerPdpaConsentSnapshot,
   BorrowerRegistryRecord,
   ContractAmendment,
   ContractSignature,
@@ -343,12 +345,84 @@ export async function loadUserProfile(uid: string): Promise<UserPublicProfile | 
   }
 }
 
+async function resolveBorrowerPdpaConsentSnapshot(params: {
+  borrowerUid?: string;
+  borrowerNationalIdHash?: string;
+  fallbackName?: string;
+}): Promise<BorrowerPdpaConsentSnapshot | undefined> {
+  if (!rtdb) return undefined;
+  try {
+    let profileData: Partial<UserPublicProfile> | null = null;
+    let brwData: Partial<BorrowerRegistryRecord> | null = null;
+
+    if (params.borrowerUid) {
+      const [profSnap, brwSnap] = await Promise.all([
+        rtdbGet(ref(rtdb, `ข้อมูลบุคคล/${params.borrowerUid}/profile`)).catch(() => null),
+        rtdbGet(ref(rtdb, `borrowers/${params.borrowerUid}`)).catch(() => null),
+      ]);
+      if (profSnap?.exists()) profileData = profSnap.val() as Partial<UserPublicProfile>;
+      if (brwSnap?.exists()) brwData = brwSnap.val() as Partial<BorrowerRegistryRecord>;
+    } else if (params.borrowerNationalIdHash && /^[a-f0-9]{64}$/.test(params.borrowerNationalIdHash)) {
+      const allBrwSnap = await rtdbGet(ref(rtdb, 'borrowers')).catch(() => null);
+      if (allBrwSnap?.exists()) {
+        const raw = allBrwSnap.val() as Record<string, Partial<BorrowerRegistryRecord>>;
+        const matched = Object.values(raw || {}).find(
+          (b) => b && b.nationalIdHash === params.borrowerNationalIdHash
+        );
+        if (matched) brwData = matched;
+      }
+    }
+
+    const collectionAccepted = Boolean(
+      profileData?.pdpaCollectionAccepted ??
+        brwData?.pdpaCollectionAccepted ??
+        profileData?.pdpaAccepted ??
+        brwData?.pdpaAccepted
+    );
+    const disclosureAccepted = Boolean(
+      profileData?.pdpaDisclosureAccepted ??
+        brwData?.pdpaDisclosureAccepted ??
+        profileData?.pdpaAccepted ??
+        brwData?.pdpaAccepted
+    );
+    if (!collectionAccepted && !disclosureAccepted) {
+      return undefined;
+    }
+
+    return stripUndefined({
+      collectionAccepted,
+      disclosureAccepted,
+      consentedAt:
+        String(
+          profileData?.pdpaAcceptedAt || brwData?.pdpaAcceptedAt || new Date().toISOString()
+        ).slice(0, 40),
+      consentVersion: String(
+        profileData?.pdpaConsentVersion || brwData?.pdpaConsentVersion || 'PDPA-2562-v2'
+      ).slice(0, 40),
+      ...((params.fallbackName || brwData?.fullName || profileData?.displayName)
+        ? {
+            consentedByName: String(
+              params.fallbackName || brwData?.fullName || profileData?.displayName || ''
+            )
+              .trim()
+              .slice(0, 150),
+          }
+        : {}),
+    });
+  } catch {
+    return undefined;
+  }
+}
+
 export async function saveUserProfile(
   uid: string,
   data: {
     displayName: string;
     rolePreference: UserRole;
     pdpaAccepted: boolean;
+    pdpaCollectionAccepted?: boolean;
+    pdpaDisclosureAccepted?: boolean;
+    pdpaConsentVersion?: string;
     pdpaAcceptedAt?: string;
     sessionTimeoutMinutes: number;
     notifyInApp?: boolean;
@@ -382,6 +456,15 @@ export async function saveUserProfile(
     displayName: data.displayName.slice(0, 120),
     rolePreference: safeRole,
     pdpaAccepted: data.pdpaAccepted,
+    ...(data.pdpaCollectionAccepted !== undefined
+      ? { pdpaCollectionAccepted: data.pdpaCollectionAccepted }
+      : {}),
+    ...(data.pdpaDisclosureAccepted !== undefined
+      ? { pdpaDisclosureAccepted: data.pdpaDisclosureAccepted }
+      : {}),
+    ...(data.pdpaConsentVersion
+      ? { pdpaConsentVersion: data.pdpaConsentVersion.slice(0, 40) }
+      : {}),
     ...(data.pdpaAcceptedAt ? { pdpaAcceptedAt: data.pdpaAcceptedAt } : {}),
     sessionTimeoutMinutes: Math.max(5, Math.min(120, data.sessionTimeoutMinutes)),
     ...(data.notifyInApp !== undefined ? { notifyInApp: data.notifyInApp } : {}),
@@ -398,40 +481,90 @@ export async function saveUserProfile(
       const existingVal = existingSnap?.exists() ? (existingSnap.val() as Partial<UserPublicProfile>) : null;
       const existingCreated =
         existingVal && typeof existingVal.createdAt === 'string' ? existingVal.createdAt : nowIso;
-      await rtdbSet(
-        ref(rtdb, rtdbPath),
-        stripUndefined({
-          ...(existingVal || {}),
-          ...profilePayload,
-          createdAt: existingCreated,
-        })
-      );
+      const mergedProfile = stripUndefined({
+        ...(existingVal || {}),
+        ...profilePayload,
+        createdAt: existingCreated,
+      });
+      await rtdbSet(ref(rtdb, rtdbPath), mergedProfile);
+
+      if (safeRole === 'borrower') {
+        try {
+          const brwRef = ref(rtdb, `borrowers/${uid}`);
+          const brwSnap = await rtdbGet(brwRef);
+          if (brwSnap.exists()) {
+            await rtdbUpdate(ref(rtdb), {
+              [`borrowers/${uid}/pdpaAccepted`]: data.pdpaAccepted,
+              ...(data.pdpaCollectionAccepted !== undefined
+                ? { [`borrowers/${uid}/pdpaCollectionAccepted`]: data.pdpaCollectionAccepted }
+                : {}),
+              ...(data.pdpaDisclosureAccepted !== undefined
+                ? { [`borrowers/${uid}/pdpaDisclosureAccepted`]: data.pdpaDisclosureAccepted }
+                : {}),
+              ...(data.pdpaConsentVersion
+                ? { [`borrowers/${uid}/pdpaConsentVersion`]: data.pdpaConsentVersion.slice(0, 40) }
+                : {}),
+              ...(data.pdpaAcceptedAt
+                ? { [`borrowers/${uid}/pdpaAcceptedAt`]: data.pdpaAcceptedAt }
+                : {}),
+              [`borrowers/${uid}/updatedAt`]: nowIso,
+            });
+          }
+        } catch {
+          // Non-fatal borrower registry consent sync
+        }
+      }
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, rtdbPath);
     }
   }
 
   await runFirestoreMirror(async () => {
+    const fsFields = {
+      displayName: data.displayName.slice(0, 120),
+      rolePreference: safeRole,
+      pdpaAccepted: data.pdpaAccepted,
+      ...(data.pdpaCollectionAccepted !== undefined
+        ? { pdpaCollectionAccepted: data.pdpaCollectionAccepted }
+        : {}),
+      ...(data.pdpaDisclosureAccepted !== undefined
+        ? { pdpaDisclosureAccepted: data.pdpaDisclosureAccepted }
+        : {}),
+      ...(data.pdpaConsentVersion
+        ? { pdpaConsentVersion: data.pdpaConsentVersion.slice(0, 40) }
+        : {}),
+      ...(data.pdpaAcceptedAt ? { pdpaAcceptedAt: data.pdpaAcceptedAt } : {}),
+      sessionTimeoutMinutes: Math.max(5, Math.min(120, data.sessionTimeoutMinutes)),
+      updatedAt: serverTimestamp(),
+    };
     if (isNew) {
       await setDoc(doc(db, 'users', uid), {
         uid,
-        displayName: data.displayName.slice(0, 120),
-        rolePreference: safeRole,
-        pdpaAccepted: data.pdpaAccepted,
-        ...(data.pdpaAcceptedAt ? { pdpaAcceptedAt: data.pdpaAcceptedAt } : {}),
-        sessionTimeoutMinutes: Math.max(5, Math.min(120, data.sessionTimeoutMinutes)),
+        ...fsFields,
         createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
       });
     } else {
-      await updateDoc(doc(db, 'users', uid), {
-        displayName: data.displayName.slice(0, 120),
-        rolePreference: safeRole,
-        pdpaAccepted: data.pdpaAccepted,
-        ...(data.pdpaAcceptedAt ? { pdpaAcceptedAt: data.pdpaAcceptedAt } : {}),
-        sessionTimeoutMinutes: Math.max(5, Math.min(120, data.sessionTimeoutMinutes)),
-        updatedAt: serverTimestamp(),
-      });
+      await updateDoc(doc(db, 'users', uid), fsFields);
+    }
+    if (safeRole === 'borrower') {
+      try {
+        await updateDoc(doc(db, 'borrowers', uid), {
+          pdpaAccepted: data.pdpaAccepted,
+          ...(data.pdpaCollectionAccepted !== undefined
+            ? { pdpaCollectionAccepted: data.pdpaCollectionAccepted }
+            : {}),
+          ...(data.pdpaDisclosureAccepted !== undefined
+            ? { pdpaDisclosureAccepted: data.pdpaDisclosureAccepted }
+            : {}),
+          ...(data.pdpaConsentVersion
+            ? { pdpaConsentVersion: data.pdpaConsentVersion.slice(0, 40) }
+            : {}),
+          ...(data.pdpaAcceptedAt ? { pdpaAcceptedAt: data.pdpaAcceptedAt } : {}),
+          updatedAt: nowIso,
+        });
+      } catch {
+        // Ignore if borrower doc hasn't been created in Firestore yet
+      }
     }
   });
 }
@@ -1846,6 +1979,11 @@ export async function createContractWithSchedule(params: CreateContractParams): 
     };
   }
 
+  const borrowerPdpaConsent = await resolveBorrowerPdpaConsentSnapshot({
+    borrowerNationalIdHash: borrowerHash,
+    fallbackName: borrowerSnapshot.fullName,
+  });
+
   const finalStatus: ContractStatus = inviteToken ? 'pending_borrower' : 'draft';
   const contractObj: LoanContract = stripUndefined({
     id: contractId,
@@ -1855,6 +1993,7 @@ export async function createContractWithSchedule(params: CreateContractParams): 
     activeInviteId: inviteToken || '',
     lenderSnapshot,
     borrowerSnapshot,
+    ...(borrowerPdpaConsent ? { borrowerPdpaConsent } : {}),
     witnessName: params.witnessName.trim().slice(0, 150),
     witnessRelation: params.witnessRelation.trim().slice(0, 100),
     contractDate: safeContractDate,
@@ -2031,6 +2170,7 @@ export async function createContractWithSchedule(params: CreateContractParams): 
       activeInviteId: inviteToken || '',
       lenderSnapshot,
       borrowerSnapshot,
+      ...(borrowerPdpaConsent ? { borrowerPdpaConsent } : {}),
       witnessName: params.witnessName.trim().slice(0, 150),
       witnessRelation: params.witnessRelation.trim().slice(0, 100),
       contractDate: safeContractDate,
@@ -2285,6 +2425,14 @@ export async function updateContractByLender(
       : existingContract.status;
   const nextActiveInviteId = inviteToken || existingContract.activeInviteId || '';
 
+  const resolvedConsent =
+    existingContract.borrowerPdpaConsent ||
+    (await resolveBorrowerPdpaConsentSnapshot({
+      borrowerUid: existingContract.borrowerId || undefined,
+      borrowerNationalIdHash: borrowerHash,
+      fallbackName: borrowerSnapshot.fullName,
+    }));
+
   const updatedContractObj: LoanContract = stripUndefined({
     ...existingContract,
     id: contractId,
@@ -2294,6 +2442,7 @@ export async function updateContractByLender(
     activeInviteId: nextActiveInviteId,
     lenderSnapshot,
     borrowerSnapshot,
+    ...(resolvedConsent ? { borrowerPdpaConsent: resolvedConsent } : {}),
     witnessName: params.witnessName.trim().slice(0, 150),
     witnessRelation: params.witnessRelation.trim().slice(0, 100),
     contractDate: safeContractDate,
@@ -2498,6 +2647,7 @@ export async function updateContractByLender(
       activeInviteId: nextActiveInviteId,
       lenderSnapshot,
       borrowerSnapshot,
+      ...(resolvedConsent ? { borrowerPdpaConsent: resolvedConsent } : {}),
       witnessName: params.witnessName.trim().slice(0, 150),
       witnessRelation: params.witnessRelation.trim().slice(0, 100),
       contractDate: safeContractDate,
@@ -3164,6 +3314,16 @@ export async function claimInviteWithVerification(params: {
         const existingBrw = brwSnap.exists()
           ? (brwSnap.val() as Partial<BorrowerRegistryRecord>)
           : {};
+        const borrowerPdpaConsent = await resolveBorrowerPdpaConsentSnapshot({
+          borrowerUid: params.borrowerUid,
+          borrowerNationalIdHash: nationalIdHash,
+          fallbackName:
+            existingBrw.fullName || contract.borrowerSnapshot.fullName || params.borrowerDisplayName,
+        });
+        if (borrowerPdpaConsent && !contract.borrowerPdpaConsent) {
+          postUpdates[`สัญญา/${params.invite.contractId}/info/borrowerPdpaConsent`] =
+            borrowerPdpaConsent;
+        }
         const mergedBorrower: BorrowerRegistryRecord = stripUndefined({
           uid: params.borrowerUid,
           borrowerCode: existingBrw.borrowerCode || generateBorrowerCode(params.borrowerUid),
@@ -3184,6 +3344,15 @@ export async function claimInviteWithVerification(params: {
             ? { monthlyIncome: existingBrw.monthlyIncome }
             : {}),
           ...(existingBrw.lenderNote ? { lenderNote: existingBrw.lenderNote } : {}),
+          ...(borrowerPdpaConsent
+            ? {
+                pdpaAccepted: true,
+                pdpaCollectionAccepted: borrowerPdpaConsent.collectionAccepted,
+                pdpaDisclosureAccepted: borrowerPdpaConsent.disclosureAccepted,
+                pdpaAcceptedAt: borrowerPdpaConsent.consentedAt,
+                pdpaConsentVersion: borrowerPdpaConsent.consentVersion,
+              }
+            : {}),
           createdAt: existingBrw.createdAt || nowIso,
           updatedAt: nowIso,
         });
@@ -3196,6 +3365,12 @@ export async function claimInviteWithVerification(params: {
     }
   }
 
+  const claimConsentSnapshot = await resolveBorrowerPdpaConsentSnapshot({
+    borrowerUid: params.borrowerUid,
+    borrowerNationalIdHash: nationalIdHash,
+    fallbackName: params.borrowerDisplayName,
+  });
+
   await runFirestoreMirror(async () => {
     const batch = writeBatch(db);
     batch.update(doc(db, 'invites', params.invite.id), {
@@ -3207,6 +3382,7 @@ export async function claimInviteWithVerification(params: {
     });
     batch.update(doc(db, 'contracts', params.invite.contractId), {
       borrowerId: params.borrowerUid,
+      ...(claimConsentSnapshot ? { borrowerPdpaConsent: claimConsentSnapshot } : {}),
       updatedAt: serverTimestamp(),
     });
     await batch.commit();
@@ -3233,6 +3409,7 @@ export async function submitBorrowerSignature(params: {
   rawNationalId: string;
   readStartedAt: string;
   signatureDataUrl: string;
+  biometricProof?: BiometricVerificationProof | null;
 }): Promise<void> {
   const sigCheck = validateImageDataUrl(params.signatureDataUrl, 360000);
   if (!sigCheck.valid) {
@@ -3247,24 +3424,60 @@ export async function submitBorrowerSignature(params: {
   const nowIso = new Date().toISOString();
   const docHash = await computeCanonicalDocumentHash(params.contract);
   const logId = generateRandomToken(16);
+  const bio = params.biometricProof;
+  const bioVerified = Boolean(bio?.biometricVerified);
+  const bioMethodLabel = (
+    bio?.biometricMethod ||
+    'ไม่ได้ยืนยันด้วย Biometric (ยืนยันด้วยบัญชีสมาชิก + บัตรประชาชน)'
+  ).slice(0, 150);
 
-  const signatureRecord: ContractSignature = {
+  const resolvedPdpaConsent =
+    params.contract.borrowerPdpaConsent ||
+    (await resolveBorrowerPdpaConsentSnapshot({
+      borrowerUid: params.borrowerUid,
+      borrowerNationalIdHash: idHash,
+      fallbackName: params.borrowerName,
+    })) || {
+      collectionAccepted: true,
+      disclosureAccepted: true,
+      consentedAt: nowIso,
+      consentVersion: 'PDPA-2562-v2',
+      consentedByName: params.borrowerName.slice(0, 150),
+    };
+
+  const signatureRecord: ContractSignature = stripUndefined({
     id: 'borrower',
     contractId: params.contract.id,
     signerUid: params.borrowerUid,
     signerRole: 'borrower',
     signerName: params.borrowerName.slice(0, 150),
-    authMethod: 'Firebase Verified Account + เลขบัตรประชาชน 13 หลัก + รหัสเชิญ 6 หลัก',
+    authMethod: bioVerified
+      ? 'Firebase + บัตรประชาชน 13 หลัก + Biometric มือถือ'
+      : 'Firebase Verified Account + เลขบัตรประชาชน 13 หลัก + รหัสเชิญ 6 หลัก',
     nationalIdHash: idHash,
     intentDeclaration:
-      'ข้าพเจ้าได้อ่าน เข้าใจรายละเอียดจำนวนเงินกู้ อัตราดอกเบี้ย ตารางผ่อนชำระ และยอมรับผูกพันตามสัญญากู้ยืมเงินฉบับนี้ด้วยเจตนาที่แท้จริง',
+      'ข้าพเจ้าได้อ่าน เข้าใจรายละเอียดจำนวนเงินกู้ อัตราดอกเบี้ย ตารางผ่อนชำระ ยินยอมให้เก็บและเปิดเผยข้อมูลส่วนบุคคล และลงนามด้วยเจตนาที่แท้จริง',
     readStartedAt: params.readStartedAt,
     readConfirmedAt: nowIso,
     signatureDataUrl: params.signatureDataUrl,
     documentVersion: params.contract.version,
     documentHash: docHash,
+    biometricVerified: bioVerified,
+    biometricMethod: bioMethodLabel,
+    ...(bio?.biometricCredentialId
+      ? { biometricCredentialId: bio.biometricCredentialId.slice(0, 80) }
+      : {}),
+    ...(bio?.biometricChallengeHash
+      ? { biometricChallengeHash: bio.biometricChallengeHash.slice(0, 64) }
+      : {}),
+    ...(bio?.biometricVerifiedAt
+      ? { biometricVerifiedAt: bio.biometricVerifiedAt.slice(0, 40) }
+      : {}),
+    ...(bio?.biometricDeviceInfo
+      ? { biometricDeviceInfo: bio.biometricDeviceInfo.slice(0, 150) }
+      : {}),
     signedAt: nowIso,
-  };
+  });
 
   if (rtdb) {
     const path = `สัญญา/${params.contract.id}/signatures/borrower`;
@@ -3275,7 +3488,22 @@ export async function submitBorrowerSignature(params: {
         [path]: signatureRecord,
         [`สัญญา/${params.contract.id}/info/borrowerReadAt`]: params.readStartedAt,
         [`สัญญา/${params.contract.id}/info/borrowerAcceptedTerms`]: true,
+        [`สัญญา/${params.contract.id}/info/borrowerPdpaConsent`]: resolvedPdpaConsent,
         [`สัญญา/${params.contract.id}/info/borrowerSignedAt`]: nowIso,
+        [`สัญญา/${params.contract.id}/info/borrowerBiometricVerified`]: bioVerified,
+        [`สัญญา/${params.contract.id}/info/borrowerBiometricMethod`]: bioMethodLabel,
+        ...(bio?.biometricCredentialId
+          ? {
+              [`สัญญา/${params.contract.id}/info/borrowerBiometricCredentialId`]:
+                bio.biometricCredentialId.slice(0, 80),
+            }
+          : {}),
+        ...(bio?.biometricVerifiedAt
+          ? {
+              [`สัญญา/${params.contract.id}/info/borrowerBiometricVerifiedAt`]:
+                bio.biometricVerifiedAt.slice(0, 40),
+            }
+          : {}),
         [`สัญญา/${params.contract.id}/info/status`]: 'pending_lender',
         [`สัญญา/${params.contract.id}/info/updatedAt`]: nowIso,
         [`สัญญา/${params.contract.id}/auditLogs/${logId}`]: {
@@ -3285,7 +3513,7 @@ export async function submitBorrowerSignature(params: {
           actorRole: 'borrower',
           actorName: params.borrowerName,
           action: 'BORROWER_SIGN',
-          details: `ผู้กู้อ่านสัญญา ยืนยันเจตนา และลงลายมือชื่ออิเล็กทรอนิกส์ (v${params.contract.version}.0)`,
+          details: `ผู้กู้อ่านสัญญา ยืนยันเจตนา${bioVerified ? ' พร้อมสแกนยืนยันตัวตน Biometric' : ''} และลงลายมือชื่ออิเล็กทรอนิกส์ (v${params.contract.version}.0)`.slice(0, 500),
           documentHash: docHash,
           timestamp: nowIso,
         },
@@ -3321,7 +3549,16 @@ export async function submitBorrowerSignature(params: {
     batch.update(doc(db, 'contracts', params.contract.id), {
       borrowerReadAt: params.readStartedAt,
       borrowerAcceptedTerms: true,
+      borrowerPdpaConsent: resolvedPdpaConsent,
       borrowerSignedAt: nowIso,
+      borrowerBiometricVerified: bioVerified,
+      borrowerBiometricMethod: bioMethodLabel,
+      ...(bio?.biometricCredentialId
+        ? { borrowerBiometricCredentialId: bio.biometricCredentialId.slice(0, 80) }
+        : {}),
+      ...(bio?.biometricVerifiedAt
+        ? { borrowerBiometricVerifiedAt: bio.biometricVerifiedAt.slice(0, 40) }
+        : {}),
       status: 'pending_lender',
       updatedAt: serverTimestamp(),
     });
@@ -3331,7 +3568,7 @@ export async function submitBorrowerSignature(params: {
       actorRole: 'borrower',
       actorName: params.borrowerName,
       action: 'BORROWER_SIGN',
-      details: `ผู้กู้อ่านสัญญา ยืนยันเจตนา และลงลายมือชื่ออิเล็กทรอนิกส์ (v${params.contract.version}.0)`,
+      details: `ผู้กู้อ่านสัญญา ยืนยันเจตนา${bioVerified ? ' พร้อมสแกนยืนยันตัวตน Biometric' : ''} และลงลายมือชื่ออิเล็กทรอนิกส์ (v${params.contract.version}.0)`.slice(0, 500),
       documentHash: docHash,
       timestamp: serverTimestamp(),
     });
@@ -3344,6 +3581,7 @@ export async function submitLenderSignatureAndLock(params: {
   lenderUid: string;
   lenderName: string;
   signatureDataUrl: string;
+  biometricProof?: BiometricVerificationProof | null;
 }): Promise<string> {
   if (params.lenderUid !== params.contract.lenderId) {
     throw new Error('เฉพาะผู้ให้กู้เจ้าของสัญญาเท่านั้นที่สามารถลงนามล็อกเอกสารได้');
@@ -3355,14 +3593,22 @@ export async function submitLenderSignatureAndLock(params: {
   const nowIso = new Date().toISOString();
   const finalHash = await computeCanonicalDocumentHash(params.contract);
   const logId = generateRandomToken(16);
+  const bio = params.biometricProof;
+  const bioVerified = Boolean(bio?.biometricVerified);
+  const bioMethodLabel = (
+    bio?.biometricMethod ||
+    'ไม่ได้ยืนยันด้วย Biometric (ยืนยันด้วยบัญชีสมาชิก + บัตรประชาชน)'
+  ).slice(0, 150);
 
-  const signatureRecord: ContractSignature = {
+  const signatureRecord: ContractSignature = stripUndefined({
     id: 'lender',
     contractId: params.contract.id,
     signerUid: params.lenderUid,
     signerRole: 'lender',
     signerName: params.lenderName.slice(0, 150),
-    authMethod: 'Firebase Verified Account + ยืนยันตัวตนผู้ให้กู้',
+    authMethod: bioVerified
+      ? 'Firebase + ยืนยันตัวตนผู้ให้กู้ + Biometric มือถือ'
+      : 'Firebase Verified Account + ยืนยันตัวตนผู้ให้กู้',
     nationalIdHash: params.contract.lenderSnapshot.nationalIdHash,
     intentDeclaration:
       'ข้าพเจ้าในฐานะผู้ให้กู้ยืนยันความถูกต้องของสัญญาและลงลายมือชื่ออิเล็กทรอนิกส์เพื่อล็อกเอกสารฉบับสมบูรณ์',
@@ -3371,8 +3617,22 @@ export async function submitLenderSignatureAndLock(params: {
     signatureDataUrl: params.signatureDataUrl,
     documentVersion: params.contract.version,
     documentHash: finalHash,
+    biometricVerified: bioVerified,
+    biometricMethod: bioMethodLabel,
+    ...(bio?.biometricCredentialId
+      ? { biometricCredentialId: bio.biometricCredentialId.slice(0, 80) }
+      : {}),
+    ...(bio?.biometricChallengeHash
+      ? { biometricChallengeHash: bio.biometricChallengeHash.slice(0, 64) }
+      : {}),
+    ...(bio?.biometricVerifiedAt
+      ? { biometricVerifiedAt: bio.biometricVerifiedAt.slice(0, 40) }
+      : {}),
+    ...(bio?.biometricDeviceInfo
+      ? { biometricDeviceInfo: bio.biometricDeviceInfo.slice(0, 150) }
+      : {}),
     signedAt: nowIso,
-  };
+  });
 
   if (rtdb) {
     const path = `สัญญา/${params.contract.id}/signatures/lender`;
@@ -3384,6 +3644,20 @@ export async function submitLenderSignatureAndLock(params: {
       const updates: Record<string, unknown> = {
         [path]: signatureRecord,
         [`สัญญา/${params.contract.id}/info/lenderSignedAt`]: nowIso,
+        [`สัญญา/${params.contract.id}/info/lenderBiometricVerified`]: bioVerified,
+        [`สัญญา/${params.contract.id}/info/lenderBiometricMethod`]: bioMethodLabel,
+        ...(bio?.biometricCredentialId
+          ? {
+              [`สัญญา/${params.contract.id}/info/lenderBiometricCredentialId`]:
+                bio.biometricCredentialId.slice(0, 80),
+            }
+          : {}),
+        ...(bio?.biometricVerifiedAt
+          ? {
+              [`สัญญา/${params.contract.id}/info/lenderBiometricVerifiedAt`]:
+                bio.biometricVerifiedAt.slice(0, 40),
+            }
+          : {}),
         [`สัญญา/${params.contract.id}/info/documentHash`]: finalHash,
         [`สัญญา/${params.contract.id}/info/isLocked`]: true,
         [`สัญญา/${params.contract.id}/info/status`]: 'active',
@@ -3396,7 +3670,7 @@ export async function submitLenderSignatureAndLock(params: {
           actorRole: 'lender',
           actorName: params.lenderName,
           action: 'LENDER_SIGN_AND_LOCK',
-          details: `ผู้ให้กู้ลงนามและล็อกเอกสารสัญญา v${params.contract.version}.0 สมบูรณ์ (Hash: ${finalHash.slice(0, 12)}...)`,
+          details: `ผู้ให้กู้ลงนาม${bioVerified ? ' (ยืนยัน Biometric)' : ''} และล็อกเอกสารสัญญา v${params.contract.version}.0 สมบูรณ์ (Hash: ${finalHash.slice(0, 12)}...)`.slice(0, 500),
           documentHash: finalHash,
           timestamp: nowIso,
         },
@@ -3435,6 +3709,14 @@ export async function submitLenderSignatureAndLock(params: {
     });
     batch.update(doc(db, 'contracts', params.contract.id), {
       lenderSignedAt: nowIso,
+      lenderBiometricVerified: bioVerified,
+      lenderBiometricMethod: bioMethodLabel,
+      ...(bio?.biometricCredentialId
+        ? { lenderBiometricCredentialId: bio.biometricCredentialId.slice(0, 80) }
+        : {}),
+      ...(bio?.biometricVerifiedAt
+        ? { lenderBiometricVerifiedAt: bio.biometricVerifiedAt.slice(0, 40) }
+        : {}),
       documentHash: finalHash,
       isLocked: true,
       status: 'active',
@@ -3446,7 +3728,7 @@ export async function submitLenderSignatureAndLock(params: {
       actorRole: 'lender',
       actorName: params.lenderName,
       action: 'LENDER_SIGN_AND_LOCK',
-      details: `ผู้ให้กู้ลงนามและล็อกเอกสารสัญญา v${params.contract.version}.0 สมบูรณ์ (Hash: ${finalHash.slice(0, 12)}...)`,
+      details: `ผู้ให้กู้ลงนาม${bioVerified ? ' (ยืนยัน Biometric)' : ''} และล็อกเอกสารสัญญา v${params.contract.version}.0 สมบูรณ์ (Hash: ${finalHash.slice(0, 12)}...)`.slice(0, 500),
       documentHash: finalHash,
       timestamp: serverTimestamp(),
     });
@@ -4196,6 +4478,19 @@ export async function submitLoanRequest(params: {
   }
   const hasBorrowerDocuments = Object.keys(sanitizedDocs).length > 0;
 
+  const borrowerConsentSnap =
+    (await resolveBorrowerPdpaConsentSnapshot({
+      borrowerUid: params.borrowerUid,
+      borrowerNationalIdHash: nationalIdHash,
+      fallbackName: borrowerSnapshot.fullName,
+    })) || {
+      collectionAccepted: true,
+      disclosureAccepted: true,
+      consentedAt: nowIso,
+      consentVersion: 'PDPA-2562-v2',
+      consentedByName: borrowerSnapshot.fullName,
+    };
+
   const loanRequest: LoanRequest = stripUndefined({
     id: requestId,
     requestNumber,
@@ -4224,6 +4519,7 @@ export async function submitLoanRequest(params: {
       ? { preferredLenderEmail: params.preferredLenderEmail.trim().slice(0, 150) }
       : {}),
     ...(hasBorrowerDocuments ? { borrowerDocuments: sanitizedDocs } : {}),
+    borrowerPdpaConsent: borrowerConsentSnap,
     status: 'pending_review',
     requestDate,
     requestTime,
@@ -4540,6 +4836,14 @@ export async function approveLoanRequestAndCreateContract(params: {
     version: 1,
   });
 
+  const approvedBorrowerConsent =
+    params.request.borrowerPdpaConsent ||
+    (await resolveBorrowerPdpaConsentSnapshot({
+      borrowerUid,
+      borrowerNationalIdHash: borrowerSnapshot.nationalIdHash,
+      fallbackName: borrowerSnapshot.fullName,
+    }));
+
   const nowIso = new Date().toISOString();
   const contractObj: LoanContract = stripUndefined({
     id: contractId,
@@ -4550,6 +4854,7 @@ export async function approveLoanRequestAndCreateContract(params: {
     activeInviteId: '',
     lenderSnapshot,
     borrowerSnapshot,
+    ...(approvedBorrowerConsent ? { borrowerPdpaConsent: approvedBorrowerConsent } : {}),
     ...(receivingParts ? { borrowerReceivingAccount: receivingParts.slice(0, 300) } : {}),
     ...(params.request.borrowerDocuments &&
     Object.keys(params.request.borrowerDocuments).length > 0

@@ -64,6 +64,23 @@ export interface LenderSystemConfig {
   defaultSessionTimeoutMinutes?: number;
 }
 
+export interface BorrowerPdpaConsentSnapshot {
+  collectionAccepted: boolean;
+  disclosureAccepted: boolean;
+  consentedAt: string;
+  consentVersion: string;
+  consentedByName?: string;
+}
+
+export interface BiometricVerificationProof {
+  biometricVerified: boolean;
+  biometricMethod: string;
+  biometricCredentialId?: string;
+  biometricChallengeHash?: string;
+  biometricVerifiedAt?: string;
+  biometricDeviceInfo?: string;
+}
+
 export interface BorrowerRegistryRecord {
   uid: string;
   borrowerCode: string;
@@ -78,6 +95,11 @@ export interface BorrowerRegistryRecord {
   monthlyIncome?: number;
   accountStatus: BorrowerAccountStatus;
   lenderNote?: string;
+  pdpaAccepted?: boolean;
+  pdpaCollectionAccepted?: boolean;
+  pdpaDisclosureAccepted?: boolean;
+  pdpaAcceptedAt?: string;
+  pdpaConsentVersion?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -99,6 +121,9 @@ export interface UserPublicProfile {
   authProvider?: string;
   rolePreference: UserRole;
   pdpaAccepted: boolean;
+  pdpaCollectionAccepted?: boolean;
+  pdpaDisclosureAccepted?: boolean;
+  pdpaConsentVersion?: string;
   pdpaAcceptedAt?: string;
   sessionTimeoutMinutes: number;
   notifyInApp?: boolean;
@@ -185,6 +210,7 @@ export interface LoanRequest {
   occupation?: string;
   monthlyIncome?: number;
   borrowerDocuments?: BorrowerKycDocuments;
+  borrowerPdpaConsent?: BorrowerPdpaConsentSnapshot;
   preferredLenderUid?: string;
   preferredLenderEmail?: string;
   status: LoanRequestStatus;
@@ -256,8 +282,17 @@ export interface LoanContract {
   documentHash: string;
   borrowerReadAt?: string;
   borrowerAcceptedTerms: boolean;
+  borrowerPdpaConsent?: BorrowerPdpaConsentSnapshot;
   borrowerSignedAt?: string;
+  borrowerBiometricVerified?: boolean;
+  borrowerBiometricMethod?: string;
+  borrowerBiometricCredentialId?: string;
+  borrowerBiometricVerifiedAt?: string;
   lenderSignedAt?: string;
+  lenderBiometricVerified?: boolean;
+  lenderBiometricMethod?: string;
+  lenderBiometricCredentialId?: string;
+  lenderBiometricVerifiedAt?: string;
   closureType?: 'early_settlement' | 'scheduled_completion';
   closedAt?: string;
   closedNote?: string;
@@ -314,6 +349,12 @@ export interface ContractSignature {
   signatureDataUrl: string;
   documentVersion: number;
   documentHash: string;
+  biometricVerified?: boolean;
+  biometricMethod?: string;
+  biometricCredentialId?: string;
+  biometricChallengeHash?: string;
+  biometricVerifiedAt?: string;
+  biometricDeviceInfo?: string;
   signedAt?: unknown;
 }
 
