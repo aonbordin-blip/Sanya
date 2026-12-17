@@ -2,7 +2,6 @@ import React from 'react';
 import { motion } from 'motion/react';
 import {
   CheckCircle2,
-  ChevronRight,
   Clock,
   CreditCard,
   MapPin,
@@ -101,77 +100,64 @@ export const ProfileSpotlightCard: React.FC<ProfileSpotlightCardProps> = ({
       />
 
       {/* Identity Header Row */}
-      <div className="relative z-10 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3.5 min-w-0 flex-1">
-          <motion.div
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.96 }}
-            onClick={onEditProfile}
-            className="relative w-14 h-14 sm:w-16 sm:h-16 rounded-full p-[2.5px] bg-gradient-to-br from-[#0866D8] via-[#38BDF8] to-[#F5C758] shadow-md shrink-0 cursor-pointer"
-          >
-            {photoURL ? (
-              <img
-                src={photoURL}
-                alt={fullName}
-                className="w-full h-full rounded-full object-cover bg-white"
-                referrerPolicy="no-referrer"
-              />
-            ) : (
-              <div className="w-full h-full rounded-full bg-gradient-to-br from-[#EAF4FF] to-white flex items-center justify-center text-[#0866D8]">
-                <UserCircle2 className="w-8 h-8" />
-              </div>
-            )}
-            <span
-              className={`absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full border-2 border-white flex items-center justify-center shadow-xs ${
-                hasVerifiedId ? 'bg-emerald-500 text-white' : 'bg-amber-500 text-white'
-              }`}
-              title={hasVerifiedId ? 'ยืนยันตัวตนแล้ว' : 'รออัปเดตข้อมูลตัวตน'}
-            >
-              {hasVerifiedId ? (
-                <ShieldCheck className="w-3 h-3" />
-              ) : (
-                <ShieldAlert className="w-3 h-3" />
-              )}
-            </span>
-          </motion.div>
-
-          <div className="min-w-0 flex-1 space-y-0.5">
-            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500">
-              <span className="font-medium">สวัสดี</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-bold text-[#0866D8]">
-                {role === 'lender' ? 'ผู้ให้กู้' : `ผู้กู้ · ${borrowerCode}`}
-              </span>
-              {hasVerifiedId && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="inline-flex items-center gap-0.5 font-semibold text-emerald-700">
-                    <CheckCircle2 className="w-3 h-3" />
-                    ยืนยันตัวตนแล้ว
-                  </span>
-                </>
-              )}
-            </div>
-
-            <h1 className="text-base sm:text-xl font-extrabold text-[#062B59] tracking-tight leading-snug">
-              <MarqueeText text={`คุณ ${fullName}`} />
-            </h1>
-
-            {emailDisplay && (
-              <div className="text-[11px] font-mono text-slate-500 truncate">{emailDisplay}</div>
-            )}
-          </div>
-        </div>
-
-        <motion.button
-          type="button"
+      <div className="relative z-10 flex items-center gap-3.5 min-w-0">
+        <motion.div
+          whileHover={{ scale: 1.05 }}
           whileTap={{ scale: 0.96 }}
           onClick={onEditProfile}
-          className="inline-flex items-center gap-1 px-3 min-h-[38px] rounded-xl bg-[#EAF4FF] hover:bg-[#DCEEFF] border border-[#0866D8]/20 text-[#0866D8] text-[11px] font-bold whitespace-nowrap cursor-pointer shrink-0"
+          className="relative w-14 h-14 sm:w-16 sm:h-16 rounded-full p-[2.5px] bg-gradient-to-br from-[#0866D8] via-[#38BDF8] to-[#F5C758] shadow-md shrink-0 cursor-pointer"
         >
-          <span>ข้อมูลส่วนตัว</span>
-          <ChevronRight className="w-3.5 h-3.5" />
-        </motion.button>
+          {photoURL ? (
+            <img
+              src={photoURL}
+              alt={fullName}
+              className="w-full h-full rounded-full object-cover bg-white"
+              referrerPolicy="no-referrer"
+            />
+          ) : (
+            <div className="w-full h-full rounded-full bg-gradient-to-br from-[#EAF4FF] to-white flex items-center justify-center text-[#0866D8]">
+              <UserCircle2 className="w-8 h-8" />
+            </div>
+          )}
+          <span
+            className={`absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full border-2 border-white flex items-center justify-center shadow-xs ${
+              hasVerifiedId ? 'bg-emerald-500 text-white' : 'bg-amber-500 text-white'
+            }`}
+            title={hasVerifiedId ? 'ยืนยันตัวตนแล้ว' : 'รออัปเดตข้อมูลตัวตน'}
+          >
+            {hasVerifiedId ? (
+              <ShieldCheck className="w-3 h-3" />
+            ) : (
+              <ShieldAlert className="w-3 h-3" />
+            )}
+          </span>
+        </motion.div>
+
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <div className="flex items-center justify-between gap-2 text-[10.5px] sm:text-xs text-slate-500">
+            <div className="flex items-center gap-1 min-w-0 truncate">
+              <span className="font-medium shrink-0">สวัสดี</span>
+              <span aria-hidden="true" className="shrink-0">·</span>
+              <span className="font-bold text-[#0866D8] truncate">
+                {role === 'lender' ? 'ผู้ให้กู้' : `ผู้กู้ · ${borrowerCode}`}
+              </span>
+            </div>
+            {hasVerifiedId && (
+              <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 whitespace-nowrap shrink-0">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>ยืนยันตัวตนแล้ว</span>
+              </span>
+            )}
+          </div>
+
+          <h1 className="text-base sm:text-xl font-extrabold text-[#062B59] tracking-tight leading-snug">
+            <MarqueeText text={`คุณ ${fullName}`} />
+          </h1>
+
+          {emailDisplay && (
+            <div className="text-[11px] font-mono text-slate-500 truncate">{emailDisplay}</div>
+          )}
+        </div>
       </div>
 
       {/* Essential Profile Details Grid */}
