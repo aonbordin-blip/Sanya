@@ -33,7 +33,7 @@ export interface MessagingProviderAdapter {
 export function getMessagingIntegrationStatus(): MessagingChannelStatus {
   return {
     isConfigured: false,
-    providerName: 'SanyaTrust Contract Messaging Channel',
+    providerName: 'อุ่นใจ ให้ยืม Contract Messaging Channel',
     transportMode: 'none',
     integrationNotice:
       'พร้อมจุดเชื่อมต่อข้อความระหว่างคู่สัญญา (ยังไม่ได้เชื่อมต่อ Realtime Chat Provider ภายนอก — แสดงเฉพาะการแจ้งเตือนเหตุการณ์จริงของสัญญา)',

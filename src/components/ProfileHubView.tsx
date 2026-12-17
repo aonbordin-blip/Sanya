@@ -157,7 +157,7 @@ export const ProfileHubView: React.FC<ProfileHubViewProps> = ({
     },
     {
       id: 'about',
-      label: 'เกี่ยวกับ SanyaTrust',
+      label: 'เกี่ยวกับ อุ่นใจ ให้ยืม',
       subtitle: 'หลักกฎหมายไทย ป.พ.พ. 653–655 และขั้นตอนทำสัญญาโดยตรง',
       icon: Info,
     },

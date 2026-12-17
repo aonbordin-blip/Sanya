@@ -526,7 +526,7 @@ function MainApp() {
       <SanyaBrandSplash
         mode="loading"
         statusText="กำลังตรวจสอบสถานะการเข้าสู่ระบบ"
-        subText="กรุณารอสักครู่ ระบบกำลังเชื่อมต่อกับ SanyaTrust อย่างปลอดภัย..."
+        subText="กรุณารอสักครู่ ระบบกำลังเชื่อมต่อกับ อุ่นใจ ให้ยืม อย่างปลอดภัย..."
       />
     );
   }
@@ -600,7 +600,7 @@ function MainApp() {
       {legacyLinkNotice && (
         <div className="no-print bg-[#EAF4FF] border-b border-[#0866D8]/25 px-4 sm:px-6 py-2.5 text-xs text-[#062B59] flex items-center justify-between gap-3">
           <span>
-            SanyaTrust ใช้ระบบจัดทำสัญญาและส่งคำเชิญผู้กู้โดยตรง หากท่านเป็นผู้กู้ กรุณาขอรับลิงก์เชิญเฉพาะสัญญา (?invite=...) จากผู้ให้กู้ของท่าน
+            อุ่นใจ ให้ยืม ใช้ระบบจัดทำสัญญาและส่งคำเชิญผู้กู้โดยตรง หากท่านเป็นผู้กู้ กรุณาขอรับลิงก์เชิญเฉพาะสัญญา (?invite=...) จากผู้ให้กู้ของท่าน
           </span>
           <button
             type="button"

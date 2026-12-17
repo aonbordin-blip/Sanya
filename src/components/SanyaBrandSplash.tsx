@@ -34,12 +34,12 @@ export const SanyaBrandSplash: React.FC<SanyaBrandSplashProps> = ({
       ? 'กำลังเชื่อมต่อบัญชี Google'
       : mode === 'loading'
         ? 'กำลังเตรียมพื้นที่ปลอดภัยของคุณ'
-        : 'จัดการสัญญากู้ยืมอย่างมั่นใจ');
+        : 'สัญญาชัดเจน อุ่นใจทุกการยืม');
 
   const description =
     subText ||
     (mode === 'google-auth'
-      ? 'กรุณาเลือกบัญชี Google ในหน้าต่างยืนยันตัวตนเพื่อเข้าสู่ระบบ SanyaTrust'
+      ? 'กรุณาเลือกบัญชี Google ในหน้าต่างยืนยันตัวตนเพื่อเข้าสู่ระบบ อุ่นใจ ให้ยืม'
       : mode === 'loading'
         ? 'กำลังตรวจสอบสิทธิ์และซิงค์ข้อมูลสัญญาล่าสุดแบบเรียลไทม์'
         : 'ระบบจัดทำ ลงนาม และบริหารสัญญากู้ยืมเงินระหว่างบุคคลโดยตรง');
@@ -191,10 +191,10 @@ export const SanyaBrandSplash: React.FC<SanyaBrandSplashProps> = ({
             />
           ))}
 
-          {/* Floating SanyaTrust Emblem (Zero Border) */}
+          {/* Floating App Emblem (Zero Border) */}
           <motion.img
-            src="/app-icon.png?v=4"
-            alt="SanyaTrust"
+            src="/app-icon.png?v=5"
+            alt="อุ่นใจ ให้ยืม"
             animate={{ y: [0, -6, 0] }}
             transition={{ duration: 3.4, repeat: Infinity, ease: 'easeInOut' }}
             className="relative z-10 w-28 h-28 sm:w-32 sm:h-32 object-contain drop-shadow-[0_18px_36px_rgba(2,14,42,0.58)]"
@@ -204,8 +204,8 @@ export const SanyaBrandSplash: React.FC<SanyaBrandSplashProps> = ({
         {/* Brand Wordmark & Contextual Copy */}
         <div className="space-y-2.5">
           <div className="font-display text-4xl font-extrabold tracking-tight drop-shadow-xs">
-            <span className="text-white">Sanya</span>
-            <span className="text-[#F6C85F]">Trust</span>
+            <span className="text-white">อุ่นใจ </span>
+            <span className="text-[#F6C85F]">ให้ยืม</span>
           </div>
           <div className="w-20 h-1 bg-gradient-to-r from-transparent via-[#F6C85F] to-transparent rounded-full mx-auto" />
           <p className="text-base font-bold text-white/95">{headline}</p>

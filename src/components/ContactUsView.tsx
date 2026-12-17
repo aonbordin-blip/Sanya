@@ -115,7 +115,7 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
               <MarqueeText text="ติดต่อเรา" />
             </h2>
             <p className="text-xs text-sky-100">
-              <MarqueeText text="ศูนย์ช่วยเหลือและติดต่อทีมงาน SanyaTrust" />
+              <MarqueeText text="ศูนย์ช่วยเหลือและติดต่อทีมงาน อุ่นใจ ให้ยืม" />
             </p>
           </div>
         </div>

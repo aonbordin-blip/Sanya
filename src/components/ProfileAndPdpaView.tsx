@@ -189,7 +189,7 @@ export const ProfileAndPdpaView: React.FC<ProfileAndPdpaViewProps> = ({
   const handleExportBackupJson = () => {
     const backup = {
       exportedAt: new Date().toISOString(),
-      platform: 'SanyaTrust',
+      platform: 'อุ่นใจ ให้ยืม',
       profile,
       privatePiiMasked: pii,
       contracts,

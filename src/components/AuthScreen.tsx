@@ -262,16 +262,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const BrandLockup = ({ centered = true }: { centered?: boolean }) => (
     <div className={`flex flex-col ${centered ? 'items-center text-center' : 'items-start'}`}>
       <img
-        src="/app-icon.png?v=4"
-        alt="SanyaTrust"
+        src="/app-icon.png?v=5"
+        alt="อุ่นใจ ให้ยืม"
         className="w-16 h-16 object-contain sanya-icon-emblem mb-2.5"
       />
       <div className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight">
-        <span className="text-[#062B59]">Sanya</span>
-        <span className="text-[#E8B94F]">Trust</span>
+        <span className="text-[#062B59]">อุ่นใจ </span>
+        <span className="text-[#E8B94F]">ให้ยืม</span>
       </div>
       <p className="text-xs sm:text-sm font-semibold text-[#062B59]/80 mt-0.5">
-        จัดการสัญญากู้ยืมอย่างมั่นใจ
+        สัญญาชัดเจน อุ่นใจทุกการยืม
       </p>
     </div>
   );
@@ -285,7 +285,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             <Mail className="w-6 h-6 text-[#E8B94F] shrink-0" />
             <div>
               <h2 className="text-lg font-bold">กรุณายืนยันอีเมลของท่าน</h2>
-              <p className="text-xs text-sky-100">ขั้นตอนยืนยันตัวตนก่อนใช้งาน SanyaTrust</p>
+              <p className="text-xs text-sky-100">ขั้นตอนยืนยันตัวตนก่อนใช้งาน อุ่นใจ ให้ยืม</p>
             </div>
           </div>
 
@@ -364,16 +364,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         <div className="relative z-10 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <img
-              src="/app-icon.png?v=4"
-              alt="SanyaTrust"
+              src="/app-icon.png?v=5"
+              alt="อุ่นใจ ให้ยืม"
               className="w-11 h-11 object-contain sanya-icon-emblem shrink-0"
             />
             <div>
               <div className="font-display text-xl font-extrabold tracking-tight">
-                <span className="text-white">Sanya</span>
-                <span className="text-[#E8B94F]">Trust</span>
+                <span className="text-white">อุ่นใจ </span>
+                <span className="text-[#E8B94F]">ให้ยืม</span>
               </div>
-              <div className="text-xs text-sky-200">จัดการสัญญากู้ยืมอย่างมั่นใจ</div>
+              <div className="text-xs text-sky-200">สัญญาชัดเจน อุ่นใจทุกการยืม</div>
             </div>
           </div>
         </div>
@@ -407,7 +407,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         </div>
 
         <div className="relative z-10 text-xs text-sky-200/80">
-          แพลตฟอร์มบริหารสัญญากู้ยืมส่วนบุคคล · SanyaTrust
+          แพลตฟอร์มบริหารสัญญากู้ยืมส่วนบุคคล · อุ่นใจ ให้ยืม
         </div>
       </div>
 
@@ -432,11 +432,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   <MascotEmblem size="header" />
                   <div className="min-w-0">
                     <div className="font-display text-lg font-extrabold tracking-tight leading-none">
-                      <span className="text-white">Sanya</span>
-                      <span className="text-[#F6C85F]">Trust</span>
+                      <span className="text-white">อุ่นใจ </span>
+                      <span className="text-[#F6C85F]">ให้ยืม</span>
                     </div>
                     <p className="text-[11px] text-sky-100/95 mt-0.5 truncate">
-                      เชื่อมั่นได้...ในทุกการเงิน
+                      สัญญาชัดเจน อุ่นใจทุกการยืม
                     </p>
                   </div>
                 </div>
@@ -491,7 +491,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   <div className="col-span-5 h-full min-h-[196px] relative">
                     <img
                       src={heroAdvisorImg}
-                      alt="SanyaTrust บริหารสัญญากู้ยืม"
+                      alt="อุ่นใจ ให้ยืม บริหารสัญญากู้ยืม"
                       referrerPolicy="no-referrer"
                       className="absolute inset-0 w-full h-full object-cover object-top"
                     />
@@ -903,7 +903,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </div>
             <div className="text-xs text-slate-600 space-y-2 leading-relaxed">
               <p>
-                <strong>1. วัตถุประสงค์การจัดเก็บข้อมูล:</strong> SanyaTrust จัดเก็บชื่อ-นามสกุล เลขบัตรประชาชน ที่อยู่ เบอร์โทรศัพท์ และอีเมลเพื่อใช้จัดทำสัญญากู้ยืมเงินระหว่างบุคคล ยืนยันตัวตน และออกใบรับเงินระหว่างคู่สัญญาเท่านั้น
+                <strong>1. วัตถุประสงค์การจัดเก็บข้อมูล:</strong> อุ่นใจ ให้ยืม จัดเก็บชื่อ-นามสกุล เลขบัตรประชาชน ที่อยู่ เบอร์โทรศัพท์ และอีเมลเพื่อใช้จัดทำสัญญากู้ยืมเงินระหว่างบุคคล ยืนยันตัวตน และออกใบรับเงินระหว่างคู่สัญญาเท่านั้น
               </p>
               <p>
                 <strong>2. ความปลอดภัยของข้อมูล:</strong> ข้อมูลส่วนบุคคลถูกจัดเก็บภายใต้การยืนยันตัวตน Firebase Authentication และการควบคุมสิทธิ์เฉพาะเจ้าของบัญชีและคู่สัญญา พร้อมค่าแฮช SHA-256 ตรวจสอบความถูกต้องของเอกสาร

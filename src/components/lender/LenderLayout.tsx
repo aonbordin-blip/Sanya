@@ -383,10 +383,10 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
                 <MascotEmblem size="header" />
                 <div className="min-w-0">
                   <div className="text-sm font-extrabold tracking-tight leading-none">
-                    Sanya<span className="text-[#F5C758]">Trust</span>
+                    อุ่นใจ <span className="text-[#F5C758]">ให้ยืม</span>
                   </div>
                   <div className="text-[10px] text-sky-100/95 font-medium mt-0.5 truncate">
-                    เชื่อมั่นได้...ในทุกการเงิน
+                    สัญญาชัดเจน อุ่นใจทุกการยืม
                   </div>
                 </div>
               </button>

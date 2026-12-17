@@ -52,8 +52,8 @@ export const PdpaConsentModal: React.FC<PdpaConsentModalProps> = ({
       >
         <div className="royal-wave-header px-5 sm:px-6 py-5 text-white flex items-center gap-3.5">
           <img
-            src="/app-icon.png?v=4"
-            alt="SanyaTrust"
+            src="/app-icon.png?v=5"
+            alt="อุ่นใจ ให้ยืม"
             className="w-11 h-11 object-contain drop-shadow-[0_4px_12px_rgba(2,18,52,0.45)] shrink-0"
           />
           <div className="min-w-0">

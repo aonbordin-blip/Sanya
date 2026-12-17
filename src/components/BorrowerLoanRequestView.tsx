@@ -390,7 +390,7 @@ export const BorrowerLoanRequestView: React.FC<BorrowerLoanRequestViewProps> = (
           />
         </div>
         <div className="sm:col-span-7 p-5 space-y-1.5">
-          <div className="text-xs font-bold text-[#0D47B8]">SanyaTrust Personal Loan</div>
+          <div className="text-xs font-bold text-[#0D47B8]">อุ่นใจ ให้ยืม · สัญญากู้ยืมส่วนบุคคล</div>
           <h3 className="text-base sm:text-lg font-extrabold text-[#0F2547] leading-snug">
             เงินกู้ระหว่างบุคคล
             <br />

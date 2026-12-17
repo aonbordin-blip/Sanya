@@ -150,19 +150,19 @@ export const LenderSidebarNav: React.FC<LenderSidebarNavProps> = ({
           onClick={() => onNavigate('dashboard')}
           className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
         >
-          <div className="w-10 h-10 rounded-xl bg-white/14 border border-white/30 p-1 shadow-[0_6px_14px_-4px_rgba(2,16,44,0.5),inset_0_1px_0_rgba(255,255,255,0.45)] shrink-0 flex items-center justify-center">
+          <div className="w-10 h-10 rounded-xl bg-white/14 border border-white/30 p-0.5 shadow-[0_6px_14px_-4px_rgba(2,16,44,0.5),inset_0_1px_0_rgba(255,255,255,0.45)] shrink-0 flex items-center justify-center">
             <img
-              src="/app-icon.png?v=4"
-              alt="SanyaTrust"
-              className="w-full h-full object-contain"
+              src="/app-icon.png?v=5"
+              alt="อุ่นใจ ให้ยืม"
+              className="w-full h-full object-contain rounded-[10px]"
             />
           </div>
           <div className="min-w-0 flex-1">
             <div className="text-sm font-extrabold tracking-tight text-white leading-tight truncate">
-              SanyaTrust
+              อุ่นใจ <span className="text-[#F5C758]">ให้ยืม</span>
             </div>
-            <div className="text-[11px] text-[#F5C758] font-semibold truncate">
-              Lender Admin Portal
+            <div className="text-[10.5px] text-[#F5C758] font-semibold truncate">
+              สัญญาชัดเจน อุ่นใจทุกการยืม
             </div>
           </div>
         </button>

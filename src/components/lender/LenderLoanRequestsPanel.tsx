@@ -122,7 +122,7 @@ export const LenderLoanRequestsPanel: React.FC<LenderLoanRequestsPanelProps> = (
   const [monthlyCount, setMonthlyCount] = useState('12');
   const [contractDate, setContractDate] = useState(todayIso);
   const [contractTime, setContractTime] = useState(getCurrentTimeHHMM());
-  const [contractLocation, setContractLocation] = useState('กรุงเทพมหานคร (ออนไลน์ผ่าน SanyaTrust)');
+  const [contractLocation, setContractLocation] = useState('กรุงเทพมหานคร (ออนไลน์ผ่าน อุ่นใจ ให้ยืม)');
   const [disbursementDate, setDisbursementDate] = useState(todayIso);
   const [disbursementMethod, setDisbursementMethod] =
     useState<DisbursementMethod>('bank_transfer');

@@ -206,7 +206,7 @@ export async function buildContractPdfBuffer(input: ContractPdfInput): Promise<B
     bufferPages: true,
     info: {
       Title: `สัญญากู้ยืมเงิน ${contract.contractNumber}`,
-      Author: 'SanyaTrust Platform',
+      Author: 'อุ่นใจ ให้ยืม',
       Subject: 'สัญญากู้ยืมเงินส่วนบุคคล',
     },
   });
@@ -915,7 +915,7 @@ export async function buildContractPdfBuffer(input: ContractPdfInput): Promise<B
     }
   }
 
-  applyFootersToAllPages(doc, hasSarabun, `เอกสารอิเล็กทรอนิกส์ SanyaTrust · เลขที่สัญญา ${contract.contractNumber}`);
+  applyFootersToAllPages(doc, hasSarabun, `เอกสารอิเล็กทรอนิกส์ อุ่นใจ ให้ยืม · เลขที่สัญญา ${contract.contractNumber}`);
 
   doc.end();
   return bufferPromise;
@@ -941,7 +941,7 @@ export async function buildReceiptPdfBuffer(input: ReceiptPdfInput): Promise<Buf
     bufferPages: true,
     info: {
       Title: `ใบรับเงิน ${payment.receiptNumber || payment.id}`,
-      Author: 'SanyaTrust Platform',
+      Author: 'อุ่นใจ ให้ยืม',
     },
   });
 
@@ -977,7 +977,7 @@ export async function buildReceiptPdfBuffer(input: ReceiptPdfInput): Promise<Buf
 
   const leftW = pageWidth - qrSize - 34;
   setFontBold();
-  doc.fontSize(7.6).fillColor(COLOR_GOLD).text('SANYATRUST · OFFICIAL PAYMENT RECEIPT', leftMargin + 15, bannerY + 13, {
+  doc.fontSize(7.6).fillColor(COLOR_GOLD).text('อุ่นใจ ให้ยืม · OFFICIAL PAYMENT RECEIPT', leftMargin + 15, bannerY + 13, {
     width: leftW,
     lineBreak: false,
   });
@@ -1131,7 +1131,7 @@ export async function buildReceiptPdfBuffer(input: ReceiptPdfInput): Promise<Buf
   doc.fontSize(8.5).fillColor(COLOR_NAVY).text('คำรับรองเอกสารอิเล็กทรอนิกส์', leftMargin + 12, noteBoxY + 7);
   setFontRegular();
   doc.fontSize(8.2).fillColor(COLOR_MUTED).text(
-    `ใบรับเงินอิเล็กทรอนิกส์ฉบับนี้ออกโดยระบบ SanyaTrust เพื่อเป็นหลักฐานยืนยันว่าผู้ให้กู้ได้ตรวจสอบและได้รับชำระเงินตามสัญญากู้ยืมเงินเลขที่ ${contract.contractNumber} เรียบร้อยแล้ว`,
+    `ใบรับเงินอิเล็กทรอนิกส์ฉบับนี้ออกโดยระบบ อุ่นใจ ให้ยืม เพื่อเป็นหลักฐานยืนยันว่าผู้ให้กู้ได้ตรวจสอบและได้รับชำระเงินตามสัญญากู้ยืมเงินเลขที่ ${contract.contractNumber} เรียบร้อยแล้ว`,
     leftMargin + 12,
     noteBoxY + 21,
     { width: pageWidth - 24, lineGap: 2 }
@@ -1141,7 +1141,7 @@ export async function buildReceiptPdfBuffer(input: ReceiptPdfInput): Promise<Buf
   applyFootersToAllPages(
     doc,
     hasSarabun,
-    `ใบรับเงินอิเล็กทรอนิกส์ SanyaTrust · ${payment.receiptNumber || payment.id}`
+    `ใบรับเงินอิเล็กทรอนิกส์ อุ่นใจ ให้ยืม · ${payment.receiptNumber || payment.id}`
   );
 
   doc.end();

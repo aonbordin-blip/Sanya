@@ -190,13 +190,13 @@ export async function verifySignerWithBiometric(params: {
       publicKey: {
         challenge: challengeBytes,
         rp: {
-          name: 'SanyaTrust',
+          name: 'อุ่นใจ ให้ยืม',
           id: rpId,
         },
         user: {
           id: uidBytes,
           name: `${params.role}-${params.uid.slice(0, 12)}`,
-          displayName: (params.signerName || 'ผู้ลงนาม SanyaTrust').slice(0, 64),
+          displayName: (params.signerName || 'ผู้ลงนาม อุ่นใจ ให้ยืม').slice(0, 64),
         },
         pubKeyCredParams: [
           { alg: -7, type: 'public-key' },

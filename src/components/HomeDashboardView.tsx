@@ -340,7 +340,7 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
         >
           <img
             src={heroShieldBannerImg}
-            alt="SanyaTrust จัดการสัญญากู้ยืมอย่างมั่นใจ"
+            alt="อุ่นใจ ให้ยืม จัดการสัญญากู้ยืมอย่างมั่นใจ"
             referrerPolicy="no-referrer"
             className="absolute inset-0 w-full h-full object-cover object-right opacity-30"
           />

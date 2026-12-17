@@ -13,7 +13,7 @@ const SIZE_CLASSES: Record<NonNullable<MascotEmblemProps['size']>, string> = {
 
 export const MascotEmblem: React.FC<MascotEmblemProps> = ({
   size = 'header',
-  alt = 'SanyaTrust',
+  alt = 'อุ่นใจ ให้ยืม',
   className = '',
 }) => {
   return (

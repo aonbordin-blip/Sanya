@@ -15,9 +15,9 @@ export default defineConfig(() => {
         includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'app-icon.png'],
         manifest: {
           id: '/',
-          name: 'SanyaTrust — สัญญากู้ยืมเงินออนไลน์',
-          short_name: 'SanyaTrust',
-          description: 'แพลตฟอร์มจัดทำและบริหารสัญญากู้ยืมเงินส่วนบุคคลตามกฎหมายไทย',
+          name: 'อุ่นใจ ให้ยืม — สัญญาชัดเจน อุ่นใจทุกการยืม',
+          short_name: 'อุ่นใจ ให้ยืม',
+          description: 'อุ่นใจ ให้ยืม — สัญญาชัดเจน อุ่นใจทุกการยืม แพลตฟอร์มจัดทำและบริหารสัญญากู้ยืมเงินส่วนบุคคลตามกฎหมายไทย',
           theme_color: '#062B59',
           background_color: '#062B59',
           display: 'standalone',
@@ -25,19 +25,19 @@ export default defineConfig(() => {
           scope: '/',
           icons: [
             {
-              src: '/pwa-192x192.png?v=4',
+              src: '/pwa-192x192.png?v=5',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png?v=4',
+              src: '/pwa-512x512.png?v=5',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png?v=4',
+              src: '/pwa-maskable-512x512.png?v=5',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',

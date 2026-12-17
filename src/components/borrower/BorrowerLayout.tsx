@@ -324,10 +324,10 @@ export const BorrowerLayout: React.FC<BorrowerLayoutProps> = ({
             <MascotEmblem size="header" />
             <div className="min-w-0 flex-1">
               <span className="font-extrabold text-sm tracking-tight block leading-none">
-                Sanya<span className="text-[#F5C758]">Trust</span>
+                อุ่นใจ <span className="text-[#F5C758]">ให้ยืม</span>
               </span>
               <span className="text-[10px] text-sky-100/95 font-medium block mt-0.5 truncate">
-                เชื่อมั่นได้...ในทุกการเงิน
+                สัญญาชัดเจน อุ่นใจทุกการยืม
               </span>
             </div>
           </button>
@@ -370,10 +370,10 @@ export const BorrowerLayout: React.FC<BorrowerLayoutProps> = ({
             <MascotEmblem size="desktop-header" />
             <div className="min-w-0 flex-1">
               <span className="font-extrabold text-sm tracking-tight block leading-none">
-                SanyaTrust
+                อุ่นใจ <span className="text-[#F5C758]">ให้ยืม</span>
               </span>
               <span className="text-[10px] text-teal-200 font-semibold block mt-0.5 min-w-0">
-                <MarqueeText text={`บัญชีผู้กู้ · ${borrowerName}`} />
+                <MarqueeText text={`สัญญาชัดเจน อุ่นใจทุกการยืม · ${borrowerName}`} />
               </span>
             </div>
           </button>

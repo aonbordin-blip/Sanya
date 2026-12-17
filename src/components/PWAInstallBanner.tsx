@@ -47,7 +47,7 @@ export const PWAInstallButton: React.FC = () => {
             >
               <div className="w-10 h-1.5 bg-slate-400/50 rounded-full mx-auto sm:hidden" />
               <h3 className="text-base font-bold text-[#0F2547]">
-                ติดตั้งแอป SanyaTrust บน iPhone / iPad
+                ติดตั้งแอป อุ่นใจ ให้ยืม บน iPhone / iPad
               </h3>
               <ol className="text-xs text-slate-700 space-y-2 list-decimal pl-4 leading-relaxed">
                 <li>

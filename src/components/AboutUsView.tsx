@@ -28,10 +28,10 @@ export const AboutUsView: React.FC<AboutUsViewProps> = ({ onBack }) => {
           </button>
           <div className="min-w-0 flex-1">
             <h2 className="text-lg sm:text-xl font-bold">
-              <MarqueeText text="เกี่ยวกับ SanyaTrust" />
+              <MarqueeText text="เกี่ยวกับ อุ่นใจ ให้ยืม" />
             </h2>
             <p className="text-xs text-sky-100">
-              <MarqueeText text="ระบบจัดทำและบริหารสัญญากู้ยืมเงินระหว่างบุคคลโดยตรง" />
+              <MarqueeText text="สัญญาชัดเจน อุ่นใจทุกการยืม" />
             </p>
           </div>
         </div>
@@ -41,13 +41,13 @@ export const AboutUsView: React.FC<AboutUsViewProps> = ({ onBack }) => {
       {/* Brand Identity Summary */}
       <div className="glass-card rounded-3xl p-5 sm:p-6 flex items-start gap-4">
         <img
-          src="/app-icon.png?v=4"
-          alt="SanyaTrust"
+          src="/app-icon.png?v=5"
+          alt="อุ่นใจ ให้ยืม"
           className="w-14 h-14 object-contain shrink-0 sanya-icon-emblem"
         />
         <div className="space-y-1.5">
           <h3 className="text-base sm:text-lg font-extrabold text-[#062B59]">
-            SanyaTrust · จัดการสัญญากู้ยืมอย่างมั่นใจ
+            อุ่นใจ ให้ยืม · สัญญาชัดเจน อุ่นใจทุกการยืม
           </h3>
           <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
             ระบบจัดทำสัญญากู้ยืมเงินระหว่างบุคคลที่รู้จักกันโดยตรง (Direct P2P Contract Management) ไม่ใช่แพลตฟอร์มนายหน้าหรือตลาดจับคู่สินเชื่อ ออกแบบให้โปร่งใสและตรวจสอบได้ทุกขั้นตอน ตั้งแต่การสร้างสัญญา ส่งลิงก์เชิญผู้กู้ ยืนยันตัวตน ลงนามอิเล็กทรอนิกส์ 2 ฝ่าย บันทึกหลักฐานโอนเงิน แนบสลิปชำระรายงวด จนถึงการปิดบัญชีและดาวน์โหลดเอกสาร PDF ทางการ
