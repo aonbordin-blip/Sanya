@@ -750,23 +750,39 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
 
           {/* Interactive Selected Month Summary Strip */}
           {focusedMonth && (
-            <div className="grid grid-cols-3 gap-2.5 p-3 rounded-2xl bg-[#F5F8FC] border border-slate-200 text-xs">
-              <div>
-                <div className="text-[11px] text-slate-500">เดือน {focusedMonth.label} · ครบกำหนด</div>
-                <div className="font-mono font-bold text-[#062B59] tabular-nums mt-0.5">
-                  {formatCurrencyTHB(focusedMonth.scheduledDue)} ฿
-                </div>
+            <div className="rounded-2xl bg-[#F5F8FC] border border-slate-200/80 p-3.5 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200/70">
+                <span className="text-[11px] font-bold text-[#062B59]">
+                  สรุปเดือน {focusedMonth.label}
+                </span>
+                <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                  รับรวม {formatCurrencyTHB(focusedMonth.paidTotal)} ฿
+                </span>
               </div>
-              <div>
-                <div className="text-[11px] text-slate-500">เงินต้นรับจริง</div>
-                <div className="font-mono font-bold text-[#0866D8] tabular-nums mt-0.5">
-                  {formatCurrencyTHB(focusedMonth.paidPrincipal)} ฿
+              <div className="grid grid-cols-3 divide-x divide-slate-200/80">
+                <div className="pr-2 min-w-0">
+                  <div className="text-[11px] text-slate-500 font-medium whitespace-nowrap truncate">
+                    ครบกำหนด
+                  </div>
+                  <div className="font-mono font-bold text-[#062B59] tabular-nums mt-0.5 text-xs sm:text-sm truncate">
+                    {formatCurrencyTHB(focusedMonth.scheduledDue)} ฿
+                  </div>
                 </div>
-              </div>
-              <div>
-                <div className="text-[11px] text-slate-500">ดอกเบี้ยรับจริง</div>
-                <div className="font-mono font-bold text-emerald-700 tabular-nums mt-0.5">
-                  {formatCurrencyTHB(focusedMonth.paidInterest)} ฿
+                <div className="px-2 min-w-0">
+                  <div className="text-[11px] text-slate-500 font-medium whitespace-nowrap truncate">
+                    เงินต้นรับจริง
+                  </div>
+                  <div className="font-mono font-bold text-[#0866D8] tabular-nums mt-0.5 text-xs sm:text-sm truncate">
+                    {formatCurrencyTHB(focusedMonth.paidPrincipal)} ฿
+                  </div>
+                </div>
+                <div className="pl-2 min-w-0">
+                  <div className="text-[11px] text-slate-500 font-medium whitespace-nowrap truncate">
+                    ดอกเบี้ยรับจริง
+                  </div>
+                  <div className="font-mono font-bold text-emerald-700 tabular-nums mt-0.5 text-xs sm:text-sm truncate">
+                    {formatCurrencyTHB(focusedMonth.paidInterest)} ฿
+                  </div>
                 </div>
               </div>
             </div>
