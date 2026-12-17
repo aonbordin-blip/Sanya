@@ -455,7 +455,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               </div>
             </div>
 
-            <div className="relative z-10 -mt-6 flex-1 flex flex-col max-w-md mx-auto w-full px-5 pb-8">
+            <div className="relative z-10 flex-1 flex flex-col justify-evenly gap-5 max-w-md mx-auto w-full px-5 pt-3 pb-8">
               {/* Auto-Rotating Frosted Glass Service Showcase Card */}
               <motion.div
                 initial={{ opacity: 0, y: 14 }}
@@ -572,7 +572,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.36, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
-                className="flex-1 flex flex-col justify-center pt-6 pb-2 space-y-3"
+                className="space-y-3"
               >
                 <button
                   type="button"
