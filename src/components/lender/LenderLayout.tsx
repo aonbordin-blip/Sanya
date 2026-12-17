@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   BarChart3,
   Bell,
-  Calculator,
   ClipboardList,
   FileCheck2,
   FilePlus2,
@@ -12,7 +12,6 @@ import {
   Home,
   Landmark,
   LayoutDashboard,
-  LogOut,
   Menu,
   MessageSquare,
   Receipt,
@@ -20,7 +19,6 @@ import {
   Settings,
   UserCircle,
   Users,
-  X,
 } from 'lucide-react';
 import {
   cancelContractByLender,
@@ -65,6 +63,7 @@ import { LenderDashboardView } from './LenderDashboardView';
 import { LenderLoanRequestsPanel } from './LenderLoanRequestsPanel';
 import { LenderPaymentsView } from './LenderPaymentsView';
 import { LenderSchedulesView } from './LenderSchedulesView';
+import { LenderSidebarNav } from './LenderSidebarNav';
 import { LenderSystemSettingsView } from './LenderSystemSettingsView';
 
 export type LenderMenuRoute =
@@ -241,109 +240,6 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
     else if (sub === 'contact') handleNavigate('contact');
   };
 
-  const SidebarNavContent = () => (
-    <div className="flex flex-col h-full bg-[#062B59] text-white">
-      {/* Brand */}
-      <div className="px-5 py-5 border-b border-white/10 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <img
-            src="/app-icon.png?v=4"
-            alt="SanyaTrust"
-            className="w-10 h-10 object-contain drop-shadow-[0_4px_12px_rgba(2,18,52,0.45)] shrink-0"
-          />
-          <div className="min-w-0 flex-1">
-            <div className="text-sm font-extrabold tracking-tight">
-              <MarqueeText text="SanyaTrust" />
-            </div>
-            <div className="text-[11px] text-[#E8B94F] font-semibold">
-              <MarqueeText text="Lender Admin Portal" />
-            </div>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => setMobileMenuOpen(false)}
-          className="lg:hidden min-w-[36px] min-h-[36px] rounded-xl hover:bg-white/10 flex items-center justify-center cursor-pointer"
-          aria-label="ปิดเมนู"
-        >
-          <X className="w-4 h-4" />
-        </button>
-      </div>
-
-      {/* 12 Admin Menus */}
-      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const active =
-            route === item.id ||
-            (item.id === 'profile' &&
-              ['personal-info', 'notification-settings', 'faq', 'about', 'contact'].includes(
-                route
-              ));
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => handleNavigate(item.id)}
-              className={`w-full min-h-[44px] px-3.5 rounded-xl flex items-center justify-between gap-2 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                active
-                  ? 'bg-[#0866D8] text-white shadow-sm'
-                  : 'text-sky-100/90 hover:bg-white/10 hover:text-white'
-              }`}
-            >
-              <span className="flex items-center gap-2.5 min-w-0 flex-1">
-                <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#E8B94F]' : 'text-sky-200'}`} />
-                <span className="min-w-0 flex-1 text-left">
-                  <MarqueeText text={item.label} />
-                </span>
-              </span>
-              {item.badge !== undefined && item.badge > 0 && (
-                <span className="px-2 py-0.5 rounded-lg bg-[#E8B94F] text-[#062B59] text-[10px] font-extrabold font-mono tabular-nums">
-                  {item.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
-
-        <div className="pt-2 mt-2 border-t border-white/10">
-          <button
-            type="button"
-            onClick={() => handleNavigate('calculator')}
-            className={`w-full min-h-[44px] px-3.5 rounded-xl flex items-center gap-2.5 text-xs font-semibold transition-colors cursor-pointer ${
-              route === 'calculator'
-                ? 'bg-[#0866D8] text-white'
-                : 'text-sky-100/90 hover:bg-white/10 hover:text-white'
-            }`}
-          >
-            <Calculator className="w-4 h-4 shrink-0 text-sky-200" />
-            <span>เครื่องมือคำนวณดอกเบี้ย</span>
-          </button>
-        </div>
-      </nav>
-
-      {/* Account Footer */}
-      <div className="p-4 border-t border-white/10 space-y-2.5">
-        <div className="min-w-0">
-          <div className="text-xs font-bold">
-            <MarqueeText text={lenderName} />
-          </div>
-          <div className="text-[11px] text-sky-200/80">
-            <MarqueeText text={user.email || ''} />
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={onSignOut}
-          className="w-full min-h-[42px] px-3 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold text-white flex items-center justify-center gap-2 cursor-pointer"
-        >
-          <LogOut className="w-4 h-4" />
-          <span>ออกจากระบบ</span>
-        </button>
-      </div>
-    </div>
-  );
-
   const totalUnreadAlerts = unreadNotificationsCount + pendingLoanRequestsCount;
 
   const mobileBottomTabs = [
@@ -416,25 +312,56 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
         }}
       />
 
-      {/* Desktop Fixed Sidebar */}
-      <aside className="hidden lg:block w-[264px] shrink-0 sticky top-0 h-screen">
-        <SidebarNavContent />
+      {/* Desktop Fixed Liquid-Glass Sidebar */}
+      <aside className="hidden lg:block w-[268px] shrink-0 sticky top-0 h-screen z-30">
+        <LenderSidebarNav
+          variant="desktop"
+          route={route}
+          navItems={navItems}
+          lenderName={lenderName}
+          userEmail={user.email || ''}
+          photoURL={user.photoURL}
+          onNavigate={handleNavigate}
+          onSignOut={onSignOut}
+        />
       </aside>
 
-      {/* Mobile Drawer */}
-      {mobileMenuOpen && (
-        <div
-          className="fixed inset-0 z-50 lg:hidden bg-slate-900/50 backdrop-blur-xs flex"
-          onClick={() => setMobileMenuOpen(false)}
-        >
-          <div
-            className="w-72 max-w-[85vw] h-full shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
+      {/* Animated Frosted-Glass Mobile Drawer */}
+      <AnimatePresence>
+        {mobileMenuOpen && (
+          <motion.div
+            key="lender-mobile-drawer-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.22 }}
+            className="fixed inset-0 z-50 lg:hidden bg-[#031530]/45 backdrop-blur-md flex"
+            onClick={() => setMobileMenuOpen(false)}
           >
-            <SidebarNavContent />
-          </div>
-        </div>
-      )}
+            <motion.div
+              key="lender-mobile-drawer-panel"
+              initial={{ x: '-100%', opacity: 0.7 }}
+              animate={{ x: 0, opacity: 1 }}
+              exit={{ x: '-100%', opacity: 0.7 }}
+              transition={{ type: 'spring', stiffness: 360, damping: 34 }}
+              className="w-[292px] max-w-[84vw] h-full shadow-[24px_0_60px_-12px_rgba(3,16,44,0.72)]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <LenderSidebarNav
+                variant="mobile"
+                route={route}
+                navItems={navItems}
+                lenderName={lenderName}
+                userEmail={user.email || ''}
+                photoURL={user.photoURL}
+                onNavigate={handleNavigate}
+                onCloseMobile={() => setMobileMenuOpen(false)}
+                onSignOut={onSignOut}
+              />
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
