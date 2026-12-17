@@ -18,8 +18,8 @@ export default defineConfig(() => {
           name: 'SanyaTrust — สัญญากู้ยืมเงินออนไลน์',
           short_name: 'SanyaTrust',
           description: 'แพลตฟอร์มจัดทำและบริหารสัญญากู้ยืมเงินส่วนบุคคลตามกฎหมายไทย',
-          theme_color: '#F0F7FF',
-          background_color: '#F8FBFF',
+          theme_color: '#062B59',
+          background_color: '#062B59',
           display: 'standalone',
           start_url: '/',
           scope: '/',
@@ -88,9 +88,35 @@ export default defineConfig(() => {
         },
         devOptions: {
           enabled: true,
-          type: 'module',
         },
       }),
+      // In dev environments with HMR disabled (e.g. DISABLE_HMR=true), vite-plugin-pwa's
+      // injected register-dev-sw module calls import.meta.hot.send() on a disconnected
+      // HMR client, triggering SendBeforeConnectError. Strip that HMR-only script while
+      // preserving /manifest.webmanifest serving in dev and full SW generation in builds.
+      (() => {
+        let hmrDisabled = process.env.DISABLE_HMR === 'true';
+        return {
+          name: 'pwa-disable-hmr-dev-sw-script',
+          apply: 'serve' as const,
+          enforce: 'post' as const,
+          configResolved(config: {server: {hmr?: boolean | object}}) {
+            hmrDisabled = config.server.hmr === false;
+          },
+          transformIndexHtml: {
+            order: 'post' as const,
+            handler(html: string): string {
+              if (!hmrDisabled) {
+                return html;
+              }
+              return html.replace(
+                /<script\s+id="vite-plugin-pwa:register-dev-sw"[\s\S]*?<\/script>\s*/i,
+                '',
+              );
+            },
+          },
+        };
+      })(),
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

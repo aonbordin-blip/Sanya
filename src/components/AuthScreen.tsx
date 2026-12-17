@@ -13,7 +13,6 @@ import {
 import {
   AlertCircle,
   ArrowLeft,
-  ArrowRight,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -33,6 +32,7 @@ import {
 import heroAdvisorImg from '../assets/images/hero_advisor_trust_1797419212175.jpg';
 import { auth, googleProvider } from '../lib/firebase';
 import { RoyalWaveBackdrop } from './RoyalWaveBanner';
+import { SanyaBrandSplash } from './SanyaBrandSplash';
 
 export const PENDING_SIGNUP_STORAGE_KEY = 'sanyatrust_pending_signup_v1';
 
@@ -93,6 +93,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [showPdpaModal, setShowPdpaModal] = useState(false);
 
   const [loading, setLoading] = useState(false);
+  const [googleConnecting, setGoogleConnecting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
@@ -100,7 +101,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     if (step !== 'splash') return;
     const timer = window.setTimeout(() => {
       setStep('welcome');
-    }, 1500);
+    }, 1800);
     return () => window.clearTimeout(timer);
   }, [step]);
 
@@ -122,6 +123,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     setErrorMsg(null);
     setInfoMsg(null);
     setLoading(true);
+    setGoogleConnecting(true);
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err: any) {
@@ -137,6 +139,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         setErrorMsg(`ไม่สามารถเข้าสู่ระบบด้วย Google ได้: ${err?.message || code}`);
       }
     } finally {
+      setGoogleConnecting(false);
       setLoading(false);
     }
   };
@@ -340,44 +343,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
   // SCREEN A: Splash Screen
   if (step === 'splash') {
-    return (
-      <div className="min-h-dvh flex flex-col items-center justify-center p-6 bg-gradient-to-br from-[#062B59] via-[#093D7E] to-[#0866D8] text-white relative overflow-hidden">
-        <div className="relative z-10 flex flex-col items-center text-center max-w-sm space-y-5">
-          <div className="relative flex items-center justify-center">
-            <div
-              className="absolute inset-0 rounded-full bg-sky-300/35 blur-2xl scale-110"
-              aria-hidden="true"
-            />
-            <img
-              src="/app-icon.png?v=4"
-              alt="SanyaTrust"
-              className="relative w-28 h-28 object-contain drop-shadow-[0_18px_36px_rgba(2,18,52,0.5)]"
-            />
-          </div>
-          <div className="space-y-2">
-            <div className="font-display text-4xl font-extrabold tracking-tight">
-              <span className="text-white">Sanya</span>
-              <span className="text-[#E8B94F]">Trust</span>
-            </div>
-            <div className="w-16 h-1 bg-[#E8B94F] rounded-full mx-auto" />
-            <p className="text-base font-semibold text-sky-100">
-              จัดการสัญญากู้ยืมอย่างมั่นใจ
-            </p>
-            <p className="text-xs text-sky-200/90 leading-relaxed">
-              ระบบจัดทำ ลงนาม และบริหารสัญญากู้ยืมเงินระหว่างบุคคลโดยตรง
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setStep('welcome')}
-            className="mt-2 px-7 min-h-[46px] rounded-2xl bg-white text-[#062B59] hover:bg-[#EAF4FF] text-sm font-bold inline-flex items-center gap-2 shadow-lg cursor-pointer transition-colors"
-          >
-            <span>เริ่มต้นใช้งาน</span>
-            <ArrowRight className="w-4 h-4 text-[#0866D8]" />
-          </button>
-        </div>
-      </div>
-    );
+    return <SanyaBrandSplash mode="splash" onContinue={() => setStep('welcome')} />;
   }
 
   return (
@@ -975,6 +941,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </button>
           </div>
         </div>
+      )}
+      {googleConnecting && (
+        <SanyaBrandSplash
+          mode="google-auth"
+          overlay={true}
+          onCancel={() => setGoogleConnecting(false)}
+        />
       )}
     </div>
   );

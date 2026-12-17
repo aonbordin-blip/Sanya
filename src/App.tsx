@@ -7,6 +7,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { LenderLayout } from './components/lender/LenderLayout';
 import { OfflineIndicator } from './components/PWAInstallBanner';
 import { RtdbPermissionGuide } from './components/RtdbPermissionGuide';
+import { SanyaBrandSplash } from './components/SanyaBrandSplash';
 import { clearAppCaches } from './main';
 import { auth, formatFirestoreErrorMessage } from './lib/firebase';
 import {
@@ -429,14 +430,11 @@ function MainApp() {
 
   if (!authReady) {
     return (
-      <div className="min-h-dvh flex items-center justify-center p-4 bg-[#F5F8FC]">
-        <div className="bg-white rounded-3xl px-8 py-7 text-center space-y-3 shadow-lg border border-slate-200/80">
-          <div className="w-8 h-8 border-2 border-[#0866D8] border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-xs font-medium text-slate-700">
-            กำลังตรวจสอบสถานะการเข้าสู่ระบบ...
-          </p>
-        </div>
-      </div>
+      <SanyaBrandSplash
+        mode="loading"
+        statusText="กำลังตรวจสอบสถานะการเข้าสู่ระบบ"
+        subText="กรุณารอสักครู่ ระบบกำลังเชื่อมต่อกับ SanyaTrust อย่างปลอดภัย..."
+      />
     );
   }
 
@@ -461,19 +459,16 @@ function MainApp() {
 
   if (!roleResolved) {
     return (
-      <div className="min-h-dvh flex items-center justify-center p-4 bg-[#F5F8FC]">
-        <div className="bg-white rounded-3xl px-8 py-7 text-center space-y-3 shadow-lg border border-slate-200/80">
-          <div className="w-8 h-8 border-2 border-[#0866D8] border-t-transparent rounded-full animate-spin mx-auto" />
-          <p className="text-xs font-medium text-slate-700">
-            กำลังตรวจสอบสิทธิ์การใช้งานและเตรียมพื้นที่ของคุณ...
-          </p>
-        </div>
-      </div>
+      <SanyaBrandSplash
+        mode="loading"
+        statusText="กำลังเตรียมพื้นที่ปลอดภัยของคุณ"
+        subText="กำลังตรวจสอบสิทธิ์บัญชีและซิงค์ข้อมูลสัญญากู้ยืมล่าสุด..."
+      />
     );
   }
 
   return (
-    <div className="min-h-dvh flex flex-col bg-[#F5F8FC]">
+    <div className="min-h-dvh flex flex-col bg-transparent">
       {sessionWarning && (
         <div className="no-print bg-amber-50 border-b border-amber-200 px-4 sm:px-6 py-2.5 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-3">
           <span>

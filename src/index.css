@@ -505,6 +505,90 @@
   transform: scale(0.975);
 }
 
+@keyframes sanya-aurora-drift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.72;
+  }
+  50% {
+    transform: translate3d(18px, -14px, 0) scale(1.08);
+    opacity: 1;
+  }
+}
+
+@keyframes sanya-orbit-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes sanya-orbit-spin-rev {
+  from {
+    transform: rotate(360deg);
+  }
+  to {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes sanya-pulse-sonar {
+  0% {
+    transform: scale(0.78);
+    opacity: 0.65;
+  }
+  100% {
+    transform: scale(1.26);
+    opacity: 0;
+  }
+}
+
+@keyframes sanya-bar-glide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.sanya-aurora-orb {
+  animation: sanya-aurora-drift 8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.sanya-aurora-orb-delayed {
+  animation: sanya-aurora-drift 10s ease-in-out 2.2s infinite reverse;
+  will-change: transform, opacity;
+}
+
+.sanya-orbit-cw {
+  animation: sanya-orbit-spin 11s linear infinite;
+  will-change: transform;
+}
+
+.sanya-orbit-ccw {
+  animation: sanya-orbit-spin-rev 16s linear infinite;
+  will-change: transform;
+}
+
+.sanya-pulse-ring {
+  animation: sanya-pulse-sonar 2.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.sanya-pulse-ring-delayed {
+  animation: sanya-pulse-sonar 2.8s cubic-bezier(0.16, 1, 0.3, 1) 1.4s infinite;
+  will-change: transform, opacity;
+}
+
+.sanya-loading-bar {
+  animation: sanya-bar-glide 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   button:not(:disabled):active,
   [role="button"]:not([aria-disabled="true"]):active {
@@ -530,6 +614,15 @@
   .sanya-card-interactive:hover,
   .sanya-card-interactive:active {
     transform: none;
+  }
+  .sanya-aurora-orb,
+  .sanya-aurora-orb-delayed,
+  .sanya-orbit-cw,
+  .sanya-orbit-ccw,
+  .sanya-pulse-ring,
+  .sanya-pulse-ring-delayed,
+  .sanya-loading-bar {
+    animation: none;
   }
 }
 
