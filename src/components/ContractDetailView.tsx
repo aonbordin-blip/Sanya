@@ -9,12 +9,14 @@ import {
   Banknote,
   Calculator,
   Calendar,
+  Check,
   CheckCircle2,
   Clock,
   Copy,
   Download,
   EyeOff,
   FileCheck2,
+  FileImage,
   FilePenLine,
   FileText,
   Fingerprint,
@@ -233,6 +235,7 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
   const [transferRef, setTransferRef] = useState('');
   const [transferNote, setTransferNote] = useState('');
   const [transferSlipDataUrl, setTransferSlipDataUrl] = useState('');
+  const [copiedDisbursementAcc, setCopiedDisbursementAcc] = useState(false);
 
   // Lender cancel / delete modals
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
@@ -2368,23 +2371,30 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
 
           {/* Disbursement Status & Lender Transfer Confirmation Panel */}
           {contract.status !== 'draft' && (
-            <div className="no-print max-w-4xl mx-auto glass-panel rounded-3xl p-5 sm:p-6 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200/60">
-                <div className="flex items-center gap-2.5 text-[#0F2547]">
-                  <Landmark className="w-5 h-5 text-[#0284C7] shrink-0" />
-                  <div>
-                    <h3 className="text-base font-bold">
-                      สถานะการโอนเงินกู้ให้ผู้กู้ (Disbursement)
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.25, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
+              className="no-print max-w-4xl mx-auto glass-panel rounded-3xl p-4 sm:p-6 space-y-4"
+            >
+              {/* Clean Header */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3.5 border-b border-slate-200/70">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#062B59] to-[#0866D8] text-white flex items-center justify-center shrink-0 shadow-xs">
+                    <Landmark className="w-5 h-5 text-[#E8B94F]" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm sm:text-base font-extrabold text-[#062B59] leading-snug">
+                      สถานะการโอนเงินกู้ให้ผู้กู้
                     </h3>
-                    {contract.borrowerReceivingAccount && (
-                      <p className="text-xs text-slate-600 mt-0.5 font-mono">
-                        บัญชีรับเงินของผู้กู้: {contract.borrowerReceivingAccount}
-                      </p>
-                    )}
+                    <p className="text-[11px] text-slate-500">
+                      ตรวจสอบบัญชีรับเงินและบันทึกหลักฐานการส่งมอบเงินกู้
+                    </p>
                   </div>
                 </div>
-                <span
-                  className={`text-xs font-bold whitespace-nowrap ${
+
+                <div
+                  className={`inline-flex items-center gap-1.5 text-xs font-bold whitespace-nowrap shrink-0 ${
                     contract.disbursementStatus === 'transferred'
                       ? 'text-emerald-700'
                       : contract.status === 'active'
@@ -2392,59 +2402,152 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                         : 'text-slate-600'
                   }`}
                 >
-                  {contract.disbursementStatus === 'transferred'
-                    ? DISBURSEMENT_TRANSFER_LABELS.transferred
-                    : contract.status === 'active'
-                      ? DISBURSEMENT_TRANSFER_LABELS.awaiting_transfer
-                      : DISBURSEMENT_TRANSFER_LABELS.not_ready}
-                </span>
+                  {contract.disbursementStatus === 'transferred' ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <Clock className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>
+                    {contract.disbursementStatus === 'transferred'
+                      ? DISBURSEMENT_TRANSFER_LABELS.transferred
+                      : contract.status === 'active'
+                        ? DISBURSEMENT_TRANSFER_LABELS.awaiting_transfer
+                        : DISBURSEMENT_TRANSFER_LABELS.not_ready}
+                  </span>
+                </div>
+              </div>
+
+              {/* Principal & Borrower Receiving Account Bento Strip */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                <div className="p-3.5 rounded-2xl bg-gradient-to-br from-[#EAF4FF] via-[#F5F9FF] to-white border border-[#0866D8]/25 sanya-balance-sheen flex items-center justify-between gap-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="text-[11px] font-bold text-slate-500">จำนวนเงินกู้ตามสัญญา</div>
+                    <div className="text-base sm:text-lg font-extrabold font-mono tabular-nums text-[#062B59]">
+                      {formatCurrencyTHB(contract.principalAmount)} ฿
+                    </div>
+                  </div>
+                  <div className="w-9 h-9 rounded-xl bg-white/90 border border-[#0866D8]/20 text-[#0866D8] flex items-center justify-center shrink-0">
+                    <Banknote className="w-4 h-4" />
+                  </div>
+                </div>
+
+                {contract.borrowerReceivingAccount && (
+                  <div className="p-3.5 rounded-2xl bg-white/85 border border-slate-200/80 shadow-xs flex items-center justify-between gap-2.5 min-w-0">
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="text-[11px] font-bold text-slate-500">
+                        บัญชีรับเงินของผู้กู้
+                      </div>
+                      <div className="font-mono text-xs font-bold text-[#062B59] break-words leading-snug">
+                        {contract.borrowerReceivingAccount}
+                      </div>
+                    </div>
+                    <motion.button
+                      whileTap={{ scale: 0.94 }}
+                      type="button"
+                      onClick={() => {
+                        const raw = contract.borrowerReceivingAccount || '';
+                        const digitsMatch = raw.match(/\d{6,20}/);
+                        const copyTarget = digitsMatch ? digitsMatch[0] : raw;
+                        void navigator.clipboard.writeText(copyTarget).then(() => {
+                          setCopiedDisbursementAcc(true);
+                          window.setTimeout(() => setCopiedDisbursementAcc(false), 2000);
+                        });
+                      }}
+                      className={`inline-flex items-center gap-1 px-2.5 min-h-[36px] rounded-xl text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                        copiedDisbursementAcc
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-[#EAF4FF] hover:bg-sky-100 text-[#0866D8] border border-[#0866D8]/20'
+                      }`}
+                    >
+                      {copiedDisbursementAcc ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          <span>คัดลอกแล้ว</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>คัดลอกเลขบัญชี</span>
+                        </>
+                      )}
+                    </motion.button>
+                  </div>
+                )}
               </div>
 
               {contract.disbursementStatus === 'transferred' ? (
-                <div className="p-4 rounded-2xl border border-emerald-200 bg-emerald-50/85 space-y-2 text-xs text-emerald-950">
-                  <div className="flex items-center gap-2 font-bold text-sm text-emerald-800">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.985 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+                  className="p-4 rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50/90 to-white space-y-3 text-xs text-emerald-950"
+                >
+                  <div className="flex items-center gap-2 font-extrabold text-sm text-emerald-800">
+                    <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
                     <span>
-                      ผู้ให้กู้โอนเงินกู้จำนวน {formatCurrencyTHB(contract.principalAmount)} บาท เรียบร้อยแล้ว
+                      โอนเงินกู้จำนวน {formatCurrencyTHB(contract.principalAmount)} บาท เรียบร้อยแล้ว
                     </span>
                   </div>
-                  <div className="font-mono text-emerald-900 space-y-1">
-                    <div>
-                      วัน-เวลาที่โอน: {contract.disbursementTransferredAt || formatThaiDate(contract.disbursementDate)} · ช่องทาง:{' '}
-                      {DISBURSEMENT_METHOD_LABELS[contract.disbursementMethod]}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-emerald-900">
+                    <div className="p-2.5 rounded-xl bg-white/80 border border-emerald-100">
+                      <div className="text-[10px] font-sans text-emerald-700/80">วัน-เวลาที่โอน</div>
+                      <div className="font-bold mt-0.5">
+                        {contract.disbursementTransferredAt || formatThaiDate(contract.disbursementDate)}
+                      </div>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-white/80 border border-emerald-100">
+                      <div className="text-[10px] font-sans text-emerald-700/80">ช่องทางการโอน</div>
+                      <div className="font-bold mt-0.5">
+                        {DISBURSEMENT_METHOD_LABELS[contract.disbursementMethod]}
+                      </div>
                     </div>
                     {contract.disbursementReferenceNo && (
-                      <div>เลขอ้างอิงการโอน: {contract.disbursementReferenceNo}</div>
+                      <div className="p-2.5 rounded-xl bg-white/80 border border-emerald-100">
+                        <div className="text-[10px] font-sans text-emerald-700/80">เลขอ้างอิงการโอน</div>
+                        <div className="font-bold mt-0.5 break-all">{contract.disbursementReferenceNo}</div>
+                      </div>
                     )}
-                    {contract.disbursementNote && <div>หมายเหตุ: {contract.disbursementNote}</div>}
+                    {contract.disbursementNote && (
+                      <div className="p-2.5 rounded-xl bg-white/80 border border-emerald-100">
+                        <div className="text-[10px] font-sans text-emerald-700/80">หมายเหตุ</div>
+                        <div className="font-sans font-semibold mt-0.5">{contract.disbursementNote}</div>
+                      </div>
+                    )}
                   </div>
                   {contract.disbursementSlipDataUrl && (
-                    <button
+                    <motion.button
+                      whileTap={{ scale: 0.97 }}
                       type="button"
                       onClick={() => {
                         setPreviewTitle('หลักฐานการโอนเงินกู้');
                         setPreviewSlip(contract.disbursementSlipDataUrl || null);
                       }}
-                      className="mt-1 inline-flex items-center gap-1.5 px-3.5 min-h-[38px] bg-white border border-emerald-200 text-emerald-900 rounded-xl font-semibold cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-4 min-h-[40px] bg-white hover:bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl font-bold cursor-pointer shadow-xs"
                     >
-                      ดูสลิปการโอนเงินจากผู้ให้กู้
-                    </button>
+                      <FileImage className="w-4 h-4 text-emerald-700" />
+                      <span>ดูสลิปการโอนเงินจากผู้ให้กู้</span>
+                    </motion.button>
                   )}
-                </div>
+                </motion.div>
               ) : role === 'lender' && contract.status === 'active' ? (
                 <form onSubmit={handleConfirmDisbursement} className="space-y-4">
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    คู่สัญญาลงนามครบสมบูรณ์แล้ว เมื่อท่านโอนเงินให้ผู้กู้เรียบร้อย กรุณากรอกรายละเอียดด้านล่างเพื่อแจ้งเตือนสถานะไปยังผู้กู้ทันที
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  <div className="p-3 rounded-2xl bg-[#F4F8FD] border border-[#0866D8]/15 text-xs text-slate-600 leading-relaxed flex items-start gap-2">
+                    <ShieldCheck className="w-4 h-4 text-[#0866D8] shrink-0 mt-0.5" />
+                    <span>
+                      คู่สัญญาลงนามครบสมบูรณ์แล้ว เมื่อท่านโอนเงินให้ผู้กู้เรียบร้อย กรุณากรอกรายละเอียดด้านล่างเพื่อส่งแจ้งเตือนยืนยันไปยังผู้กู้ทันที
+                    </span>
+                  </div>
+
+                  {/* Method + Side-by-Side Date & Time */}
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    <div className="col-span-2 sm:col-span-1">
+                      <label className="block text-xs font-bold text-[#062B59] mb-1.5">
                         ช่องทางที่โอน *
                       </label>
                       <select
                         value={transferMethod}
                         onChange={(e) => setTransferMethod(e.target.value as DisbursementMethod)}
-                        className="glass-input"
+                        className="glass-input text-xs font-semibold text-[#062B59]"
                       >
                         {Object.entries(DISBURSEMENT_METHOD_LABELS).map(([k, v]) => (
                           <option key={k} value={k}>
@@ -2453,8 +2556,8 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                         ))}
                       </select>
                     </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    <div className="col-span-1">
+                      <label className="block text-xs font-bold text-[#062B59] mb-1.5">
                         วันที่โอนเงิน *
                       </label>
                       <input
@@ -2462,11 +2565,11 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                         required
                         value={transferDate}
                         onChange={(e) => setTransferDate(e.target.value)}
-                        className="glass-input font-mono"
+                        className="glass-input font-mono text-xs"
                       />
                     </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                    <div className="col-span-1">
+                      <label className="block text-xs font-bold text-[#062B59] mb-1.5">
                         เวลาที่โอน *
                       </label>
                       <input
@@ -2474,13 +2577,15 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                         required
                         value={transferTime}
                         onChange={(e) => setTransferTime(e.target.value)}
-                        className="glass-input font-mono"
+                        className="glass-input font-mono text-xs"
                       />
                     </div>
                   </div>
+
+                  {/* Reference + Note */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                      <label className="block text-xs font-bold text-[#062B59] mb-1.5">
                         เลขอ้างอิงสลิป / รายการโอน
                       </label>
                       <input
@@ -2488,61 +2593,128 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                         value={transferRef}
                         onChange={(e) => setTransferRef(e.target.value)}
                         placeholder="เช่น Ref 20261216XXXX"
-                        className="glass-input font-mono"
+                        className="glass-input font-mono text-xs"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                        แนบสลิปการโอนเงิน (ถ้ามี)
+                      <label className="block text-xs font-bold text-[#062B59] mb-1.5">
+                        หมายเหตุถึงผู้กู้ (ถ้ามี)
                       </label>
                       <input
-                        type="file"
-                        accept="image/*"
-                        onChange={handleTransferSlipUpload}
-                        className="w-full text-xs text-slate-600 file:mr-3 file:min-h-[40px] file:px-3.5 file:rounded-xl file:border file:border-white/85 file:text-xs file:font-semibold file:bg-white/80 file:text-[#0F2547] hover:file:bg-white cursor-pointer"
+                        type="text"
+                        value={transferNote}
+                        onChange={(e) => setTransferNote(e.target.value)}
+                        placeholder="เช่น โอนเข้าบัญชีที่ระบุเรียบร้อยแล้ว"
+                        className="glass-input text-xs"
                       />
-                      {transferSlipDataUrl && (
-                        <p className="text-[11px] text-emerald-700 mt-1 font-medium">
-                          แนบภาพสลิปโอนเงินเรียบร้อยแล้ว
-                        </p>
-                      )}
                     </div>
                   </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                      หมายเหตุถึงผู้กู้ (ถ้ามี)
+
+                  {/* Custom Styled Slip Upload Dropzone */}
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-[#062B59]">
+                      แนบสลิปการโอนเงิน (ถ้ามี)
                     </label>
-                    <input
-                      type="text"
-                      value={transferNote}
-                      onChange={(e) => setTransferNote(e.target.value)}
-                      placeholder="เช่น โอนเข้าบัญชีที่ระบุเรียบร้อยแล้ว"
-                      className="glass-input"
-                    />
+
+                    {!transferSlipDataUrl ? (
+                      <label className="flex items-center gap-3 p-3.5 rounded-2xl border border-dashed border-slate-300 hover:border-[#0866D8] bg-[#F5F8FC]/90 hover:bg-[#EAF4FF]/60 transition-colors cursor-pointer">
+                        <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-[#0866D8] shrink-0 shadow-2xs">
+                          <FileImage className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-bold text-[#062B59]">
+                            แตะเพื่อเลือกรูปสลิปการโอนเงิน
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            รองรับไฟล์ JPG, PNG, WebP (ระบบบีบอัดอัตโนมัติ)
+                          </div>
+                        </div>
+                        <span className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-[11px] font-bold text-[#0866D8] whitespace-nowrap shrink-0">
+                          เลือกไฟล์
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={handleTransferSlipUpload}
+                          className="hidden"
+                        />
+                      </label>
+                    ) : (
+                      <div className="flex items-center gap-3 p-3 rounded-2xl border border-emerald-200 bg-emerald-50/60">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPreviewTitle('ตัวอย่างสลิปการโอนเงินกู้');
+                            setPreviewSlip(transferSlipDataUrl);
+                          }}
+                          className="shrink-0 cursor-pointer"
+                        >
+                          <img
+                            src={transferSlipDataUrl}
+                            alt="ตัวอย่างสลิปโอนเงิน"
+                            className="w-14 h-14 rounded-xl object-cover border border-emerald-200 bg-white"
+                          />
+                        </button>
+                        <div className="min-w-0 flex-1 text-xs">
+                          <div className="font-bold text-emerald-800 flex items-center gap-1">
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>แนบภาพสลิปเรียบร้อยแล้ว</span>
+                          </div>
+                          <div className="text-[11px] text-slate-600 mt-0.5">
+                            แตะที่รูปเพื่อดูตัวอย่างขนาดเต็ม
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <label className="px-2.5 min-h-[34px] rounded-xl bg-white border border-slate-200 text-[11px] font-bold text-[#062B59] inline-flex items-center cursor-pointer">
+                            เปลี่ยนรูป
+                            <input
+                              type="file"
+                              accept="image/*"
+                              onChange={handleTransferSlipUpload}
+                              className="hidden"
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => setTransferSlipDataUrl('')}
+                            className="px-2.5 min-h-[34px] rounded-xl bg-red-50 hover:bg-red-100 text-[11px] font-bold text-red-700 cursor-pointer"
+                          >
+                            ลบ
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
-                  <button
+
+                  <motion.button
+                    whileTap={{ scale: 0.985 }}
                     type="submit"
                     disabled={busy}
-                    className="inline-flex items-center justify-center gap-2 px-6 min-h-[46px] glass-btn-primary text-xs sm:text-sm font-semibold rounded-2xl disabled:opacity-50 cursor-pointer"
+                    className="w-full min-h-[48px] px-6 royal-btn text-xs sm:text-sm font-extrabold rounded-2xl inline-flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
                   >
-                    <Send className="w-4 h-4" />
-                    {busy ? 'กำลังบันทึก...' : 'ยืนยันโอนเงินเรียบร้อยแล้ว (แจ้งเตือนผู้กู้)'}
-                  </button>
+                    <Send className="w-4 h-4 text-[#E8B94F] shrink-0" />
+                    <span>
+                      {busy ? 'กำลังบันทึก...' : 'ยืนยันโอนเงินเรียบร้อยแล้ว (แจ้งเตือนผู้กู้)'}
+                    </span>
+                  </motion.button>
                 </form>
               ) : (
-                <div className="p-4 glass-inset rounded-2xl text-xs text-slate-700 leading-relaxed">
-                  {contract.status === 'pending_borrower'
-                    ? 'ขั้นตอนถัดไป: ผู้กู้กรุณาตรวจสอบรายละเอียดสัญญาและลงลายมือชื่ออิเล็กทรอนิกส์ด้านบน'
-                    : contract.status === 'pending_lender'
-                      ? role === 'borrower'
-                        ? 'ท่านลงลายมือชื่อเรียบร้อยแล้ว ขณะนี้อยู่ระหว่างรอผู้ให้กู้ลงนามล็อกสัญญาและดำเนินการโอนเงินให้ท่าน'
-                        : 'ผู้กู้ลงนามแล้ว กรุณาลงนามล็อกสัญญาด้านบน จากนั้นระบบจะเปิดให้ยืนยันการโอนเงิน'
-                      : 'ลงนามครบสมบูรณ์แล้ว กำลังรอผู้ให้กู้โอนเงินจำนวน ' +
-                        formatCurrencyTHB(contract.principalAmount) +
-                        ' บาท และแจ้งยืนยันสถานะในระบบ'}
+                <div className="p-4 glass-inset rounded-2xl text-xs text-slate-700 leading-relaxed flex items-start gap-2.5">
+                  <Clock className="w-4 h-4 text-[#0866D8] shrink-0 mt-0.5" />
+                  <span>
+                    {contract.status === 'pending_borrower'
+                      ? 'ขั้นตอนถัดไป: ผู้กู้กรุณาตรวจสอบรายละเอียดสัญญาและลงลายมือชื่ออิเล็กทรอนิกส์ด้านบน'
+                      : contract.status === 'pending_lender'
+                        ? role === 'borrower'
+                          ? 'ท่านลงลายมือชื่อเรียบร้อยแล้ว ขณะนี้อยู่ระหว่างรอผู้ให้กู้ลงนามล็อกสัญญาและดำเนินการโอนเงินให้ท่าน'
+                          : 'ผู้กู้ลงนามแล้ว กรุณาลงนามล็อกสัญญาด้านบน จากนั้นระบบจะเปิดให้ยืนยันการโอนเงิน'
+                        : 'ลงนามครบสมบูรณ์แล้ว กำลังรอผู้ให้กู้โอนเงินจำนวน ' +
+                          formatCurrencyTHB(contract.principalAmount) +
+                          ' บาท และแจ้งยืนยันสถานะในระบบ'}
+                  </span>
                 </div>
               )}
-            </div>
+            </motion.div>
           )}
         </motion.div>
       )}
