@@ -1,14 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { motion } from 'motion/react';
 import {
   AlertCircle,
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
   Ban,
+  Banknote,
   Calculator,
+  Calendar,
   CheckCircle2,
   Clock,
   Copy,
   Download,
+  EyeOff,
   FileCheck2,
   FilePenLine,
   FileText,
@@ -29,6 +34,8 @@ import {
   Smartphone,
   Trash2,
   Upload,
+  Users,
+  Wallet,
   XCircle,
 } from 'lucide-react';
 import { ActionFeedbackPopup, type ActionFeedbackPopupData } from './ActionFeedbackPopup';
@@ -986,20 +993,29 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
   const { contract, installments, signatures, payments, amendments, auditLogs } = bundle;
   const borrowerSig = signatures.find((s) => s.signerRole === 'borrower');
   const lenderSig = signatures.find((s) => s.signerRole === 'lender');
+  const showAdditionalLoanToggle =
+    role === 'lender' &&
+    Boolean(contract.borrowerId) &&
+    contract.status !== 'draft' &&
+    contract.status !== 'cancelled';
+  const showPaymentsTabButton = contract.status === 'active';
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
       {/* Unmistakable Per-Contract Role Banner */}
-      <div
+      <motion.div
+        initial={{ opacity: 0, y: -6 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
         className={`no-print rounded-2xl px-4 py-3 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-xs ${
           role === 'lender'
             ? 'bg-[#062B59] text-white border border-[#E8B94F]/40'
             : 'bg-[#0D9488] text-white border border-teal-300/40'
         }`}
       >
-        <div className="flex items-center gap-2 font-bold">
+        <div className="flex flex-wrap items-center gap-2 font-bold">
           <span
-            className={`px-2.5 py-0.5 rounded-lg text-[11px] font-extrabold ${
+            className={`px-2.5 py-0.5 rounded-lg text-[11px] font-extrabold whitespace-nowrap ${
               role === 'lender' ? 'bg-[#E8B94F] text-[#062B59]' : 'bg-white text-[#0D9488]'
             }`}
           >
@@ -1011,28 +1027,31 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
               : 'สามารถอ่านเงื่อนไขสัญญา, ลงนามผู้กู้, ตรวจหลักฐานรับเงิน และแนบสลิปชำระงวด'}
           </span>
         </div>
-      </div>
+      </motion.div>
 
       {/* Top Header Strip */}
-      <div className="no-print glass-panel rounded-3xl p-4 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="space-y-1 min-w-0">
+      <motion.div
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.24, delay: 0.03, ease: [0.16, 1, 0.3, 1] }}
+        className="no-print glass-panel rounded-3xl p-4 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+      >
+        <div className="space-y-1.5 min-w-0">
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
             <button
               type="button"
               onClick={onBack}
-              className="inline-flex items-center gap-1 min-h-[36px] text-[#0284C7] hover:underline font-semibold cursor-pointer"
+              className="inline-flex items-center gap-1 min-h-[36px] text-[#0866D8] hover:underline font-bold cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               รายการสัญญา
             </button>
             <span aria-hidden="true">·</span>
-            <span className="font-mono">v{contract.version}.0</span>
+            <span className="font-mono font-semibold">v{contract.version}.0</span>
             <span aria-hidden="true">·</span>
             <span
-              className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${
-                role === 'lender'
-                  ? 'bg-[#062B59] text-[#E8B94F]'
-                  : 'bg-[#0D9488] text-white'
+              className={`font-bold ${
+                role === 'lender' ? 'text-[#062B59]' : 'text-[#0D9488]'
               }`}
             >
               {role === 'lender' ? 'มุมมองผู้ให้กู้' : 'มุมมองผู้กู้'}
@@ -1047,29 +1066,29 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
               </>
             )}
           </div>
-          <h2 className="text-lg sm:text-xl font-bold text-[#0F2547] font-mono break-all">
+          <h2 className="text-lg sm:text-xl font-extrabold text-[#062B59] font-mono tracking-tight break-all">
             {contract.contractNumber}
           </h2>
-          <p className="text-xs text-slate-600">
-            สถานะ: <strong className="text-[#0F2547]">{CONTRACT_STATUS_LABELS[contract.status]}</strong>
+          <p className="text-xs text-slate-600 leading-relaxed">
+            สถานะ: <strong className="text-[#062B59]">{CONTRACT_STATUS_LABELS[contract.status]}</strong>
             {' · '}ทำสัญญาเมื่อ:{' '}
             <span className="font-mono text-slate-700">
               {formatThaiDateTime(contract.contractDate, contract.contractTime)}
             </span>
             {' · '}ยอดคงเหลือที่ยืนยันแล้ว:{' '}
-            <strong className="font-mono tabular-nums text-[#0F2547]">
+            <strong className="font-mono tabular-nums text-[#0866D8]">
               {formatCurrencyTHB(verifiedRemainingTotal)} บาท
             </strong>
           </p>
         </div>
 
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-2 shrink-0">
           {/* Primary Document Actions */}
           <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 min-h-[42px] glass-btn-ghost text-xs font-semibold rounded-xl transition-all whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 min-h-[42px] glass-btn-ghost text-xs font-bold rounded-xl transition-all whitespace-nowrap cursor-pointer"
             >
               <Printer className="w-4 h-4 shrink-0" />
               <span>พิมพ์หน้า A4</span>
@@ -1078,9 +1097,9 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
               type="button"
               disabled={busy}
               onClick={handleDownloadContractPdf}
-              className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 min-h-[42px] glass-btn-navy text-xs font-semibold rounded-xl transition-all whitespace-nowrap disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 min-h-[42px] glass-btn-navy text-xs font-bold rounded-xl transition-all whitespace-nowrap disabled:opacity-50 cursor-pointer"
             >
-              <Download className="w-4 h-4 shrink-0" />
+              <Download className="w-4 h-4 shrink-0 text-[#E8B94F]" />
               <span>ดาวน์โหลด PDF (A4)</span>
             </button>
           </div>
@@ -1092,7 +1111,7 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                 <button
                   type="button"
                   onClick={() => (onEditContract || onEditDraft)!(contract.id)}
-                  className="inline-flex items-center justify-center gap-1 px-2.5 sm:px-3.5 min-h-[40px] glass-btn-ghost text-[#0284C7] text-[11px] sm:text-xs font-semibold rounded-xl transition-all whitespace-nowrap cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1 px-2.5 sm:px-3.5 min-h-[40px] glass-btn-ghost text-[#0866D8] text-[11px] sm:text-xs font-bold rounded-xl transition-all whitespace-nowrap cursor-pointer"
                 >
                   <FilePenLine className="w-3.5 h-3.5 shrink-0" />
                   <span>{contract.status === 'draft' ? 'แก้แบบร่าง' : 'แก้ไขสัญญา'}</span>
@@ -1106,7 +1125,7 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                     setCancelReasonInput('');
                     setCancelModalOpen(true);
                   }}
-                  className="inline-flex items-center justify-center gap-1 px-2.5 sm:px-3.5 min-h-[40px] bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-[11px] sm:text-xs font-semibold rounded-xl transition-all whitespace-nowrap disabled:opacity-50 cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1 px-2.5 sm:px-3.5 min-h-[40px] bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-[11px] sm:text-xs font-bold rounded-xl transition-all whitespace-nowrap disabled:opacity-50 cursor-pointer"
                 >
                   <Ban className="w-3.5 h-3.5 shrink-0" />
                   <span>ยกเลิกสัญญา</span>
@@ -1116,7 +1135,7 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                 type="button"
                 disabled={busy}
                 onClick={() => setDeleteModalOpen(true)}
-                className="inline-flex items-center justify-center gap-1 px-2.5 sm:px-3.5 min-h-[40px] bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-[11px] sm:text-xs font-semibold rounded-xl transition-all whitespace-nowrap disabled:opacity-50 cursor-pointer"
+                className="inline-flex items-center justify-center gap-1 px-2.5 sm:px-3.5 min-h-[40px] bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-[11px] sm:text-xs font-bold rounded-xl transition-all whitespace-nowrap disabled:opacity-50 cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5 shrink-0" />
                 <span>ลบสัญญา</span>
@@ -1124,32 +1143,61 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
             </div>
           )}
         </div>
-      </div>
+      </motion.div>
 
-      {/* Navigation Tabs */}
-      <div className="no-print flex items-center gap-1 p-1 glass-card rounded-2xl w-full sm:w-fit overflow-x-auto max-w-full">
+      {/* Modern Animated Segmented Tabs (2x2 on mobile to prevent clipping/scrollbars, inline on desktop) */}
+      <div className="no-print grid grid-cols-2 sm:inline-flex items-center gap-1.5 p-1.5 glass-card rounded-2xl w-full sm:w-auto">
         {(
           [
-            { id: 'document', label: 'เอกสารสัญญาและลงนาม', icon: FileText },
-            { id: 'payments', label: `ตารางชำระและสลิป (${payments.length})`, icon: Receipt },
-            { id: 'amendments', label: `แก้ไขเพิ่มเติม (${amendments.length})`, icon: FilePenLine },
-            { id: 'audit', label: `ประวัติและหลักฐาน (${auditLogs.length})`, icon: History },
+            {
+              id: 'document',
+              label: 'เอกสารสัญญาและลงนาม',
+              shortLabel: 'เอกสารสัญญา',
+              icon: FileText,
+            },
+            {
+              id: 'payments',
+              label: `ตารางชำระและสลิป (${payments.length})`,
+              shortLabel: `ตารางชำระ (${payments.length})`,
+              icon: Receipt,
+            },
+            {
+              id: 'amendments',
+              label: `แก้ไขเพิ่มเติม (${amendments.length})`,
+              shortLabel: `แก้ไข (${amendments.length})`,
+              icon: FilePenLine,
+            },
+            {
+              id: 'audit',
+              label: `ประวัติและหลักฐาน (${auditLogs.length})`,
+              shortLabel: `ประวัติ (${auditLogs.length})`,
+              icon: History,
+            },
           ] as const
         ).map((t) => {
           const Icon = t.icon;
+          const isActive = activeTab === t.id;
           return (
             <button
               key={t.id}
               type="button"
               onClick={() => setActiveTab(t.id)}
-              className={`inline-flex items-center gap-1.5 px-3.5 min-h-[40px] text-xs font-semibold rounded-xl transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                activeTab === t.id
-                  ? 'bg-white text-[#0F2547] shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+              className={`relative inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 min-h-[42px] text-xs font-bold rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                isActive ? 'text-white' : 'text-slate-600 hover:text-[#062B59]'
               }`}
             >
-              <Icon className="w-3.5 h-3.5" />
-              {t.label}
+              {isActive && (
+                <motion.span
+                  layoutId="contract-detail-tab-pill"
+                  transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  className="absolute inset-0 rounded-xl bg-gradient-to-r from-[#062B59] to-[#0866D8] shadow-sm"
+                />
+              )}
+              <span className="relative z-10 inline-flex items-center gap-1.5">
+                <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#E8B94F]' : ''}`} />
+                <span className="sm:hidden">{t.shortLabel}</span>
+                <span className="hidden sm:inline">{t.label}</span>
+              </span>
             </button>
           );
         })}
@@ -1174,134 +1222,237 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
 
       {/* TAB 1: DOCUMENT & SIGNING */}
       {activeTab === 'document' && (
-        <div className="space-y-5">
-          {/* FinTech Contract Summary Card */}
-          <div className="no-print glass-panel rounded-3xl p-5 sm:p-6 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-slate-200/60">
-              <div className="flex items-start justify-between gap-2.5 sm:block">
-                <div className="min-w-0">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#0866D8]">
-                    สรุปข้อมูลสัญญา (Contract Summary)
+        <motion.div
+          key="tab-document"
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+          className="space-y-5"
+        >
+          {/* Modern Bento Contract Summary Card */}
+          <div className="no-print glass-panel rounded-3xl p-4 sm:p-6 space-y-4">
+            {/* Top Summary Header */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-slate-200/70">
+              <div className="flex items-start justify-between gap-3 min-w-0">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="text-xs font-bold text-[#0866D8] tracking-tight">
+                    สรุปข้อมูลสัญญา
                   </div>
-                  <div className="text-base font-bold text-[#062B59] mt-0.5 font-mono">
+                  <div className="text-lg sm:text-xl font-extrabold text-[#062B59] font-mono tracking-tight truncate">
                     {contract.contractNumber}
                   </div>
                 </div>
-                <span className="sm:hidden px-2.5 py-1 rounded-xl bg-[#EAF4FF] text-[#062B59] text-[11px] font-bold border border-[#0866D8]/20 whitespace-nowrap shrink-0 mt-0.5">
-                  {DETAILED_CONTRACT_STATUS_LABELS[getDetailedContractStatus(contract)]}
-                </span>
-              </div>
-              <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-                <span className="hidden sm:inline-flex items-center px-3 py-1.5 rounded-xl bg-[#EAF4FF] text-[#062B59] text-xs font-bold border border-[#0866D8]/20 whitespace-nowrap">
-                  {DETAILED_CONTRACT_STATUS_LABELS[getDetailedContractStatus(contract)]}
-                </span>
-                <div className="grid grid-cols-2 sm:flex sm:items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('amendments')}
-                    className="inline-flex items-center justify-center px-3 min-h-[38px] rounded-xl bg-white border border-slate-200 hover:border-[#0866D8]/40 text-xs font-semibold text-[#062B59] whitespace-nowrap cursor-pointer"
-                  >
-                    แก้ไขสัญญา ({amendments.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('audit')}
-                    className="inline-flex items-center justify-center px-3 min-h-[38px] rounded-xl bg-white border border-slate-200 hover:border-[#0866D8]/40 text-xs font-semibold text-[#062B59] whitespace-nowrap cursor-pointer"
-                  >
-                    ประวัติ ({auditLogs.length})
-                  </button>
+
+                <div
+                  className={`inline-flex items-center gap-1.5 text-xs font-bold whitespace-nowrap shrink-0 mt-0.5 ${
+                    contract.status === 'active' || contract.status === 'completed'
+                      ? 'text-emerald-700'
+                      : contract.status === 'cancelled'
+                        ? 'text-red-700'
+                        : 'text-[#0866D8]'
+                  }`}
+                >
+                  {contract.status === 'active' || contract.status === 'completed' ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <Clock className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>{DETAILED_CONTRACT_STATUS_LABELS[getDetailedContractStatus(contract)]}</span>
                 </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 shrink-0">
+                <motion.button
+                  whileTap={{ scale: 0.97 }}
+                  type="button"
+                  onClick={() => setActiveTab('amendments')}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[42px] rounded-xl glass-btn-ghost text-xs font-bold text-[#062B59] whitespace-nowrap cursor-pointer"
+                >
+                  <FilePenLine className="w-3.5 h-3.5 text-[#0866D8] shrink-0" />
+                  <span>แก้ไขสัญญา ({amendments.length})</span>
+                </motion.button>
+                <motion.button
+                  whileTap={{ scale: 0.97 }}
+                  type="button"
+                  onClick={() => setActiveTab('audit')}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[42px] rounded-xl glass-btn-ghost text-xs font-bold text-[#062B59] whitespace-nowrap cursor-pointer"
+                >
+                  <History className="w-3.5 h-3.5 text-[#0866D8] shrink-0" />
+                  <span>ประวัติ ({auditLogs.length})</span>
+                </motion.button>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-              <div className="p-3 rounded-2xl bg-[#F5F8FC] border border-slate-200/70 min-w-0">
-                <div className="text-slate-500">คู่สัญญา ({role === 'lender' ? 'ผู้ให้กู้' : 'ผู้กู้'})</div>
-                <div className="font-bold text-[#062B59] mt-0.5 break-words leading-snug">
-                  ผู้ให้กู้: {contract.lenderSnapshot.fullName}
+            {/* Structured Bento Info Grid (2x2 Balanced Mobile + 4-Col Desktop) */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 text-xs">
+              {/* Parties Block */}
+              <motion.div
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.24, delay: 0.03, ease: [0.16, 1, 0.3, 1] }}
+                className="col-span-2 lg:col-span-1 p-3.5 rounded-2xl bg-white/85 border border-slate-200/80 shadow-xs sanya-card-interactive min-w-0 space-y-2"
+              >
+                <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
+                  <Users className="w-3.5 h-3.5 text-[#0866D8] shrink-0" />
+                  <span>คู่สัญญา</span>
                 </div>
-                <div className="text-[11px] text-slate-600 break-words leading-snug mt-0.5">
-                  ผู้กู้: {contract.borrowerSnapshot.fullName}
+                <div className="grid grid-cols-2 lg:grid-cols-1 gap-2.5 lg:gap-1.5">
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-semibold text-slate-400">ผู้ให้กู้</div>
+                    <div className="font-bold text-[#062B59] break-words leading-snug">
+                      {contract.lenderSnapshot.fullName}
+                    </div>
+                  </div>
+                  <div className="min-w-0 lg:pt-1 lg:border-t lg:border-slate-100">
+                    <div className="text-[10px] font-semibold text-slate-400">ผู้กู้</div>
+                    <div className="font-semibold text-slate-700 break-words leading-snug">
+                      {contract.borrowerSnapshot.fullName}
+                    </div>
+                  </div>
                 </div>
-              </div>
-              <div className="p-3 rounded-2xl bg-[#F5F8FC] border border-slate-200/70">
-                <div className="text-slate-500">เงินต้น / ดอกเบี้ย</div>
-                <div className="font-bold font-mono tabular-nums text-[#062B59] mt-0.5">
-                  {formatCurrencyTHB(contract.principalAmount)} ฿
+              </motion.div>
+
+              {/* Principal & Interest Block */}
+              <motion.div
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.24, delay: 0.07, ease: [0.16, 1, 0.3, 1] }}
+                className="col-span-1 p-3.5 rounded-2xl bg-white/85 border border-slate-200/80 shadow-xs sanya-card-interactive min-w-0 flex flex-col justify-between gap-2"
+              >
+                <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
+                  <Banknote className="w-3.5 h-3.5 text-[#0866D8] shrink-0" />
+                  <span className="truncate">เงินต้น / ดอกเบี้ย</span>
                 </div>
-                <div className="text-[11px] text-slate-600">
-                  {contract.annualInterestRate.toFixed(2)}% ต่อปี · ดอกเบี้ยธรรมดาไม่ทบต้น
+                <div className="space-y-0.5">
+                  <div className="text-sm sm:text-base font-extrabold font-mono tabular-nums text-[#062B59]">
+                    {formatCurrencyTHB(contract.principalAmount)} ฿
+                  </div>
+                  <div className="text-[11px] text-slate-600 leading-snug">
+                    {contract.annualInterestRate.toFixed(2)}% ต่อปี · ไม่ทบต้น
+                  </div>
                 </div>
-              </div>
-              <div className="p-3 rounded-2xl bg-[#F5F8FC] border border-slate-200/70">
-                <div className="text-slate-500">วันที่เริ่ม – ครบกำหนด</div>
-                <div className="font-semibold font-mono text-[#062B59] mt-0.5">
-                  {formatThaiDate(contract.contractDate)}
+              </motion.div>
+
+              {/* Dates Block */}
+              <motion.div
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.24, delay: 0.11, ease: [0.16, 1, 0.3, 1] }}
+                className="col-span-1 p-3.5 rounded-2xl bg-white/85 border border-slate-200/80 shadow-xs sanya-card-interactive min-w-0 flex flex-col justify-between gap-2"
+              >
+                <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
+                  <Calendar className="w-3.5 h-3.5 text-[#0866D8] shrink-0" />
+                  <span className="truncate">ระยะเวลาสัญญา</span>
                 </div>
-                <div className="text-[11px] font-mono text-slate-600">
-                  ถึง {formatThaiDate(contract.maturityDate)}
+                <div className="space-y-0.5">
+                  <div className="text-xs sm:text-sm font-bold font-mono text-[#062B59]">
+                    {formatThaiDate(contract.contractDate)}
+                  </div>
+                  <div className="text-[11px] font-mono text-slate-600">
+                    ถึง {formatThaiDate(contract.maturityDate)}
+                  </div>
                 </div>
-              </div>
-              <div className="p-3 rounded-2xl bg-[#EAF4FF]/70 border border-[#0866D8]/20">
-                <div className="text-[#062B59]">ชำระแล้ว / คงเหลือ</div>
-                <div className="font-bold font-mono tabular-nums text-[#0866D8] mt-0.5">
-                  คงเหลือ {formatCurrencyTHB(verifiedRemainingTotal)} ฿
+              </motion.div>
+
+              {/* Highlighted Balance Block */}
+              <motion.div
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.24, delay: 0.15, ease: [0.16, 1, 0.3, 1] }}
+                className="col-span-2 lg:col-span-1 p-3.5 rounded-2xl bg-gradient-to-br from-[#EAF4FF] via-[#F4F9FF] to-white border border-[#0866D8]/25 shadow-xs sanya-balance-sheen sanya-card-interactive min-w-0 space-y-2"
+              >
+                <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#062B59]">
+                  <Wallet className="w-3.5 h-3.5 text-[#0866D8] shrink-0" />
+                  <span>สรุปยอดชำระ</span>
                 </div>
-                <div className="text-[11px] font-mono text-emerald-700">
-                  ชำระแล้ว {formatCurrencyTHB(contract.verifiedPaidTotal)} ฿
+                <div className="grid grid-cols-2 lg:grid-cols-1 gap-2.5 lg:gap-1">
+                  <div>
+                    <div className="text-[10px] font-semibold text-slate-500">ยอดคงเหลือ</div>
+                    <div className="text-sm sm:text-base font-extrabold font-mono tabular-nums text-[#0866D8]">
+                      {formatCurrencyTHB(verifiedRemainingTotal)} ฿
+                    </div>
+                  </div>
+                  <div className="lg:pt-1 lg:border-t lg:border-[#0866D8]/15">
+                    <div className="text-[10px] font-semibold text-slate-500">ชำระแล้ว</div>
+                    <div className="text-xs sm:text-sm font-bold font-mono tabular-nums text-emerald-700">
+                      {formatCurrencyTHB(contract.verifiedPaidTotal)} ฿
+                    </div>
+                  </div>
                 </div>
-              </div>
+              </motion.div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs text-slate-600">
-              <div className="flex flex-wrap items-center gap-3">
-                <span>
-                  ลงนามผู้กู้:{' '}
+            {/* Signature Verification & Organized Footer Actions */}
+            <div className="pt-3.5 border-t border-slate-200/70 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                <div className="inline-flex items-center gap-1.5">
+                  {borrowerSig ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  ) : (
+                    <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                  )}
+                  <span>ลงนามผู้กู้:</span>
                   <strong className={borrowerSig ? 'text-emerald-700' : 'text-amber-700'}>
                     {borrowerSig ? 'ลงนามแล้ว' : 'รอลงนาม'}
                   </strong>
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>
-                  ลงนามผู้ให้กู้:{' '}
+                </div>
+
+                <div className="inline-flex items-center gap-1.5">
+                  {lenderSig ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  ) : (
+                    <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                  )}
+                  <span>ลงนามผู้ให้กู้:</span>
                   <strong className={lenderSig ? 'text-emerald-700' : 'text-amber-700'}>
                     {lenderSig ? 'ลงนามแล้ว' : 'รอลงนาม'}
                   </strong>
-                </span>
+                </div>
               </div>
-              <div className="flex flex-wrap items-center gap-3">
-                {role === 'lender' &&
-                  contract.borrowerId &&
-                  contract.status !== 'draft' &&
-                  contract.status !== 'cancelled' && (
-                    <button
+
+              {(showPaymentsTabButton || showAdditionalLoanToggle) && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {showAdditionalLoanToggle && (
+                    <motion.button
+                      whileTap={{ scale: 0.98 }}
                       type="button"
                       disabled={busy}
                       onClick={() => void handleToggleAdditionalLoanRequest()}
-                      className={`inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-xl text-xs font-bold border transition-colors cursor-pointer disabled:opacity-50 ${
+                      className={`w-full min-h-[44px] px-4 rounded-xl text-xs font-bold border inline-flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50 ${
                         contract.allowAdditionalLoanRequest
-                          ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
-                          : 'bg-[#EAF4FF] border-[#0866D8]/30 text-[#0866D8] hover:bg-sky-100'
-                      }`}
+                          ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100 shadow-xs'
+                          : 'bg-[#EAF4FF] border-[#0866D8]/30 text-[#062B59] hover:bg-sky-100 shadow-xs'
+                      } ${!showPaymentsTabButton ? 'sm:col-span-2' : ''}`}
                     >
-                      <PlusCircle className="w-3.5 h-3.5 shrink-0" />
-                      <span>
+                      {contract.allowAdditionalLoanRequest ? (
+                        <EyeOff className="w-4 h-4 text-emerald-700 shrink-0" />
+                      ) : (
+                        <PlusCircle className="w-4 h-4 text-[#0866D8] shrink-0" />
+                      )}
+                      <span className="truncate">
                         {contract.allowAdditionalLoanRequest
-                          ? 'กำลังแสดงปุ่มยื่นกู้เพิ่มให้ผู้กู้ (กดเพื่อซ่อน)'
+                          ? 'กำลังเปิดปุ่มยื่นกู้เพิ่ม (กดเพื่อซ่อน)'
                           : 'แสดงปุ่มยื่นกู้เพิ่มให้ผู้กู้รายนี้'}
                       </span>
-                    </button>
+                    </motion.button>
                   )}
-                {contract.status === 'active' && (
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('payments')}
-                    className="text-[#0866D8] font-semibold hover:underline cursor-pointer"
-                  >
-                    ไปที่ตารางชำระและสลิป →
-                  </button>
-                )}
-              </div>
+
+                  {showPaymentsTabButton && (
+                    <motion.button
+                      whileTap={{ scale: 0.98 }}
+                      type="button"
+                      onClick={() => setActiveTab('payments')}
+                      className={`w-full min-h-[44px] px-4 rounded-xl royal-btn text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer ${
+                        !showAdditionalLoanToggle ? 'sm:col-span-2' : ''
+                      }`}
+                    >
+                      <Receipt className="w-4 h-4 text-[#E8B94F] shrink-0" />
+                      <span>ไปที่ตารางชำระและสลิป</span>
+                      <ArrowRight className="w-4 h-4 shrink-0" />
+                    </motion.button>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
@@ -2393,27 +2544,33 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
               )}
             </div>
           )}
-        </div>
+        </motion.div>
       )}
 
       {/* TAB 2: PAYMENTS & INSTALLMENTS */}
       {activeTab === 'payments' && (
-        <div className="space-y-5">
+        <motion.div
+          key="tab-payments"
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+          className="space-y-5"
+        >
           {/* Verified Balance Summary */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            <div className="glass-card rounded-2xl p-4">
+            <div className="glass-card sanya-card-interactive rounded-2xl p-4">
               <div className="text-xs text-slate-500">ยอดเงินต้นและดอกเบี้ยรวม</div>
               <div className="text-base sm:text-lg font-bold font-mono tabular-nums text-[#0F2547] mt-1">
                 {formatCurrencyTHB(contract.totalRepayable)} ฿
               </div>
             </div>
-            <div className="glass-card rounded-2xl p-4">
+            <div className="glass-card sanya-card-interactive rounded-2xl p-4">
               <div className="text-xs text-slate-500">ชำระแล้ว (ยืนยันสลิปแล้ว)</div>
               <div className="text-base sm:text-lg font-bold font-mono tabular-nums text-emerald-700 mt-1">
                 {formatCurrencyTHB(contract.verifiedPaidTotal)} ฿
               </div>
             </div>
-            <div className="glass-card rounded-2xl p-4">
+            <div className="glass-card sanya-card-interactive sanya-balance-sheen rounded-2xl p-4">
               <div className="text-xs text-slate-500">ยอดคงเหลือรวมค่าติดตาม</div>
               <div className="text-base sm:text-lg font-bold font-mono tabular-nums text-[#0284C7] mt-1">
                 {formatCurrencyTHB(verifiedRemainingWithFees)} ฿
@@ -2968,12 +3125,18 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
               </div>
             )}
           </div>
-        </div>
+        </motion.div>
       )}
 
       {/* TAB 3: AMENDMENTS (FOR LOCKED CONTRACTS) */}
       {activeTab === 'amendments' && (
-        <div className="space-y-5">
+        <motion.div
+          key="tab-amendments"
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+          className="space-y-5"
+        >
           <div className="glass-panel rounded-3xl p-5 sm:p-6 space-y-4">
             <h3 className="text-base font-bold text-[#0F2547]">
               เอกสารแก้ไขเพิ่มเติมสัญญา (Contract Addendum)
@@ -3114,12 +3277,18 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
               </div>
             )}
           </div>
-        </div>
+        </motion.div>
       )}
 
       {/* TAB 4: AUDIT LOG */}
       {activeTab === 'audit' && (
-        <div className="glass-panel rounded-3xl p-5 sm:p-6 space-y-4">
+        <motion.div
+          key="tab-audit"
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+          className="glass-panel rounded-3xl p-5 sm:p-6 space-y-4"
+        >
           <div className="flex items-center gap-2 text-[#0F2547]">
             <Clock className="w-5 h-5 text-[#0284C7]" />
             <h3 className="text-base font-bold">
@@ -3148,7 +3317,7 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
               </div>
             ))}
           </div>
-        </div>
+        </motion.div>
       )}
 
       {/* Slip Image Lightbox */}

@@ -589,6 +589,21 @@
   will-change: transform;
 }
 
+.sanya-balance-sheen {
+  position: relative;
+  overflow: hidden;
+}
+
+.sanya-balance-sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 42%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  animation: sanya-hero-sheen 5.5s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   button:not(:disabled):active,
   [role="button"]:not([aria-disabled="true"]):active {
@@ -604,7 +619,8 @@
     animation: none;
     transform: none;
   }
-  .sanya-hero-shimmer::after {
+  .sanya-hero-shimmer::after,
+  .sanya-balance-sheen::after {
     animation: none;
     display: none;
   }
