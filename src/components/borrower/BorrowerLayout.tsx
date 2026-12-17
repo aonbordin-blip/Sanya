@@ -42,6 +42,7 @@ import { ContractDetailView } from '../ContractDetailView';
 import { ContractNotificationPopup } from '../ContractNotificationPopup';
 import { FaqView } from '../FaqView';
 import { InviteVerifyView } from '../InviteVerifyView';
+import { MascotEmblem } from '../MascotEmblem';
 import { MessagesView } from '../MessagesView';
 import { NotificationSettingsView } from '../NotificationSettingsView';
 import { ProfileAndPdpaView } from '../ProfileAndPdpaView';
@@ -320,11 +321,7 @@ export const BorrowerLayout: React.FC<BorrowerLayoutProps> = ({
             onClick={() => navigate('dashboard')}
             className="flex items-center gap-2.5 min-w-0 cursor-pointer text-left"
           >
-            <img
-              src="/app-icon.png?v=4"
-              alt="SanyaTrust"
-              className="w-9 h-9 object-contain drop-shadow-[0_4px_12px_rgba(2,18,52,0.45)] shrink-0"
-            />
+            <MascotEmblem size="header" />
             <div className="min-w-0 flex-1">
               <span className="font-extrabold text-sm tracking-tight block leading-none">
                 Sanya<span className="text-[#F5C758]">Trust</span>
@@ -367,13 +364,9 @@ export const BorrowerLayout: React.FC<BorrowerLayoutProps> = ({
           <button
             type="button"
             onClick={() => navigate('dashboard')}
-            className="flex items-center gap-2 min-w-0 cursor-pointer text-left"
+            className="flex items-center gap-2.5 min-w-0 cursor-pointer text-left"
           >
-            <img
-              src="/app-icon.png?v=4"
-              alt="SanyaTrust"
-              className="w-9 h-9 object-contain drop-shadow-[0_4px_12px_rgba(2,18,52,0.45)] shrink-0"
-            />
+            <MascotEmblem size="desktop-header" />
             <div className="min-w-0 flex-1">
               <span className="font-extrabold text-sm tracking-tight block leading-none">
                 SanyaTrust

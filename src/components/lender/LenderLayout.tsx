@@ -51,6 +51,7 @@ import { DashboardView } from '../DashboardView';
 import { FaqView } from '../FaqView';
 import { LoanCalculatorView } from '../LoanCalculatorView';
 import { MarqueeText } from '../MarqueeText';
+import { MascotEmblem } from '../MascotEmblem';
 import { MessagesView } from '../MessagesView';
 import { NotificationSettingsView } from '../NotificationSettingsView';
 import { ProfileAndPdpaView } from '../ProfileAndPdpaView';
@@ -453,13 +454,9 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
               <button
                 type="button"
                 onClick={() => handleNavigate('dashboard')}
-                className="flex items-center gap-2 min-w-0 text-left cursor-pointer"
+                className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
               >
-                <img
-                  src="/app-icon.png?v=4"
-                  alt="SanyaTrust"
-                  className="w-9 h-9 object-contain drop-shadow-[0_4px_12px_rgba(2,18,52,0.45)] shrink-0"
-                />
+                <MascotEmblem size="header" />
                 <div className="min-w-0">
                   <div className="text-sm font-extrabold tracking-tight leading-none">
                     Sanya<span className="text-[#F5C758]">Trust</span>

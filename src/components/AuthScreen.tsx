@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import heroAdvisorImg from '../assets/images/hero_advisor_trust_1797419212175.jpg';
 import { auth, googleProvider } from '../lib/firebase';
+import { MascotEmblem } from './MascotEmblem';
 import { RoyalWaveBackdrop } from './RoyalWaveBanner';
 import { SanyaBrandSplash } from './SanyaBrandSplash';
 
@@ -428,11 +429,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   >
                     <ArrowLeft className="w-4 h-4" />
                   </button>
-                  <img
-                    src="/app-icon.png?v=4"
-                    alt="SanyaTrust"
-                    className="w-10 h-10 object-contain drop-shadow-[0_6px_16px_rgba(3,29,78,0.48)] shrink-0"
-                  />
+                  <MascotEmblem size="header" />
                   <div className="min-w-0">
                     <div className="font-display text-lg font-extrabold tracking-tight leading-none">
                       <span className="text-white">Sanya</span>
