@@ -1298,206 +1298,333 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             )}
           </div>
         ) : viewMode === 'timeline' ? (
-          <div className="space-y-4 pt-1">
-            {groupedByDate.map((yGroup) => (
-              <div key={yGroup.year} className="space-y-3">
-                <div className="flex items-center gap-2 text-xs font-bold text-[#062B59] bg-[#EAF4FF] px-3.5 py-2.5 rounded-2xl">
-                  <Calendar className="w-4 h-4 text-[#0866D8]" />
-                  <span>ปี พ.ศ. {yGroup.yearBe}</span>
-                </div>
+          <div className="space-y-5 pt-1">
+            {groupedByDate.map((yGroup, yIdx) => {
+              const yearContractCount = yGroup.months.reduce(
+                (acc, m) => acc + m.days.reduce((dAcc, d) => dAcc + d.items.length, 0),
+                0
+              );
+              return (
+                <motion.section
+                  key={yGroup.year}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{
+                    duration: 0.24,
+                    delay: Math.min(yIdx * 0.05, 0.15),
+                    ease: [0.22, 1, 0.36, 1],
+                  }}
+                  className="space-y-3.5"
+                >
+                  <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-[#EAF4FF] to-[#F4F9FF] border border-sky-200/70">
+                    <div className="flex items-center gap-2 text-xs font-extrabold text-[#062B59]">
+                      <span className="w-6 h-6 rounded-lg bg-white/90 border border-sky-200/80 flex items-center justify-center text-[#0866D8] shadow-xs">
+                        <Calendar className="w-3.5 h-3.5" />
+                      </span>
+                      <span>ปี พ.ศ. {yGroup.yearBe}</span>
+                    </div>
+                    <span className="text-[11px] font-bold text-[#0866D8] bg-white/90 px-2.5 py-1 rounded-lg border border-sky-100 tabular-nums">
+                      {yearContractCount} สัญญา
+                    </span>
+                  </div>
 
-                <div className="space-y-4 sm:pl-3">
-                  {yGroup.months.map((mGroup) => (
-                    <div key={`${yGroup.year}-${mGroup.month}`} className="space-y-2.5">
-                      <div className="text-xs font-semibold text-[#062B59] px-1.5">
-                        เดือน{mGroup.monthName} {yGroup.yearBe}
-                      </div>
+                  <div className="space-y-4">
+                    {yGroup.months.map((mGroup) => (
+                      <div key={`${yGroup.year}-${mGroup.month}`} className="space-y-3">
+                        <div className="flex items-center gap-2.5 px-1">
+                          <span className="text-xs font-bold text-[#062B59] whitespace-nowrap">
+                            เดือน{mGroup.monthName} {yGroup.yearBe}
+                          </span>
+                          <div className="h-px flex-1 bg-gradient-to-r from-slate-200/90 to-transparent" />
+                        </div>
 
-                      {mGroup.days.map((dGroup) => (
-                        <div
-                          key={`${yGroup.year}-${mGroup.month}-${dGroup.day}`}
-                          className="glass-inset rounded-3xl p-3 sm:p-4 space-y-2.5"
-                        >
-                          <div className="text-[11px] font-semibold text-slate-600 flex items-center justify-between px-1">
-                            <span>
-                              วันที่ {dGroup.day} {mGroup.monthName} {yGroup.yearBe}
-                            </span>
-                            <span className="font-mono text-slate-500">
-                              {dGroup.items.length} สัญญา
-                            </span>
-                          </div>
+                        {mGroup.days.map((dGroup) => (
+                          <div
+                            key={`${yGroup.year}-${mGroup.month}-${dGroup.day}`}
+                            className="space-y-2.5"
+                          >
+                            <div className="flex items-center justify-between gap-2 px-1">
+                              <div className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600">
+                                <span className="w-2 h-2 rounded-full bg-[#0866D8] ring-4 ring-[#EAF4FF]" />
+                                <span>
+                                  วันที่ {dGroup.day} {mGroup.monthName} {yGroup.yearBe}
+                                </span>
+                              </div>
+                              <span className="text-[11px] font-mono font-semibold text-slate-500 tabular-nums">
+                                {dGroup.items.length} สัญญา
+                              </span>
+                            </div>
 
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                            {dGroup.items.map(
-                              ({ contract: c, isLender, counterpartyName, detailedStatus }) => {
-                                const remaining = Math.max(
-                                  0,
-                                  round2(c.totalRepayable - (c.verifiedPaidTotal || 0))
-                                );
-                                const isDraft = c.status === 'draft';
-                                return (
-                                  <div
-                                    key={c.id}
-                                    onClick={() =>
-                                      isDraft && isLender
-                                        ? onEditDraft(c.id)
-                                        : onSelectContract(c.id)
-                                    }
-                                    className="glass-card sanya-card-interactive rounded-2xl p-4 hover:border-[#0866D8]/40 cursor-pointer flex flex-col justify-between gap-3"
-                                  >
-                                    <div className="flex items-start justify-between gap-2">
-                                      <div className="min-w-0 flex-1">
-                                        <div className="flex items-center gap-1.5 text-sm font-bold text-[#062B59] min-w-0">
-                                          <UserCheck className="w-4 h-4 text-[#0866D8] shrink-0" />
-                                          <span className="min-w-0 flex-1">
-                                            <MarqueeText text={counterpartyName} />
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                              {dGroup.items.map(
+                                ({ contract: c, isLender, counterpartyName, detailedStatus }, itemIdx) => {
+                                  const remaining = Math.max(
+                                    0,
+                                    round2(c.totalRepayable - (c.verifiedPaidTotal || 0))
+                                  );
+                                  const isDraft = c.status === 'draft';
+                                  const isCompleted = detailedStatus === 'completed';
+                                  const isOverdue =
+                                    detailedStatus === 'pending_lender' || detailedStatus === 'cancelled';
+
+                                  const avatarToneCls = isOverdue
+                                    ? 'bg-amber-50 text-amber-600 border-amber-200/80'
+                                    : isCompleted
+                                      ? 'bg-emerald-50 text-emerald-600 border-emerald-200/80'
+                                      : 'bg-[#EAF4FF] text-[#0866D8] border-sky-200/80';
+
+                                  const showPreview = !isDraft;
+                                  const showCancel = isLender && c.status !== 'cancelled' && Boolean(onCancelContract);
+                                  const showDelete = isLender && Boolean(onDeleteContract || isDraft);
+                                  const lenderActionCount =
+                                    1 + (showPreview ? 1 : 0) + (showCancel ? 1 : 0) + (showDelete ? 1 : 0);
+                                  const lenderGridCls =
+                                    lenderActionCount >= 4
+                                      ? 'grid-cols-2 sm:grid-cols-4'
+                                      : lenderActionCount === 3
+                                        ? 'grid-cols-3'
+                                        : lenderActionCount === 2
+                                          ? 'grid-cols-2'
+                                          : 'grid-cols-1';
+
+                                  return (
+                                    <motion.div
+                                      key={c.id}
+                                      initial={{ opacity: 0, y: 10 }}
+                                      animate={{ opacity: 1, y: 0 }}
+                                      transition={{
+                                        duration: 0.22,
+                                        delay: Math.min(itemIdx * 0.04, 0.2),
+                                        ease: [0.22, 1, 0.36, 1],
+                                      }}
+                                      onClick={() =>
+                                        isDraft && isLender
+                                          ? onEditDraft(c.id)
+                                          : onSelectContract(c.id)
+                                      }
+                                      className="glass-card sanya-card-interactive rounded-3xl p-4 hover:border-[#0866D8]/40 cursor-pointer flex flex-col justify-between gap-3.5"
+                                    >
+                                      <div className="space-y-3">
+                                        {/* Header */}
+                                        <div className="flex items-start justify-between gap-2.5">
+                                          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                                            <div
+                                              className={`w-10 h-10 rounded-2xl border flex items-center justify-center shrink-0 ${avatarToneCls}`}
+                                            >
+                                              <UserCheck className="w-4 h-4" />
+                                            </div>
+                                            <div className="min-w-0 flex-1">
+                                              <div className="text-[15px] font-extrabold text-[#062B59] leading-snug">
+                                                <MarqueeText text={counterpartyName} />
+                                              </div>
+                                              <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500">
+                                                <span className="font-mono font-semibold text-slate-600">
+                                                  {c.contractNumber}
+                                                </span>
+                                                <span aria-hidden="true">·</span>
+                                                <span className="font-semibold text-[#0866D8]">
+                                                  {isLender ? 'ผู้ให้กู้' : 'ผู้กู้'}
+                                                </span>
+                                                {c.contractTime && (
+                                                  <>
+                                                    <span aria-hidden="true">·</span>
+                                                    <span className="inline-flex items-center gap-1 tabular-nums">
+                                                      <Clock className="w-3 h-3 text-slate-400" />
+                                                      {c.contractTime} น.
+                                                    </span>
+                                                  </>
+                                                )}
+                                              </div>
+                                            </div>
+                                          </div>
+
+                                          <span
+                                            className={`text-[11px] font-bold px-2.5 py-1 rounded-xl border shrink-0 whitespace-nowrap ${
+                                              STATUS_BADGE_CLASSES[detailedStatus]
+                                            }`}
+                                          >
+                                            {DETAILED_CONTRACT_STATUS_LABELS[detailedStatus]}
                                           </span>
                                         </div>
-                                        <div className="text-xs font-mono text-slate-500 mt-0.5 flex flex-wrap items-center gap-1.5">
-                                          <span>{c.contractNumber}</span>
-                                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#EAF4FF] text-[#0866D8] font-sans font-semibold">
-                                            {isLender ? 'ผู้ให้กู้' : 'ผู้กู้'}
-                                          </span>
-                                          {c.contractTime && (
-                                            <span className="inline-flex items-center gap-0.5 text-[11px] text-slate-500">
-                                              · <Clock className="w-3 h-3" /> {c.contractTime} น.
+
+                                        {/* Disbursement Status Banner */}
+                                        {c.status === 'active' && c.disbursementStatus && (
+                                          <div
+                                            className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-semibold ${
+                                              c.disbursementStatus === 'transferred'
+                                                ? 'bg-emerald-50/85 border-emerald-200/80 text-emerald-700'
+                                                : 'bg-amber-50/85 border-amber-200/80 text-amber-800'
+                                            }`}
+                                          >
+                                            <motion.span
+                                              animate={
+                                                c.disbursementStatus !== 'transferred'
+                                                  ? { scale: [1, 1.35, 1], opacity: [0.9, 0.45, 0.9] }
+                                                  : undefined
+                                              }
+                                              transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
+                                              className={`w-2 h-2 rounded-full shrink-0 ${
+                                                c.disbursementStatus === 'transferred'
+                                                  ? 'bg-emerald-500'
+                                                  : 'bg-amber-500'
+                                              }`}
+                                            />
+                                            <span className="leading-snug">
+                                              {DISBURSEMENT_TRANSFER_LABELS[c.disbursementStatus]}
                                             </span>
-                                          )}
+                                          </div>
+                                        )}
+
+                                        {/* Financial Summary Box */}
+                                        <div className="sanya-balance-sheen grid grid-cols-2 rounded-2xl bg-[#F5F8FC]/95 border border-slate-200/80 p-3">
+                                          <div className="pr-3">
+                                            <span className="text-[11px] font-medium text-slate-500 block">
+                                              เงินต้น
+                                            </span>
+                                            <span className="font-mono text-sm font-extrabold text-[#062B59] tabular-nums">
+                                              {formatCurrencyTHB(c.principalAmount)} ฿
+                                            </span>
+                                          </div>
+                                          <div className="text-right pl-3 border-l border-slate-200/80">
+                                            <span className="text-[11px] font-medium text-slate-500 block">
+                                              คงเหลือจริง
+                                            </span>
+                                            <span className="font-mono text-sm font-extrabold text-[#0866D8] tabular-nums">
+                                              {formatCurrencyTHB(remaining)} ฿
+                                            </span>
+                                          </div>
                                         </div>
                                       </div>
-                                      <span
-                                        className={`text-[11px] font-semibold px-2 py-0.5 rounded-lg border shrink-0 whitespace-nowrap ${
-                                          STATUS_BADGE_CLASSES[detailedStatus]
-                                        }`}
-                                      >
-                                        {DETAILED_CONTRACT_STATUS_LABELS[detailedStatus]}
-                                      </span>
-                                    </div>
 
-                                    {c.status === 'active' && c.disbursementStatus && (
-                                      <div
-                                        className={`text-[11px] font-semibold ${
-                                          c.disbursementStatus === 'transferred'
-                                            ? 'text-emerald-700'
-                                            : 'text-amber-700'
-                                        }`}
-                                      >
-                                        {DISBURSEMENT_TRANSFER_LABELS[c.disbursementStatus]}
-                                      </div>
-                                    )}
-
-                                    <div className="grid grid-cols-2 gap-2 text-xs pt-2 border-t border-slate-100">
-                                      <div>
-                                        <span className="text-[11px] text-slate-500 block">
-                                          เงินต้น
-                                        </span>
-                                        <span className="font-mono font-bold text-[#062B59] tabular-nums">
-                                          {formatCurrencyTHB(c.principalAmount)} ฿
-                                        </span>
-                                      </div>
-                                      <div className="text-right">
-                                        <span className="text-[11px] text-slate-500 block">
-                                          คงเหลือจริง
-                                        </span>
-                                        <span className="font-mono font-bold text-[#0866D8] tabular-nums">
-                                          {formatCurrencyTHB(remaining)} ฿
-                                        </span>
-                                      </div>
-                                    </div>
-
-                                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                                      {isLender ? (
-                                        <>
-                                          <div className="flex flex-wrap items-center gap-1.5">
-                                            {!isDraft && (
-                                              <button
+                                      {/* Footer Actions */}
+                                      <div className="pt-2.5 border-t border-slate-100 space-y-2">
+                                        {isLender ? (
+                                          <>
+                                            <div className={`grid ${lenderGridCls} gap-2`}>
+                                              {showPreview && (
+                                                <motion.button
+                                                  type="button"
+                                                  whileTap={{ scale: 0.96 }}
+                                                  onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    setPreviewContractId(c.id);
+                                                  }}
+                                                  className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-2.5 text-xs font-semibold text-slate-700 bg-slate-100/90 hover:bg-slate-200/80 rounded-xl cursor-pointer"
+                                                >
+                                                  <Eye className="w-3.5 h-3.5 shrink-0" />
+                                                  <span>ตัวอย่าง</span>
+                                                </motion.button>
+                                              )}
+                                              <motion.button
                                                 type="button"
+                                                whileTap={{ scale: 0.96 }}
+                                                onClick={(e) => handleEditAction(e, c.id)}
+                                                className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-2.5 text-xs font-semibold text-[#0866D8] bg-[#EAF4FF] hover:bg-sky-100 rounded-xl cursor-pointer"
+                                              >
+                                                <Edit3 className="w-3.5 h-3.5 shrink-0" />
+                                                <span>แก้ไข</span>
+                                              </motion.button>
+                                              {showCancel && (
+                                                <motion.button
+                                                  type="button"
+                                                  whileTap={{ scale: 0.96 }}
+                                                  disabled={actionBusyId === c.id}
+                                                  onClick={(e) => openCancelModal(e, c)}
+                                                  className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-2.5 text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 rounded-xl cursor-pointer disabled:opacity-50"
+                                                >
+                                                  <Ban className="w-3.5 h-3.5 shrink-0" />
+                                                  <span>ยกเลิก</span>
+                                                </motion.button>
+                                              )}
+                                              {showDelete && (
+                                                <motion.button
+                                                  type="button"
+                                                  whileTap={{ scale: 0.96 }}
+                                                  disabled={
+                                                    deletingDraftId === c.id || actionBusyId === c.id
+                                                  }
+                                                  onClick={(e) =>
+                                                    onDeleteContract
+                                                      ? openDeleteModal(e, c)
+                                                      : void handleDeleteDraftClick(e, c.id)
+                                                  }
+                                                  className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-2.5 text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 rounded-xl cursor-pointer disabled:opacity-50"
+                                                >
+                                                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                                                  <span>
+                                                    {deletingDraftId === c.id || actionBusyId === c.id
+                                                      ? 'กำลังลบ...'
+                                                      : 'ลบ'}
+                                                  </span>
+                                                </motion.button>
+                                              )}
+                                            </div>
+
+                                            <motion.button
+                                              type="button"
+                                              whileTap={{ scale: 0.98 }}
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                if (isDraft) {
+                                                  onEditDraft(c.id);
+                                                } else {
+                                                  onSelectContract(c.id);
+                                                }
+                                              }}
+                                              className="w-full min-h-[42px] px-4 rounded-xl bg-gradient-to-r from-[#EAF4FF] to-[#E0EEFF] hover:from-[#DCEEFF] hover:to-[#CFE5FF] border border-[#0866D8]/20 text-xs font-bold text-[#0866D8] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                                            >
+                                              <span>
+                                                {isDraft ? 'แก้ไขร่างสัญญาต่อ' : 'เปิดดูรายละเอียดสัญญา'}
+                                              </span>
+                                              <ArrowRight className="w-3.5 h-3.5" />
+                                            </motion.button>
+                                          </>
+                                        ) : (
+                                          <div
+                                            className={`grid ${showPreview ? 'grid-cols-2' : 'grid-cols-1'} gap-2`}
+                                          >
+                                            {showPreview && (
+                                              <motion.button
+                                                type="button"
+                                                whileTap={{ scale: 0.96 }}
                                                 onClick={(e) => {
                                                   e.stopPropagation();
                                                   setPreviewContractId(c.id);
                                                 }}
-                                                className="inline-flex items-center gap-1 px-2 min-h-[32px] text-[11px] font-semibold text-slate-600 hover:text-[#062B59] hover:bg-slate-100 rounded-xl cursor-pointer"
+                                                className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 text-xs font-semibold text-slate-700 bg-slate-100/90 hover:bg-slate-200/80 rounded-xl cursor-pointer"
                                               >
-                                                <Eye className="w-3.5 h-3.5" />
-                                                ตัวอย่าง
-                                              </button>
+                                                <Eye className="w-3.5 h-3.5 shrink-0" />
+                                                <span>ดูตัวอย่าง</span>
+                                              </motion.button>
                                             )}
-                                            <button
+                                            <motion.button
                                               type="button"
-                                              onClick={(e) => handleEditAction(e, c.id)}
-                                              className="inline-flex items-center gap-1 px-2.5 min-h-[32px] text-[11px] font-semibold text-[#0866D8] bg-[#EAF4FF] hover:bg-sky-100 rounded-xl cursor-pointer"
+                                              whileTap={{ scale: 0.97 }}
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                onSelectContract(c.id);
+                                              }}
+                                              className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-3 rounded-xl bg-gradient-to-r from-[#EAF4FF] to-[#E0EEFF] hover:from-[#DCEEFF] hover:to-[#CFE5FF] border border-[#0866D8]/20 text-xs font-bold text-[#0866D8] cursor-pointer"
                                             >
-                                              <Edit3 className="w-3 h-3" />
-                                              แก้ไข
-                                            </button>
-                                            {c.status !== 'cancelled' && onCancelContract && (
-                                              <button
-                                                type="button"
-                                                disabled={actionBusyId === c.id}
-                                                onClick={(e) => openCancelModal(e, c)}
-                                                className="inline-flex items-center gap-1 px-2.5 min-h-[32px] text-[11px] font-semibold text-amber-700 bg-amber-50 hover:bg-amber-100 rounded-xl cursor-pointer disabled:opacity-50"
-                                              >
-                                                <Ban className="w-3 h-3" />
-                                                ยกเลิก
-                                              </button>
-                                            )}
-                                            {(onDeleteContract || isDraft) && (
-                                              <button
-                                                type="button"
-                                                disabled={
-                                                  deletingDraftId === c.id || actionBusyId === c.id
-                                                }
-                                                onClick={(e) =>
-                                                  onDeleteContract
-                                                    ? openDeleteModal(e, c)
-                                                    : void handleDeleteDraftClick(e, c.id)
-                                                }
-                                                className="inline-flex items-center gap-1 px-2.5 min-h-[32px] text-[11px] font-semibold text-red-600 bg-red-50 hover:bg-red-100 rounded-xl cursor-pointer disabled:opacity-50"
-                                              >
-                                                <Trash2 className="w-3 h-3" />
-                                                {deletingDraftId === c.id || actionBusyId === c.id
-                                                  ? 'กำลังลบ...'
-                                                  : 'ลบ'}
-                                              </button>
-                                            )}
+                                              <span>เปิดดูรายละเอียด</span>
+                                              <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                                            </motion.button>
                                           </div>
-                                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#0866D8] ml-auto">
-                                            {isDraft ? 'แก้ไขร่างต่อ' : 'เปิดดู'}
-                                            <ChevronRight className="w-4 h-4" />
-                                          </span>
-                                        </>
-                                      ) : (
-                                        <>
-                                          <button
-                                            type="button"
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              setPreviewContractId(c.id);
-                                            }}
-                                            className="inline-flex items-center gap-1 px-2.5 min-h-[34px] text-xs font-semibold text-slate-600 hover:text-[#062B59] hover:bg-slate-100 rounded-xl cursor-pointer"
-                                          >
-                                            <Eye className="w-3.5 h-3.5" />
-                                            ดูตัวอย่าง
-                                          </button>
-                                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#0866D8]">
-                                            เปิดดูรายละเอียด
-                                            <ChevronRight className="w-4 h-4" />
-                                          </span>
-                                        </>
-                                      )}
-                                    </div>
-                                  </div>
-                                );
-                              }
-                            )}
+                                        )}
+                                      </div>
+                                    </motion.div>
+                                  );
+                                }
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      ))}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                </motion.section>
+              );
+            })}
           </div>
         ) : (
           <>

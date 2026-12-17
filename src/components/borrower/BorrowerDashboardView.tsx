@@ -566,73 +566,93 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
       )}
 
       {/* Secondary Quick Actions */}
-      <section className="glass-card rounded-3xl p-4 space-y-2.5">
+      <section className="glass-card rounded-3xl p-4 space-y-3">
         {pdfError && (
           <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
             {pdfError}
           </div>
         )}
 
-        {/* Dedicated Payment Channels (Bank Account Copy + QR Download) Button */}
-        <button
+        {/* Dedicated Payment Channels (Bank Account Copy + QR Download) Interactive Card Button */}
+        <motion.button
           type="button"
+          whileHover={{ y: -1 }}
+          whileTap={{ scale: 0.985 }}
           onClick={() => setPaymentChannelsOpen(true)}
-          className="w-full min-h-[46px] px-4 rounded-2xl bg-gradient-to-r from-[#062B59] via-[#0B3C7A] to-[#0866D8] hover:opacity-95 text-white text-xs sm:text-sm font-extrabold flex items-center justify-between gap-2 shadow-sm cursor-pointer transition-transform active:scale-[0.99]"
+          className="sanya-balance-sheen w-full min-h-[64px] p-3.5 rounded-2xl bg-gradient-to-r from-[#EFF6FF] via-white to-[#F5F9FF] hover:from-[#E5F0FF] hover:to-[#ECF4FF] border border-[#0866D8]/25 hover:border-[#0866D8]/50 shadow-[0_6px_18px_-10px_rgba(8,102,216,0.28)] flex items-center justify-between gap-3 cursor-pointer text-left transition-colors"
         >
-          <span className="flex items-center gap-2.5 min-w-0">
-            <span className="w-7 h-7 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-              <QrCode className="w-4 h-4 text-[#E8B94F]" />
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <span className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#0866D8] to-[#062B59] text-white flex items-center justify-center shrink-0 shadow-sm">
+              <QrCode className="w-5 h-5" />
             </span>
-            <span className="truncate">ช่องทางการชำระเงินผู้ให้กู้ (คัดลอกเลขบัญชี / โหลด QR Code)</span>
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-extrabold text-[#062B59] leading-tight">
+                ช่องทางโอนเงินคืนผู้ให้กู้
+              </div>
+              <div className="mt-1 text-[11px] font-medium text-slate-600 leading-snug flex flex-wrap items-center gap-x-1.5">
+                <span>คัดลอกเลขบัญชี · โหลด QR Code</span>
+                {paymentChannels.length > 0 && (
+                  <span className="font-bold text-[#0866D8] tabular-nums">
+                    ({paymentChannels.length} ช่องทาง)
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <span className="inline-flex items-center gap-1 px-3 min-h-[34px] rounded-xl bg-[#0866D8] text-white text-[11px] font-bold shadow-xs shrink-0 whitespace-nowrap">
+            <span>เปิดดู</span>
+            <ChevronRight className="w-3.5 h-3.5" />
           </span>
-          <span className="px-2.5 py-0.5 rounded-lg bg-[#E8B94F] text-[#062B59] text-[10px] font-extrabold whitespace-nowrap shrink-0">
-            {paymentChannels.length > 0 ? `${paymentChannels.length} ช่องทาง` : 'ดูข้อมูล'}
-          </span>
-        </button>
+        </motion.button>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          <button
+          <motion.button
             type="button"
+            whileTap={{ scale: 0.97 }}
             disabled={!primaryActionContract}
             onClick={() => primaryActionContract && onOpenContract(primaryActionContract.id)}
-            className="min-h-[42px] px-3 rounded-2xl bg-[#EAF4FF]/90 hover:bg-sky-100 disabled:opacity-50 text-[#062B59] text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer border border-white/80"
+            className="min-h-[44px] px-3 rounded-2xl bg-[#EAF4FF]/90 hover:bg-sky-100 disabled:opacity-50 text-[#062B59] text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer border border-white/80"
           >
             <FileText className="w-4 h-4 text-[#0866D8] shrink-0" />
             <span>ดูรายละเอียดสัญญา</span>
-          </button>
+          </motion.button>
 
-          <button
+          <motion.button
             type="button"
+            whileTap={{ scale: 0.97 }}
             onClick={onGoSchedule}
-            className="min-h-[42px] px-3 rounded-2xl glass-btn-ghost text-[#062B59] text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+            className="min-h-[44px] px-3 rounded-2xl glass-btn-ghost text-[#062B59] text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
           >
             <Calendar className="w-4 h-4 text-[#0D9488] shrink-0" />
             <span>ตารางค่างวด</span>
-          </button>
+          </motion.button>
 
-          <button
+          <motion.button
             type="button"
+            whileTap={{ scale: 0.97 }}
             onClick={() =>
               onGoSubmitPayment(
                 nextInstallment?.contract.id || primaryActionContract?.id,
                 nextInstallment?.inst.id
               )
             }
-            className="min-h-[42px] px-3 rounded-2xl royal-btn text-white text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+            className="min-h-[44px] px-3 rounded-2xl royal-btn text-white text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
           >
             <Upload className="w-4 h-4 shrink-0" />
             <span>ส่งหลักฐานชำระ</span>
-          </button>
+          </motion.button>
 
-          <button
+          <motion.button
             type="button"
+            whileTap={{ scale: 0.97 }}
             disabled={!primaryActionContract || downloadingContractId !== null}
             onClick={() => void handleDownloadPrimaryPdf()}
-            className="min-h-[42px] px-3 rounded-2xl glass-btn-ghost disabled:opacity-50 text-[#062B59] text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+            className="min-h-[44px] px-3 rounded-2xl glass-btn-ghost disabled:opacity-50 text-[#062B59] text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
           >
             <Download className="w-4 h-4 text-[#062B59] shrink-0" />
             <span>{downloadingContractId ? 'กำลังสร้าง...' : 'PDF สัญญา'}</span>
-          </button>
+          </motion.button>
         </div>
       </section>
 
