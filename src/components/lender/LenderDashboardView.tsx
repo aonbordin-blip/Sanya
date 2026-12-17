@@ -18,9 +18,7 @@ import {
   PlusCircle,
   Receipt,
   ShieldCheck,
-  Trash2,
   TrendingUp,
-  UserCircle2,
   Users,
   Wallet,
 } from 'lucide-react';
@@ -40,15 +38,20 @@ import type {
   LoanInstallment,
   LoanPayment,
   LoanRequest,
+  UserPrivatePII,
+  UserPublicProfile,
 } from '../../types/loan';
 import { MarqueeText } from '../MarqueeText';
+import { ProfileSpotlightCard } from '../ProfileSpotlightCard';
 import { BrandHeroShieldCard } from '../RoyalWaveBanner';
-import { SystemWipeModal } from './SystemWipeModal';
 
 interface LenderDashboardViewProps {
   lenderUid: string;
   lenderName: string;
+  userEmail?: string | null;
   photoURL?: string | null;
+  profile?: UserPublicProfile | null;
+  pii?: UserPrivatePII | null;
   contracts: LoanContract[];
   borrowersCount: number;
   pendingRequestsCount?: number;
@@ -69,6 +72,7 @@ interface LenderDashboardViewProps {
       | 'closure'
       | 'reports'
       | 'notifications'
+      | 'personal-info'
   ) => void;
   onOpenLoanRequest?: (requestId: string) => void;
   onSelectContract: (contractId: string) => void;
@@ -101,7 +105,10 @@ function formatMonthKeyThai(yyyyMm: string): string {
 export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
   lenderUid,
   lenderName,
+  userEmail,
   photoURL,
+  profile,
+  pii,
   contracts,
   borrowersCount,
   pendingRequestsCount = 0,
@@ -112,8 +119,6 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
   onNavigate,
   onSelectContract,
 }) => {
-  const [wipeOpen, setWipeOpen] = useState(false);
-  const [wipeBanner, setWipeBanner] = useState<string | null>(null);
   const [activeMonthIdx, setActiveMonthIdx] = useState<number>(5);
 
   const summary = useMemo(
@@ -331,104 +336,19 @@ export const LenderDashboardView: React.FC<LenderDashboardViewProps> = ({
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      <SystemWipeModal
-        open={wipeOpen}
-        lenderUid={lenderUid}
-        contracts={contracts}
-        onClose={() => setWipeOpen(false)}
-        onSuccess={(res) => {
-          setWipeOpen(false);
-          setWipeBanner(
-            `ล้างข้อมูลระบบทั้งหมดสำเร็จ: ลบสัญญา ${res.deletedContracts} รายการ, ผู้กู้ ${res.deletedBorrowers} ราย และคำเชิญ ${res.deletedInvites} รายการเรียบร้อยแล้ว`
-          );
-        }}
+      {/* Redesigned Animated Lender Profile Card with Essential Info */}
+      <ProfileSpotlightCard
+        uid={lenderUid}
+        role="lender"
+        displayName={lenderName}
+        email={userEmail}
+        photoURL={photoURL}
+        profile={profile}
+        pii={pii}
+        onEditProfile={() => onNavigate('personal-info')}
       />
 
-      {wipeBanner && (
-        <motion.div
-          initial={{ opacity: 0, y: -8 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex items-center justify-between gap-3"
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-            <MarqueeText text={wipeBanner} />
-          </div>
-          <button
-            type="button"
-            onClick={() => setWipeBanner(null)}
-            className="font-bold underline cursor-pointer shrink-0"
-          >
-            ปิด
-          </button>
-        </motion.div>
-      )}
-
-      {/* Profile Greeting Row matching Mockup Screen 1 */}
-      <motion.div
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1"
-      >
-        <div className="flex items-center gap-3.5 min-w-0 flex-1">
-          <div className="w-14 h-14 rounded-full p-0.5 bg-gradient-to-br from-[#0866D8] to-[#F5C758] shadow-md shrink-0">
-            {photoURL ? (
-              <img
-                src={photoURL}
-                alt={lenderName}
-                className="w-full h-full rounded-full object-cover bg-white"
-                referrerPolicy="no-referrer"
-              />
-            ) : (
-              <div className="w-full h-full rounded-full bg-gradient-to-br from-[#EAF4FF] to-white flex items-center justify-center text-[#0866D8]">
-                <UserCircle2 className="w-8 h-8" />
-              </div>
-            )}
-          </div>
-          <div className="min-w-0 flex-1 space-y-0.5">
-            <div className="text-xs font-medium text-slate-500">สวัสดี</div>
-            <h1 className="text-base sm:text-xl font-extrabold text-[#062B59] tracking-tight">
-              <MarqueeText text={`คุณ ${lenderName}`} />
-            </h1>
-            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#DCEEFF] text-[#0866D8] text-[11px] font-bold">
-              ผู้ให้กู้
-            </span>
-          </div>
-        </div>
-
-        {/* Clean Utility Strip */}
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {pendingRequestsCount > 0 && (
-            <button
-              type="button"
-              onClick={() => onNavigate('requests')}
-              className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] rounded-full bg-[#E8B94F]/20 hover:bg-[#E8B94F]/35 text-[#062B59] text-xs font-bold cursor-pointer transition-colors"
-            >
-              <ClipboardList className="w-3.5 h-3.5 text-[#0866D8]" />
-              <span>คำขอกู้ ({pendingRequestsCount})</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => onNavigate('borrowers')}
-            className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] rounded-full glass-btn-ghost text-[#062B59] text-xs font-bold cursor-pointer"
-          >
-            <Users className="w-3.5 h-3.5 text-[#0866D8]" />
-            <span>ผู้กู้ ({borrowersCount})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setWipeOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] rounded-full bg-red-50/85 hover:bg-red-100/90 backdrop-blur-md border border-red-200/80 text-red-700 text-xs font-bold cursor-pointer"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>ล้างข้อมูล</span>
-          </button>
-        </div>
-      </motion.div>
-
-      {/* Hero Shield Card matching Mockup Screen 1 */}
+      {/* Hero Shield Card moved directly below Profile Card */}
       <BrandHeroShieldCard
         title={'จัดการสัญญากู้ยืม\nอย่างมั่นใจ ปลอดภัย'}
         subtitle="ติดตามสถานะผู้กู้ สัญญาดิจิทัล SHA-256 และตารางรับชำระเงินครบวงจรแบบเรียลไทม์"

@@ -534,7 +534,10 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
             <LenderDashboardView
               lenderUid={user.uid}
               lenderName={lenderName}
+              userEmail={user.email}
               photoURL={user.photoURL}
+              profile={profile}
+              pii={pii}
               contracts={contracts}
               borrowersCount={distinctBorrowersCount}
               pendingRequestsCount={pendingLoanRequestsCount}
@@ -711,6 +714,7 @@ export const LenderLayout: React.FC<LenderLayoutProps> = ({
 
           {route === 'profile' && (
             <ProfileHubView
+              uid={user.uid}
               role="lender"
               displayName={lenderName}
               userEmail={user.email || ''}

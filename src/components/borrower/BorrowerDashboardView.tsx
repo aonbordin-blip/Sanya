@@ -16,7 +16,6 @@ import {
   QrCode,
   Receipt,
   Upload,
-  UserCircle2,
   Wallet,
 } from 'lucide-react';
 import { cancelLoanRequest } from '../../lib/firestoreService';
@@ -27,7 +26,6 @@ import {
   DETAILED_CONTRACT_STATUS_LABELS,
   formatCurrencyTHB,
   formatThaiDate,
-  generateBorrowerCode,
   getDetailedContractStatus,
   isInstallmentOverdue,
   OVERDUE_ALERT_THRESHOLD_DAYS,
@@ -41,15 +39,21 @@ import type {
   LoanInstallment,
   LoanPayment,
   LoanRequest,
+  UserPrivatePII,
+  UserPublicProfile,
 } from '../../types/loan';
 import { MarqueeText } from '../MarqueeText';
+import { ProfileSpotlightCard } from '../ProfileSpotlightCard';
 import { BrandHeroShieldCard } from '../RoyalWaveBanner';
 import { PaymentChannelsModal } from './PaymentChannelsModal';
 
 interface BorrowerDashboardViewProps {
   uid: string;
   displayName: string;
+  userEmail?: string | null;
   photoURL?: string | null;
+  profile?: UserPublicProfile | null;
+  pii?: UserPrivatePII | null;
   contracts: LoanContract[];
   myLoanRequests: LoanRequest[];
   paymentChannels?: LenderPaymentChannel[];
@@ -64,13 +68,17 @@ interface BorrowerDashboardViewProps {
   onGoSubmitPayment: (contractId?: string, installmentId?: string) => void;
   onGoPaymentHistory: () => void;
   onGoNotifications?: () => void;
+  onGoPersonalInfo?: () => void;
   onOpenInviteToken: (rawInput: string) => void;
 }
 
 export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
   uid,
   displayName,
+  userEmail,
   photoURL,
+  profile,
+  pii,
   contracts,
   myLoanRequests,
   paymentChannels = [],
@@ -85,6 +93,7 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
   onGoSubmitPayment,
   onGoPaymentHistory,
   onGoNotifications,
+  onGoPersonalInfo,
   onOpenInviteToken,
 }) => {
   const [inviteInput, setInviteInput] = useState('');
@@ -92,8 +101,6 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
   const [cancellingReqId, setCancellingReqId] = useState<string | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [paymentChannelsOpen, setPaymentChannelsOpen] = useState(false);
-
-  const borrowerCode = useMemo(() => generateBorrowerCode(uid), [uid]);
 
   const ownContracts = useMemo(
     () => contracts.filter((c) => c.borrowerId === uid),
@@ -284,52 +291,34 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* Profile Greeting Row matching Mockup Screen 1 */}
-      <motion.div
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-        className="flex items-center justify-between gap-3 pt-1"
-      >
-        <div className="flex items-center gap-3.5 min-w-0 flex-1">
-          <div className="w-14 h-14 rounded-full p-0.5 bg-gradient-to-br from-[#0866D8] to-[#F5C758] shadow-md shrink-0">
-            {photoURL ? (
-              <img
-                src={photoURL}
-                alt={displayName}
-                className="w-full h-full rounded-full object-cover bg-white"
-                referrerPolicy="no-referrer"
-              />
-            ) : (
-              <div className="w-full h-full rounded-full bg-gradient-to-br from-[#EAF4FF] to-white flex items-center justify-center text-[#0866D8]">
-                <UserCircle2 className="w-8 h-8" />
-              </div>
-            )}
-          </div>
-          <div className="min-w-0 flex-1 space-y-0.5">
-            <div className="text-xs font-medium text-slate-500">สวัสดี</div>
-            <h1 className="text-base sm:text-xl font-extrabold text-[#062B59] tracking-tight">
-              <MarqueeText text={`คุณ ${displayName}`} />
-            </h1>
-            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#DCEEFF] text-[#0866D8] text-[11px] font-bold font-mono">
-              ผู้กู้ · {borrowerCode}
-            </span>
-          </div>
-        </div>
-
-        {nextInstallment && (
-          <button
-            type="button"
-            onClick={() =>
-              onGoSubmitPayment(nextInstallment.contract.id, nextInstallment.inst.id)
-            }
-            className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] rounded-full royal-btn text-white text-xs font-bold whitespace-nowrap cursor-pointer shrink-0"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            <span>ส่งสลิปงวดนี้</span>
-          </button>
-        )}
-      </motion.div>
+      {/* Redesigned Animated Borrower Profile Card with Essential Info */}
+      <ProfileSpotlightCard
+        uid={uid}
+        role="borrower"
+        displayName={displayName}
+        email={userEmail}
+        photoURL={photoURL}
+        profile={profile}
+        pii={pii}
+        onEditProfile={() => onGoPersonalInfo?.()}
+        actionSlot={
+          nextInstallment ? (
+            <button
+              type="button"
+              onClick={() =>
+                onGoSubmitPayment(nextInstallment.contract.id, nextInstallment.inst.id)
+              }
+              className="w-full inline-flex items-center justify-center gap-2 px-4 min-h-[42px] rounded-2xl royal-btn text-white text-xs font-bold whitespace-nowrap cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                ส่งสลิปงวดที่ {nextInstallment.inst.installmentNumber} (ยอด{' '}
+                {formatCurrencyTHB(nextInstallment.remainingDue)} บาท)
+              </span>
+            </button>
+          ) : undefined
+        }
+      />
 
       {/* Hero Shield Banner matching Mockup Screen 1 */}
       <BrandHeroShieldCard

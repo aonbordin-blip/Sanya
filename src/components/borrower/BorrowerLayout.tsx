@@ -457,7 +457,10 @@ export const BorrowerLayout: React.FC<BorrowerLayoutProps> = ({
           <BorrowerDashboardView
             uid={user.uid}
             displayName={borrowerName}
+            userEmail={user.email}
             photoURL={user.photoURL}
+            profile={profile}
+            pii={pii}
             contracts={ownContracts}
             myLoanRequests={myLoanRequests}
             paymentChannels={paymentChannels}
@@ -472,6 +475,7 @@ export const BorrowerLayout: React.FC<BorrowerLayoutProps> = ({
             onGoSubmitPayment={handleGoSubmitPayment}
             onGoPaymentHistory={() => navigate('payment-history')}
             onGoNotifications={() => navigate('notifications')}
+            onGoPersonalInfo={() => navigate('personal-info')}
             onOpenInviteToken={handleOpenInviteToken}
           />
         )}
@@ -588,6 +592,7 @@ export const BorrowerLayout: React.FC<BorrowerLayoutProps> = ({
 
         {route === 'profile' && (
           <ProfileHubView
+            uid={user.uid}
             role="borrower"
             displayName={borrowerName}
             userEmail={user.email || ''}
