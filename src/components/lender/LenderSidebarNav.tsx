@@ -23,7 +23,6 @@ interface LenderSidebarNavProps {
   lenderName: string;
   userEmail: string;
   photoURL?: string | null;
-  glassReady?: boolean;
   onNavigate: (target: LenderMenuRoute) => void;
   onCloseMobile?: () => void;
   onSignOut: () => void;
@@ -54,7 +53,6 @@ export const LenderSidebarNav: React.FC<LenderSidebarNavProps> = ({
   lenderName,
   userEmail,
   photoURL,
-  glassReady = true,
   onNavigate,
   onCloseMobile,
   onSignOut,
@@ -118,10 +116,8 @@ export const LenderSidebarNav: React.FC<LenderSidebarNavProps> = ({
 
   return (
     <div
-      className={`relative flex flex-col h-full text-white overflow-hidden bg-[linear-gradient(164deg,rgba(9,48,108,0.92)_0%,rgba(6,34,78,0.89)_52%,rgba(4,22,52,0.95)_100%)] border-r border-white/25 shadow-[20px_0_48px_-14px_rgba(3,18,45,0.65),inset_-1px_0_0_rgba(255,255,255,0.22),inset_0_1px_0_rgba(255,255,255,0.34)] ${
-        variant === 'desktop'
-          ? 'backdrop-blur-xl'
-          : `rounded-r-[28px] ${glassReady ? 'backdrop-blur-md' : ''}`
+      className={`relative flex flex-col h-full text-white overflow-hidden bg-[linear-gradient(164deg,rgba(10,50,114,0.88)_0%,rgba(6,34,78,0.85)_52%,rgba(4,22,52,0.93)_100%)] backdrop-blur-md border-r border-white/25 shadow-[20px_0_48px_-14px_rgba(3,18,45,0.65),inset_-1px_0_0_rgba(255,255,255,0.22),inset_0_1px_0_rgba(255,255,255,0.34)] ${
+        variant === 'desktop' ? 'lg:backdrop-blur-xl' : 'rounded-r-[28px]'
       }`}
     >
       {/* Static Ambient Light Glows (animated only on desktop to avoid mobile drawer slide jank) */}
