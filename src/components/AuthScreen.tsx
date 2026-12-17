@@ -455,7 +455,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               </div>
             </div>
 
-            <div className="relative z-10 -mt-6 flex-1 flex flex-col justify-between max-w-md mx-auto w-full px-5 pb-7">
+            <div className="relative z-10 -mt-6 flex-1 flex flex-col max-w-md mx-auto w-full px-5 pb-8">
               {/* Auto-Rotating Frosted Glass Service Showcase Card */}
               <motion.div
                 initial={{ opacity: 0, y: 14 }}
@@ -571,25 +571,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               <motion.div
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.36, delay: 0.06, ease: [0.16, 1, 0.3, 1] }}
-                className="my-4 p-3.5 rounded-2xl glass-card text-xs text-slate-600 leading-relaxed flex items-start gap-2.5"
-              >
-                <div className="w-8 h-8 rounded-xl bg-[#EAF4FF]/90 border border-white/80 flex items-center justify-center shrink-0 mt-0.5">
-                  <ShieldCheck className="w-4 h-4 text-[#0866D8]" />
-                </div>
-                <div>
-                  <div className="font-bold text-[#062B59]">การจำแนกสิทธิ์อัตโนมัติ (Single-Lender RBAC)</div>
-                  <p className="mt-0.5">
-                    บัญชีที่ลงทะเบียนใหม่จะได้รับสิทธิ์ฝั่ง<strong>ผู้กู้ (Borrower)</strong> โดยอัตโนมัติ ส่วนผู้ให้กู้เข้าสู่ระบบด้วยบัญชีเจ้าของระบบที่กำหนดไว้
-                  </p>
-                </div>
-              </motion.div>
-
-              <motion.div
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.36, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
-                className="space-y-2.5"
+                transition={{ duration: 0.36, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
+                className="flex-1 flex flex-col justify-center pt-6 pb-2 space-y-3"
               >
                 <button
                   type="button"
