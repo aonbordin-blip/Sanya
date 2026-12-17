@@ -29,6 +29,7 @@ import {
   Upload,
   XCircle,
 } from 'lucide-react';
+import { ActionFeedbackPopup, type ActionFeedbackPopupData } from './ActionFeedbackPopup';
 import {
   detectBiometricSupport,
   verifySignerWithBiometric,
@@ -223,6 +224,7 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [cancelReasonInput, setCancelReasonInput] = useState('');
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [feedbackPopup, setFeedbackPopup] = useState<ActionFeedbackPopupData | null>(null);
 
   const refreshInvitesOnly = useCallback(async (lenderId?: string) => {
     if (lenderId === currentUid) {
@@ -564,6 +566,16 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
       setActionSuccess(
         'ผู้กู้ยืนยันตัวตนและลงลายมือชื่ออิเล็กทรอนิกส์สำเร็จ กำลังรอผู้ให้กู้ลงนามและดำเนินการโอนเงิน'
       );
+      setFeedbackPopup({
+        variant: 'next_step',
+        badgeText: 'ลงนามผู้กู้สำเร็จ',
+        title: 'ลงลายมือชื่อในสัญญาเรียบร้อยแล้ว',
+        message: `ระบบบันทึกลายมือชื่ออิเล็กทรอนิกส์ของท่านในสัญญา ${bundle.contract.contractNumber} แล้ว`,
+        nextStepTitle: 'สถานะถัดไป: รอผู้ให้กู้ลงนามล็อกสัญญาและโอนเงิน',
+        nextStepText:
+          'ผู้ให้กู้ได้รับแจ้งเตือนแล้ว เมื่อผู้ให้กู้ลงนามล็อกเอกสารและโอนเงินกู้เรียบร้อย ท่านจะได้รับการแจ้งเตือนแสดงความยินดีทันที',
+        dismissLabel: 'เข้าใจแล้ว',
+      });
       setSigDataUrl(null);
       setBiometricProof(null);
       setAllowNonBiometricFallback(false);
@@ -622,6 +634,16 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
       setActionSuccess(
         `ลงนามครบทั้งสองฝ่ายและล็อกสัญญา v${bundle.contract.version}.0 เรียบร้อยแล้ว (Hash: ${finalHash.slice(0, 12)}...) สามารถแจ้งโอนเงินให้ผู้กู้ด้านล่างได้ทันที`
       );
+      setFeedbackPopup({
+        variant: 'celebration',
+        badgeText: 'สัญญามีผลสมบูรณ์แล้ว',
+        title: `🎉 ลงนามและล็อกสัญญา ${bundle.contract.contractNumber} สำเร็จ!`,
+        message: `ล็อกเอกสารฉบับสมบูรณ์เวอร์ชัน v${bundle.contract.version}.0 และส่งข้อความแสดงความยินดีแจ้งเตือนผู้กู้เรียบร้อยแล้ว`,
+        nextStepTitle: 'ขั้นตอนถัดไป: โอนเงินกู้และแนบหลักฐาน',
+        nextStepText:
+          'ท่านสามารถดำเนินการโอนเงินกู้ให้ผู้กู้และบันทึกหลักฐานการโอนเงินในส่วนด้านล่างของหน้านี้ได้ทันที',
+        dismissLabel: 'ดำเนินการต่อ',
+      });
       setSigDataUrl(null);
       setLenderSignId('');
       setBiometricProof(null);
@@ -675,6 +697,15 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
       setActionSuccess(
         'บันทึกสถานะการโอนเงินเรียบร้อยแล้ว ระบบได้ส่งแจ้งเตือนไปยังผู้กู้ทันที'
       );
+      setFeedbackPopup({
+        variant: 'celebration',
+        badgeText: 'โอนเงินกู้สำเร็จ',
+        title: `🎉 บันทึกการโอนเงินสัญญา ${bundle.contract.contractNumber} แล้ว`,
+        message: `บันทึกหลักฐานส่งมอบเงินจำนวน ${formatCurrencyTHB(bundle.contract.principalAmount)} บาท และส่งแจ้งเตือนแสดงความยินดีไปยังผู้กู้เรียบร้อยแล้ว`,
+        nextStepTitle: 'ขั้นตอนถัดไป',
+        nextStepText: 'สัญญาเข้าสู่สถานะติดตามค่างวดและตรวจสอบสลิปการชำระจากผู้กู้',
+        dismissLabel: 'รับทราบ',
+      });
       setTransferRef('');
       setTransferNote('');
       setTransferSlipDataUrl('');
@@ -736,6 +767,16 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
         slipDataUrl,
       });
       setActionSuccess('ส่งหลักฐานการชำระเงินเรียบร้อยแล้ว ยอดคงเหลือจะอัปเดตเมื่อผู้ให้กู้ตรวจสอบและยืนยัน');
+      setFeedbackPopup({
+        variant: 'next_step',
+        badgeText: 'ส่งสลิปสำเร็จ',
+        title: `ส่งหลักฐานชำระงวดที่ ${inst.installmentNumber} เรียบร้อยแล้ว`,
+        message: `บันทึกยอดชำระ ${formatCurrencyTHB(amt)} บาท ในสัญญา ${bundle.contract.contractNumber} เรียบร้อยแล้ว`,
+        nextStepTitle: 'สถานะถัดไป: รอผู้ให้กู้ตรวจสอบสลิป',
+        nextStepText:
+          'ผู้ให้กู้ได้รับแจ้งเตือนแล้ว เมื่อผู้ให้กู้ยืนยันรับชำระ ยอดหนี้คงเหลือจะถูกหักและระบบจะออกใบรับเงิน PDF ให้ท่านโดยอัตโนมัติ',
+        dismissLabel: 'รับทราบ',
+      });
       setSlipDataUrl('');
       setPayRef('');
       await loadData();
@@ -779,6 +820,17 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
           ? 'ยืนยันรับชำระเงินและออกเลขที่ใบรับเงินเรียบร้อยแล้ว'
           : 'ปฏิเสธหลักฐานการชำระเงินเรียบร้อยแล้ว'
       );
+      if (decision === 'approved') {
+        setFeedbackPopup({
+          variant: 'celebration',
+          badgeText: 'ยืนยันรับชำระแล้ว',
+          title: `🎉 ยืนยันรับชำระงวดที่ ${payment.installmentNumber} สำเร็จ!`,
+          message: `บันทึกยอดรับชำระ ${formatCurrencyTHB(payment.amount)} บาท ออกใบรับเงินอิเล็กทรอนิกส์ และส่งแจ้งเตือนไปยังผู้กู้เรียบร้อยแล้ว`,
+          nextStepTitle: 'อัปเดตระบบอัตโนมัติ',
+          nextStepText: 'ยอดหนี้คงเหลือปรับลดลงตามหลักฐานแล้ว และสามารถดาวน์โหลดใบรับเงิน PDF ได้ทันที',
+          dismissLabel: 'ตกลง',
+        });
+      }
       await loadData();
     } catch (err: any) {
       setActionError(`อัปเดตผลการตรวจสอบไม่สำเร็จ: ${formatFirestoreErrorMessage(err)}`);
@@ -966,59 +1018,66 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5">
-          {role === 'lender' && (onEditContract || onEditDraft) && (
+        <div className="flex flex-col gap-2">
+          {/* Primary Document Actions */}
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => (onEditContract || onEditDraft)!(contract.id)}
-              className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] glass-btn-ghost text-[#0284C7] text-xs font-semibold rounded-2xl transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              onClick={() => window.print()}
+              className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 min-h-[42px] glass-btn-ghost text-xs font-semibold rounded-xl transition-all whitespace-nowrap cursor-pointer"
             >
-              <FilePenLine className="w-4 h-4" />
-              {contract.status === 'draft' ? 'แก้ไขแบบร่างต่อ' : 'แก้ไขสัญญา'}
+              <Printer className="w-4 h-4 shrink-0" />
+              <span>พิมพ์หน้า A4</span>
             </button>
-          )}
-          {role === 'lender' && contract.status !== 'cancelled' && (
             <button
               type="button"
               disabled={busy}
-              onClick={() => {
-                setCancelReasonInput('');
-                setCancelModalOpen(true);
-              }}
-              className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-xs font-semibold rounded-2xl transition-all whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
+              onClick={handleDownloadContractPdf}
+              className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 min-h-[42px] glass-btn-navy text-xs font-semibold rounded-xl transition-all whitespace-nowrap disabled:opacity-50 cursor-pointer"
             >
-              <Ban className="w-4 h-4" />
-              ยกเลิกสัญญา
+              <Download className="w-4 h-4 shrink-0" />
+              <span>ดาวน์โหลด PDF (A4)</span>
             </button>
-          )}
+          </div>
+
+          {/* Lender Management Toolbar */}
           {role === 'lender' && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => setDeleteModalOpen(true)}
-              className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-xs font-semibold rounded-2xl transition-all whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
-            >
-              <Trash2 className="w-4 h-4" />
-              ลบสัญญา
-            </button>
+            <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-2">
+              {(onEditContract || onEditDraft) && (
+                <button
+                  type="button"
+                  onClick={() => (onEditContract || onEditDraft)!(contract.id)}
+                  className="inline-flex items-center justify-center gap-1 px-2.5 sm:px-3.5 min-h-[40px] glass-btn-ghost text-[#0284C7] text-[11px] sm:text-xs font-semibold rounded-xl transition-all whitespace-nowrap cursor-pointer"
+                >
+                  <FilePenLine className="w-3.5 h-3.5 shrink-0" />
+                  <span>{contract.status === 'draft' ? 'แก้แบบร่าง' : 'แก้ไขสัญญา'}</span>
+                </button>
+              )}
+              {contract.status !== 'cancelled' && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setCancelReasonInput('');
+                    setCancelModalOpen(true);
+                  }}
+                  className="inline-flex items-center justify-center gap-1 px-2.5 sm:px-3.5 min-h-[40px] bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-[11px] sm:text-xs font-semibold rounded-xl transition-all whitespace-nowrap disabled:opacity-50 cursor-pointer"
+                >
+                  <Ban className="w-3.5 h-3.5 shrink-0" />
+                  <span>ยกเลิกสัญญา</span>
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setDeleteModalOpen(true)}
+                className="inline-flex items-center justify-center gap-1 px-2.5 sm:px-3.5 min-h-[40px] bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-[11px] sm:text-xs font-semibold rounded-xl transition-all whitespace-nowrap disabled:opacity-50 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                <span>ลบสัญญา</span>
+              </button>
+            </div>
           )}
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] glass-btn-ghost text-xs font-semibold rounded-2xl transition-all whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Printer className="w-4 h-4" />
-            พิมพ์หน้า A4
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleDownloadContractPdf}
-            className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] glass-btn-navy text-xs font-semibold rounded-2xl transition-all whitespace-nowrap shrink-0 disabled:opacity-50 cursor-pointer"
-          >
-            <Download className="w-4 h-4" />
-            ดาวน์โหลดสัญญา PDF (A4)
-          </button>
         </div>
       </div>
 
@@ -2775,7 +2834,7 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                       )}
 
                       {role === 'lender' && p.status === 'pending_verification' && (
-                        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
                           <input
                             type="text"
                             placeholder="หมายเหตุ / เหตุผลหากปฏิเสธ *"
@@ -2783,25 +2842,25 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                             onChange={(e) =>
                               setReviewNotes((prev) => ({ ...prev, [p.id]: e.target.value }))
                             }
-                            className="glass-input !min-h-[40px] sm:!w-48"
+                            className="col-span-2 glass-input !min-h-[40px] sm:!w-48"
                           />
                           <button
                             type="button"
                             disabled={busy}
-                            onClick={() => handleReviewPayment(p, 'approved')}
-                            className="inline-flex items-center gap-1 px-3.5 min-h-[40px] bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-xl cursor-pointer"
+                            onClick={() => handleReviewPayment(p, 'rejected')}
+                            className="inline-flex items-center justify-center gap-1 px-3.5 min-h-[40px] bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-xs font-semibold rounded-xl cursor-pointer"
                           >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            ยืนยันรับชำระ
+                            <XCircle className="w-3.5 h-3.5" />
+                            <span>ปฏิเสธ</span>
                           </button>
                           <button
                             type="button"
                             disabled={busy}
-                            onClick={() => handleReviewPayment(p, 'rejected')}
-                            className="inline-flex items-center gap-1 px-3.5 min-h-[40px] bg-red-600 hover:bg-red-700 text-white text-xs font-semibold rounded-xl cursor-pointer"
+                            onClick={() => handleReviewPayment(p, 'approved')}
+                            className="inline-flex items-center justify-center gap-1 px-3.5 min-h-[40px] bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold rounded-xl cursor-pointer"
                           >
-                            <XCircle className="w-3.5 h-3.5" />
-                            ปฏิเสธ
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>ยืนยันรับชำระ</span>
                           </button>
                         </div>
                       )}
@@ -3127,6 +3186,11 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
           </div>
         </div>
       )}
+
+      <ActionFeedbackPopup
+        popup={feedbackPopup}
+        onClose={() => setFeedbackPopup(null)}
+      />
     </div>
   );
 };

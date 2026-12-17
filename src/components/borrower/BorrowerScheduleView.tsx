@@ -313,13 +313,17 @@ export const BorrowerScheduleView: React.FC<BorrowerScheduleViewProps> = ({
                         <AlertCircle className="w-3 h-3" />
                       ) : null}
                       <span>
-                        {overdue
-                          ? overdueDays > 0
-                            ? `เกินกำหนด ${overdueDays} วัน${
-                                overdueDays > OVERDUE_ALERT_THRESHOLD_DAYS ? ' (แจ้งเตือนแล้ว)' : ''
-                              }`
-                            : 'เกินกำหนดชำระ'
-                          : INSTALLMENT_STATUS_LABELS[installment.status]}
+                        {installment.status === 'pending_verification'
+                          ? `${INSTALLMENT_STATUS_LABELS.pending_verification}${
+                              overdueDays > 0 ? ` (เกินกำหนด ${overdueDays} วัน)` : ''
+                            }`
+                          : overdue
+                            ? overdueDays > 0
+                              ? `เกินกำหนด ${overdueDays} วัน${
+                                  overdueDays > OVERDUE_ALERT_THRESHOLD_DAYS ? ' (แจ้งเตือนแล้ว)' : ''
+                                }`
+                              : 'เกินกำหนดชำระ'
+                            : INSTALLMENT_STATUS_LABELS[installment.status]}
                       </span>
                     </span>
                   </div>

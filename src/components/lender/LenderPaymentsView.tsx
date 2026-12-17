@@ -20,6 +20,7 @@ import {
   validateRejectionReason,
 } from '../../lib/thaiLegal';
 import type { LoanContract, LoanInstallment, LoanPayment } from '../../types/loan';
+import { ActionFeedbackPopup, type ActionFeedbackPopupData } from '../ActionFeedbackPopup';
 import { MarqueeText } from '../MarqueeText';
 
 interface LenderPaymentsViewProps {
@@ -46,6 +47,7 @@ export const LenderPaymentsView: React.FC<LenderPaymentsViewProps> = ({
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [slipModalUrl, setSlipModalUrl] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [actionPopup, setActionPopup] = useState<ActionFeedbackPopupData | null>(null);
 
   const allEntries = useMemo(() => {
     const cMap = new Map(contracts.map((c) => [c.id, c]));
@@ -136,6 +138,19 @@ export const LenderPaymentsView: React.FC<LenderPaymentsViewProps> = ({
             ? `อนุมัติรับชำระงวดที่ ${entry.payment.installmentNumber} (${entry.contract.contractNumber}) และออกใบรับเงินเรียบร้อย`
             : `ปฏิเสธหลักฐานงวดที่ ${entry.payment.installmentNumber} (${entry.contract.contractNumber}) เรียบร้อย`,
       });
+      if (decision === 'approved') {
+        setActionPopup({
+          variant: 'celebration',
+          badgeText: 'ยืนยันรับชำระแล้ว',
+          title: `🎉 อนุมัติรับชำระงวดที่ ${entry.payment.installmentNumber} สำเร็จ`,
+          message: `รับชำระเงินจำนวน ${formatCurrencyTHB(entry.payment.amount)} บาท จากคุณ ${entry.contract.borrowerSnapshot.fullName} เรียบร้อยแล้ว`,
+          nextStepTitle: 'การอัปเดตและแจ้งเตือน',
+          nextStepText: 'ระบบหักยอดหนี้คงเหลือ ออกใบรับเงินอิเล็กทรอนิกส์ (PDF) และส่งแจ้งเตือนแสดงความยินดีไปยังผู้กู้เรียบร้อยแล้ว',
+          primaryActionLabel: 'เปิดหน้าสัญญา',
+          onPrimaryAction: () => onSelectContract(entry.contract.id),
+          dismissLabel: 'ปิด',
+        });
+      }
     } catch (err) {
       setFeedback({
         type: 'err',
@@ -267,12 +282,12 @@ export const LenderPaymentsView: React.FC<LenderPaymentsViewProps> = ({
                         className="glass-input text-xs"
                       />
                     </div>
-                    <div className="md:col-span-6 flex flex-wrap items-center gap-2 md:justify-end">
+                    <div className="md:col-span-6 grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center sm:justify-end gap-2">
                       {payment.slipDataUrl && (
                         <button
                           type="button"
                           onClick={() => setSlipModalUrl(payment.slipDataUrl || null)}
-                          className="inline-flex items-center gap-1.5 px-3 min-h-[42px] rounded-xl bg-white border border-slate-200 text-xs font-semibold text-[#062B59] hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+                          className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 min-h-[42px] rounded-xl bg-white border border-slate-200 text-xs font-semibold text-[#062B59] hover:bg-slate-50 cursor-pointer whitespace-nowrap"
                         >
                           <Eye className="w-3.5 h-3.5" />
                           <span>ดูสลิป</span>
@@ -282,7 +297,9 @@ export const LenderPaymentsView: React.FC<LenderPaymentsViewProps> = ({
                         type="button"
                         disabled={busy}
                         onClick={() => handleReview(entry, 'rejected')}
-                        className="inline-flex items-center gap-1.5 px-3 min-h-[42px] rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-xs font-bold cursor-pointer whitespace-nowrap disabled:opacity-50"
+                        className={`w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 min-h-[42px] rounded-xl bg-red-50 hover:bg-red-100 border border-red-200 text-red-700 text-xs font-bold cursor-pointer whitespace-nowrap disabled:opacity-50 ${
+                          payment.slipDataUrl ? '' : 'col-span-1'
+                        }`}
                       >
                         <XCircle className="w-3.5 h-3.5" />
                         <span>ปฏิเสธ</span>
@@ -291,7 +308,9 @@ export const LenderPaymentsView: React.FC<LenderPaymentsViewProps> = ({
                         type="button"
                         disabled={busy}
                         onClick={() => handleReview(entry, 'approved')}
-                        className="inline-flex items-center gap-1.5 px-4 min-h-[42px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap disabled:opacity-50"
+                        className={`w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 min-h-[42px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap disabled:opacity-50 ${
+                          payment.slipDataUrl ? 'col-span-2' : 'col-span-1'
+                        }`}
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         <span>{busy ? 'กำลังบันทึก...' : 'อนุมัติรับชำระ'}</span>
@@ -535,6 +554,11 @@ export const LenderPaymentsView: React.FC<LenderPaymentsViewProps> = ({
           </div>
         </div>
       )}
+
+      <ActionFeedbackPopup
+        popup={actionPopup}
+        onClose={() => setActionPopup(null)}
+      />
     </div>
   );
 };

@@ -33,6 +33,13 @@ const REPAYMENT_TH: Record<string, string> = {
   custom: 'ชำระคืนตามงวดที่ตกลงกัน',
 };
 
+const PAYMENT_METHOD_TH: Record<string, string> = {
+  promptpay: 'พร้อมเพย์ (PromptPay)',
+  bank_transfer: 'โอนเงินผ่านบัญชีธนาคาร',
+  cash: 'เงินสด',
+  other: 'ช่องทางอื่น',
+};
+
 export function formatBaht(n: number): string {
   return (Number(n) || 0).toLocaleString('th-TH', {
     minimumFractionDigits: 2,
@@ -122,7 +129,7 @@ function applyFootersToAllPages(
     const savedBottom = doc.page.margins.bottom;
     doc.page.margins.bottom = 0;
 
-    const lineY = doc.page.height - 42;
+    const lineY = doc.page.height - 46;
     doc
       .moveTo(leftMargin, lineY)
       .lineTo(leftMargin + pageWidth, lineY)
@@ -132,12 +139,13 @@ function applyFootersToAllPages(
 
     if (hasSarabun) doc.font('ThaiRegular');
     doc.fontSize(8).fillColor(COLOR_SUBTLE);
-    doc.text(leftLabel, leftMargin, lineY + 7, {
-      width: pageWidth - 90,
+    doc.text(leftLabel, leftMargin, lineY + 8, {
+      width: pageWidth - 95,
       align: 'left',
       lineBreak: false,
+      ellipsis: true,
     });
-    doc.text(`หน้า ${i + 1} / ${totalPages}`, leftMargin, lineY + 7, {
+    doc.text(`หน้า ${i + 1} / ${totalPages}`, leftMargin, lineY + 8, {
       width: pageWidth,
       align: 'right',
       lineBreak: false,
@@ -198,31 +206,31 @@ export async function buildContractPdfBuffer(input: ContractPdfInput): Promise<B
 
   // --- Institutional Navy & Gold Header Banner ---
   const bannerY = 34;
-  const bannerH = 88;
+  const bannerH = 96;
   doc.roundedRect(leftMargin, bannerY, pageWidth, bannerH, 6).fill(COLOR_NAVY);
   doc.rect(leftMargin, bannerY + bannerH - 3, pageWidth, 3).fill(COLOR_GOLD);
 
   // Framed QR Block on the right
-  const qrBoxSize = 72;
-  const qrBoxX = leftMargin + pageWidth - qrBoxSize - 10;
-  const qrBoxY = bannerY + 7;
+  const qrBoxSize = 74;
+  const qrBoxX = leftMargin + pageWidth - qrBoxSize - 11;
+  const qrBoxY = bannerY + 10;
   doc.roundedRect(qrBoxX, qrBoxY, qrBoxSize, qrBoxSize, 4).fillAndStroke('#FFFFFF', COLOR_GOLD);
-  doc.image(qrBuffer, qrBoxX + 8, qrBoxY + 4, { width: 56, height: 56 });
+  doc.image(qrBuffer, qrBoxX + 9, qrBoxY + 4, { width: 56, height: 56 });
   setFontBold();
-  doc.fontSize(6.6).fillColor(COLOR_NAVY).text('สแกนตรวจสอบสัญญา', qrBoxX + 2, qrBoxY + 60, {
+  doc.fontSize(6.5).fillColor(COLOR_NAVY).text('สแกนตรวจสอบสัญญา', qrBoxX + 2, qrBoxY + 61, {
     width: qrBoxSize - 4,
     align: 'center',
     lineBreak: false,
   });
 
   // Banner Left Title & Metadata
-  const textAreaW = pageWidth - qrBoxSize - 32;
+  const textAreaW = pageWidth - qrBoxSize - 34;
   setFontBold();
-  doc.fontSize(7.5).fillColor(COLOR_GOLD).text('SANYATRUST · DIGITAL LOAN AGREEMENT', leftMargin + 14, bannerY + 10, {
+  doc.fontSize(7.5).fillColor(COLOR_GOLD).text('SANYATRUST · DIGITAL LOAN AGREEMENT', leftMargin + 14, bannerY + 11, {
     width: textAreaW,
     lineBreak: false,
   });
-  doc.fontSize(17.5).fillColor('#FFFFFF').text('สัญญากู้ยืมเงินส่วนบุคคล', leftMargin + 14, bannerY + 21, {
+  doc.fontSize(17.5).fillColor('#FFFFFF').text('สัญญากู้ยืมเงินส่วนบุคคล', leftMargin + 14, bannerY + 25, {
     width: textAreaW,
   });
 
@@ -231,7 +239,7 @@ export async function buildContractPdfBuffer(input: ContractPdfInput): Promise<B
   doc.fontSize(9).fillColor('#E2E8F0').text(
     `เลขที่สัญญา: ${contract.contractNumber}   ·   เวอร์ชัน v${contract.version || 1}.0   ·   ${statusLabel}`,
     leftMargin + 14,
-    bannerY + 47,
+    bannerY + 54,
     { width: textAreaW }
   );
 
@@ -240,7 +248,7 @@ export async function buildContractPdfBuffer(input: ContractPdfInput): Promise<B
   doc.fontSize(8.5).fillColor('#CBD5E1').text(
     `วันทำสัญญา: ${formatThaiDateShort(contract.contractDate)}${timeSuffix}   ·   สถานที่: ${contractLocation}`,
     leftMargin + 14,
-    bannerY + 63,
+    bannerY + 71,
     { width: textAreaW }
   );
 
@@ -925,46 +933,50 @@ export async function buildReceiptPdfBuffer(input: ReceiptPdfInput): Promise<Buf
 
   // --- Institutional Header ---
   const bannerY = 36;
-  const bannerH = 84;
+  const bannerH = 104;
   doc.roundedRect(leftMargin, bannerY, pageWidth, bannerH, 6).fill(COLOR_NAVY);
   doc.rect(leftMargin, bannerY + bannerH - 3, pageWidth, 3).fill(COLOR_GOLD);
 
-  const qrSize = 68;
-  const qrX = leftMargin + pageWidth - qrSize - 10;
-  const qrY = bannerY + 7;
+  const qrSize = 74;
+  const qrX = leftMargin + pageWidth - qrSize - 12;
+  const qrY = bannerY + 14;
   doc.roundedRect(qrX, qrY, qrSize, qrSize, 4).fillAndStroke('#FFFFFF', COLOR_GOLD);
-  doc.image(qrBuffer, qrX + 7, qrY + 4, { width: 54, height: 54 });
+  doc.image(qrBuffer, qrX + 9, qrY + 5, { width: 56, height: 56 });
   setFontBold();
-  doc.fontSize(6.4).fillColor(COLOR_NAVY).text('VERIFY RECEIPT', qrX + 2, qrY + 58, {
+  doc.fontSize(6.2).fillColor(COLOR_NAVY).text('VERIFY RECEIPT', qrX + 2, qrY + 62, {
     width: qrSize - 4,
     align: 'center',
     lineBreak: false,
   });
 
-  const leftW = pageWidth - qrSize - 28;
+  const leftW = pageWidth - qrSize - 34;
   setFontBold();
-  doc.fontSize(7.5).fillColor(COLOR_GOLD).text('SANYATRUST · OFFICIAL PAYMENT RECEIPT', leftMargin + 14, bannerY + 10, {
+  doc.fontSize(7.6).fillColor(COLOR_GOLD).text('SANYATRUST · OFFICIAL PAYMENT RECEIPT', leftMargin + 15, bannerY + 13, {
     width: leftW,
     lineBreak: false,
   });
-  doc.fontSize(17.5).fillColor('#FFFFFF').text('ใบรับเงินชำระหนี้เงินกู้', leftMargin + 14, bannerY + 21, {
+  doc.fontSize(17.5).fillColor('#FFFFFF').text('ใบรับเงินชำระหนี้เงินกู้', leftMargin + 15, bannerY + 28, {
     width: leftW,
+    lineBreak: false,
   });
   setFontRegular();
   doc.fontSize(9).fillColor('#E2E8F0').text(
     `เลขที่ใบรับเงิน: ${payment.receiptNumber || '-'}   ·   อ้างอิงสัญญา: ${contract.contractNumber}`,
-    leftMargin + 14,
-    bannerY + 48,
-    { width: leftW }
+    leftMargin + 15,
+    bannerY + 59,
+    { width: leftW, lineBreak: false, ellipsis: true }
   );
-  doc.fontSize(8.5).fillColor('#CBD5E1').text(
-    `วันที่ยืนยันรับชำระ: ${payment.reviewedAt || formatThaiDateShort(payment.paymentDate)}`,
-    leftMargin + 14,
-    bannerY + 63,
-    { width: leftW }
+  const reviewedThaiDate = formatThaiDateShort(
+    String(payment.reviewedAt || payment.paymentDate || '').slice(0, 10)
+  );
+  doc.fontSize(8.6).fillColor('#CBD5E1').text(
+    `วันที่ยืนยันรับชำระ: ${reviewedThaiDate}`,
+    leftMargin + 15,
+    bannerY + 76,
+    { width: leftW, lineBreak: false }
   );
 
-  doc.y = bannerY + bannerH + 14;
+  doc.y = bannerY + bannerH + 16;
 
   // --- Payer / Payee Card (Unmasked National IDs) ---
   const lender = contract.lenderSnapshot || {};
@@ -987,80 +999,118 @@ export async function buildReceiptPdfBuffer(input: ReceiptPdfInput): Promise<Buf
   setFontRegular();
   doc.fontSize(9);
   const cardH = Math.max(
-    doc.heightOfString(payeeLines, { width: colW - 18, lineGap: 2.2 }),
-    doc.heightOfString(payerLines, { width: colW - 18, lineGap: 2.2 })
-  ) + 34;
+    doc.heightOfString(payeeLines, { width: colW - 18, lineGap: 2.5 }),
+    doc.heightOfString(payerLines, { width: colW - 18, lineGap: 2.5 })
+  ) + 38;
 
   const cardY = doc.y;
   const drawPartyBox = (x: number, title: string, content: string) => {
     doc.roundedRect(x, cardY, colW, cardH, 4).fillAndStroke('#FFFFFF', COLOR_BORDER);
-    doc.rect(x + 0.5, cardY + 0.5, colW - 1, 21).fill(COLOR_HEADER_TINY);
+    doc.rect(x + 0.5, cardY + 0.5, colW - 1, 22).fill(COLOR_HEADER_TINY);
     setFontBold();
-    doc.fontSize(9).fillColor(COLOR_NAVY).text(title, x + 9, cardY + 5, { width: colW - 18 });
+    doc.fontSize(9).fillColor(COLOR_NAVY).text(title, x + 10, cardY + 5.5, { width: colW - 20 });
     setFontRegular();
-    doc.fontSize(9).fillColor(COLOR_INK).text(content, x + 9, cardY + 26, {
-      width: colW - 18,
-      lineGap: 2.2,
+    doc.fontSize(9).fillColor(COLOR_INK).text(content, x + 10, cardY + 28, {
+      width: colW - 20,
+      lineGap: 2.5,
     });
   };
 
   drawPartyBox(leftMargin, 'ผู้รับเงิน (ผู้ให้กู้)', payeeLines);
   drawPartyBox(leftMargin + colW + colGap, 'ผู้ชำระเงิน (ผู้กู้)', payerLines);
 
-  doc.y = cardY + cardH + 14;
+  doc.y = cardY + cardH + 16;
 
   // --- Bordered Payment Detail Table ---
   const tblY = doc.y;
-  doc.roundedRect(leftMargin, tblY, pageWidth, 108, 4).fillAndStroke(COLOR_SURFACE, COLOR_BORDER);
-  doc.rect(leftMargin + 0.5, tblY + 0.5, pageWidth - 1, 22).fill(COLOR_NAVY);
+  const tblH = 136;
+  const halfW = (pageWidth - 28) / 2;
+  doc.roundedRect(leftMargin, tblY, pageWidth, tblH, 4).fillAndStroke(COLOR_SURFACE, COLOR_BORDER);
+  doc.rect(leftMargin + 0.5, tblY + 0.5, pageWidth - 1, 24).fill(COLOR_NAVY);
   setFontBold();
-  doc.fontSize(9.2).fillColor('#FFFFFF').text(
+  doc.fontSize(9.4).fillColor('#FFFFFF').text(
     `รายละเอียดการรับชำระ · งวดที่ ${payment.installmentNumber}`,
     leftMargin + 12,
-    tblY + 5.5,
+    tblY + 6,
     { width: pageWidth - 24 }
   );
 
   setFontRegular();
-  doc.fontSize(9.5).fillColor(COLOR_MUTED);
-  doc.text(`วันที่โอน/ชำระเงิน: ${formatThaiDateShort(payment.paymentDate)}`, leftMargin + 14, tblY + 32, {
-    width: pageWidth / 2 - 14,
+  doc.fontSize(9.2).fillColor(COLOR_MUTED);
+  doc.text(`วันที่โอน/ชำระเงิน: ${formatThaiDateShort(payment.paymentDate)}`, leftMargin + 14, tblY + 34, {
+    width: halfW - 6,
+    lineBreak: false,
+    ellipsis: true,
   });
-  doc.text(`เลขอ้างอิงการโอน: ${payment.referenceNo || '-'}`, leftMargin + pageWidth / 2, tblY + 32, {
-    width: pageWidth / 2 - 14,
+  doc.text(`เลขอ้างอิงการโอน: ${payment.referenceNo || '-'}`, leftMargin + 14 + halfW, tblY + 34, {
+    width: halfW,
+    lineBreak: false,
+    ellipsis: true,
   });
-  doc.text(`วันที่ผู้ให้กู้ตรวจสอบและยืนยัน: ${payment.reviewedAt || '-'}`, leftMargin + 14, tblY + 49, {
-    width: pageWidth - 28,
+
+  const payMethodLabel = PAYMENT_METHOD_TH[String(payment.paymentMethod || '')] || String(payment.paymentMethod || '-');
+  doc.text(`ช่องทางการชำระ: ${payMethodLabel}`, leftMargin + 14, tblY + 53, {
+    width: halfW - 6,
+    lineBreak: false,
+    ellipsis: true,
   });
+  doc.text(`วันที่ยืนยันรับชำระ: ${reviewedThaiDate}`, leftMargin + 14 + halfW, tblY + 53, {
+    width: halfW,
+    lineBreak: false,
+    ellipsis: true,
+  });
+
+  doc
+    .moveTo(leftMargin + 12, tblY + 75)
+    .lineTo(leftMargin + pageWidth - 12, tblY + 75)
+    .strokeColor(COLOR_ROW_BORDER)
+    .lineWidth(0.75)
+    .stroke();
 
   setFontBold();
   doc.fontSize(13.5).fillColor(COLOR_NAVY).text(
     `จำนวนเงินที่ยืนยันรับชำระ: ${formatBaht(payment.amount)} บาท`,
     leftMargin + 14,
-    tblY + 69,
+    tblY + 83,
     { width: pageWidth - 28 }
   );
   setFontRegular();
-  doc.fontSize(9.5).fillColor(COLOR_INK).text(
+  doc.fontSize(9.3).fillColor(COLOR_INK).text(
     `ยอดหนี้คงเหลือรวมที่คำนวณจากหลักฐานอนุมัติแล้ว: ${formatBaht(remainingTotal)} บาท`,
     leftMargin + 14,
-    tblY + 89,
+    tblY + 109,
     { width: pageWidth - 28 }
   );
 
-  doc.y = tblY + 122;
+  doc.y = tblY + tblH + 14;
 
   if (payment.slipHash) {
     const hashBoxY = doc.y;
-    doc.roundedRect(leftMargin, hashBoxY, pageWidth, 38, 4).fillAndStroke('#FFFFFF', COLOR_BORDER);
+    doc.roundedRect(leftMargin, hashBoxY, pageWidth, 42, 4).fillAndStroke('#FFFFFF', COLOR_BORDER);
     setFontBold();
-    doc.fontSize(8.2).fillColor(COLOR_NAVY).text('หลักฐานความถูกต้องของสลิป (SHA-256)', leftMargin + 10, hashBoxY + 7);
+    doc.fontSize(8.4).fillColor(COLOR_NAVY).text('หลักฐานความถูกต้องของสลิป (SHA-256)', leftMargin + 12, hashBoxY + 7);
     setFontRegular();
-    doc.fontSize(8).fillColor(COLOR_SUBTLE).text(String(payment.slipHash), leftMargin + 10, hashBoxY + 20, {
-      width: pageWidth - 20,
+    doc.fontSize(8).fillColor(COLOR_SUBTLE).text(String(payment.slipHash), leftMargin + 12, hashBoxY + 22, {
+      width: pageWidth - 24,
+      lineBreak: false,
+      ellipsis: true,
     });
-    doc.y = hashBoxY + 48;
+    doc.y = hashBoxY + 52;
   }
+
+  // Formal Electronic Receipt Attestation Note
+  const noteBoxY = doc.y;
+  doc.roundedRect(leftMargin, noteBoxY, pageWidth, 46, 4).fillAndStroke('#F1F5F9', COLOR_BORDER);
+  setFontBold();
+  doc.fontSize(8.5).fillColor(COLOR_NAVY).text('คำรับรองเอกสารอิเล็กทรอนิกส์', leftMargin + 12, noteBoxY + 7);
+  setFontRegular();
+  doc.fontSize(8.2).fillColor(COLOR_MUTED).text(
+    `ใบรับเงินอิเล็กทรอนิกส์ฉบับนี้ออกโดยระบบ SanyaTrust เพื่อเป็นหลักฐานยืนยันว่าผู้ให้กู้ได้ตรวจสอบและได้รับชำระเงินตามสัญญากู้ยืมเงินเลขที่ ${contract.contractNumber} เรียบร้อยแล้ว`,
+    leftMargin + 12,
+    noteBoxY + 21,
+    { width: pageWidth - 24, lineGap: 2 }
+  );
+  doc.y = noteBoxY + 56;
 
   applyFootersToAllPages(
     doc,

@@ -33,6 +33,7 @@ import type {
   UserPublicProfile,
 } from '../../types/loan';
 import { AboutUsView } from '../AboutUsView';
+import { ActionFeedbackPopup, type ActionFeedbackPopupData } from '../ActionFeedbackPopup';
 import { BorrowerLoanRequestView } from '../BorrowerLoanRequestView';
 import { ContactUsView } from '../ContactUsView';
 import { ContractDetailView } from '../ContractDetailView';
@@ -140,6 +141,7 @@ export const BorrowerLayout: React.FC<BorrowerLayoutProps> = ({
   );
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
   const [notifPopupOpen, setNotifPopupOpen] = useState(false);
+  const [actionPopup, setActionPopup] = useState<ActionFeedbackPopupData | null>(null);
 
   useEffect(() => {
     if (initialInviteToken) {
@@ -472,7 +474,19 @@ export const BorrowerLayout: React.FC<BorrowerLayoutProps> = ({
             displayName={borrowerName}
             userPii={pii}
             preferredLenderUid={primaryLenderUid}
-            onSubmitted={() => navigate('dashboard')}
+            onSubmitted={() => {
+              navigate('dashboard');
+              setActionPopup({
+                variant: 'next_step',
+                badgeText: 'ส่งคำขอสำเร็จ',
+                title: 'ส่งคำขอกู้เงินให้ผู้ให้กู้เรียบร้อยแล้ว',
+                message: 'ระบบได้ส่งข้อมูลและเอกสารยืนยันตัวตนของท่านไปยังผู้ให้กู้เพื่อพิจารณาแล้ว',
+                nextStepTitle: 'สถานะถัดไป: รอผู้ให้กู้พิจารณาคำขอ',
+                nextStepText:
+                  'เมื่อผู้ให้กู้ตรวจสอบเอกสารและอนุมัติคำขอ ท่านจะได้รับแจ้งเตือนเพื่อเข้ามาอ่านรายละเอียดและลงลายมือชื่อในสัญญาอิเล็กทรอนิกส์',
+                dismissLabel: 'เข้าใจแล้ว',
+              });
+            }}
             onCancel={() => navigate('dashboard')}
           />
         )}
@@ -614,6 +628,16 @@ export const BorrowerLayout: React.FC<BorrowerLayoutProps> = ({
             onSuccess={(contractId) => {
               onClearInitialInvite?.();
               handleOpenContract(contractId);
+              setActionPopup({
+                variant: 'next_step',
+                badgeText: 'ยืนยันคำเชิญสำเร็จ',
+                title: 'ยืนยันตัวตนและเชื่อมโยงสัญญาแล้ว',
+                message: 'ระบบเชื่อมโยงสัญญากู้ยืมเงินเข้ากับบัญชีของท่านเรียบร้อยแล้ว',
+                nextStepTitle: 'สถานะถัดไป: อ่านสัญญาและลงลายมือชื่อ',
+                nextStepText:
+                  'กรุณาตรวจสอบรายละเอียดวงเงิน อัตราดอกเบี้ย และข้อตกลงสัญญา จากนั้นยืนยันตัวตนและลงลายมือชื่ออิเล็กทรอนิกส์เพื่อให้ผู้ให้กู้ลงนามล็อกเอกสาร',
+                dismissLabel: 'อ่านสัญญาเลย',
+              });
             }}
             onBack={() => {
               onClearInitialInvite?.();
@@ -622,6 +646,11 @@ export const BorrowerLayout: React.FC<BorrowerLayoutProps> = ({
           />
         )}
       </main>
+
+      <ActionFeedbackPopup
+        popup={actionPopup}
+        onClose={() => setActionPopup(null)}
+      />
 
       {/* Mobile "เพิ่มเติม" Bottom Sheet Drawer */}
       {moreSheetOpen && (

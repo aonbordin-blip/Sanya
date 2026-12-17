@@ -3765,8 +3765,8 @@ export async function submitLenderSignatureAndLock(params: {
           id: notifId,
           recipientUid: params.contract.borrowerId,
           type: 'lender_signed' as AppNotificationType,
-          title: 'สัญญาลงนามสมบูรณ์แล้ว — รอรับเงินโอน',
-          message: `${params.lenderName} ลงนามในสัญญา ${params.contract.contractNumber} เรียบร้อยแล้ว ขณะนี้อยู่ระหว่างขั้นตอนโอนเงินกู้ให้ท่าน`,
+          title: '🎉 ยินดีด้วย! สัญญาลงนามสมบูรณ์มีผลบังคับใช้แล้ว',
+          message: `ขอแสดงความยินดี! ${params.lenderName} ลงลายมือชื่อและล็อกสัญญา ${params.contract.contractNumber} เรียบร้อยแล้ว ขั้นตอนถัดไป: รอผู้ให้กู้ดำเนินการโอนเงินกู้ให้ท่าน`,
           contractId: params.contract.id,
           isRead: false,
           createdAt: nowIso,
@@ -4047,14 +4047,16 @@ export async function reviewPaymentSubmission(params: {
         updates[`การแจ้งเตือน/${params.contract.borrowerId}/${notifId}`] = stripUndefined({
           id: notifId,
           recipientUid: params.contract.borrowerId,
-          type: 'payment_reviewed' as AppNotificationType,
+          type: (newStatus === 'completed' ? 'contract_closed' : 'payment_reviewed') as AppNotificationType,
           title:
             params.decision === 'approved'
-              ? `ยืนยันรับชำระงวดที่ ${params.payment.installmentNumber} แล้ว`
+              ? newStatus === 'completed'
+                ? `🎉 ยินดีด้วย! ชำระครบปิดบัญชีสัญญา ${params.contract.contractNumber} แล้ว`
+                : `🎉 ยืนยันรับชำระงวดที่ ${params.payment.installmentNumber} เรียบร้อยแล้ว`
               : `หลักฐานงวดที่ ${params.payment.installmentNumber} ไม่ผ่านการตรวจสอบ`,
           message:
             params.decision === 'approved'
-              ? `ผู้ให้กู้ยืนยันรับชำระเงิน ${params.payment.amount.toLocaleString('th-TH')} บาท (${params.contract.contractNumber}) ใบรับเงิน ${receiptNumber}`
+              ? `ผู้ให้กู้ยืนยันรับชำระเงิน ${params.payment.amount.toLocaleString('th-TH')} บาท (${params.contract.contractNumber}) ใบรับเงิน ${receiptNumber} — สามารถดาวน์โหลดใบรับเงิน PDF ได้ทันที`
               : `กรุณาตรวจสอบและส่งหลักฐานใหม่: ${params.reviewerNote.trim()}`,
           contractId: params.contract.id,
           isRead: false,
@@ -5130,8 +5132,8 @@ export async function approveLoanRequestAndCreateContract(params: {
         id: notifId,
         recipientUid: borrowerUid,
         type: 'loan_request_approved' as AppNotificationType,
-        title: 'คำขอกู้ได้รับการอนุมัติแล้ว — กรุณาลงลายมือชื่อ',
-        message: `${lenderSnapshot.fullName} อนุมัติยอด ${params.calculation.principalAmount.toLocaleString('th-TH')} บาท (${contractNumber}) กรุณาเปิดสัญญาเพื่อตรวจสอบและลงลายมือชื่อ`,
+        title: '🎉 ยินดีด้วย! คำขอกู้ได้รับการอนุมัติแล้ว — กรุณาลงนามสัญญา',
+        message: `ขอแสดงความยินดี! ${lenderSnapshot.fullName} อนุมัติคำขอกู้ยอด ${params.calculation.principalAmount.toLocaleString('th-TH')} บาท (${contractNumber}) เรียบร้อยแล้ว ขั้นตอนถัดไป: เปิดสัญญาเพื่ออ่านและลงลายมือชื่อ`,
         contractId,
         requestId: params.request.id,
         isRead: false,
@@ -5246,8 +5248,8 @@ export async function confirmLoanDisbursement(params: {
         id: notifId,
         recipientUid: params.contract.borrowerId,
         type: 'disbursement_transferred' as AppNotificationType,
-        title: 'ผู้ให้กู้โอนเงินให้ท่านเรียบร้อยแล้ว',
-        message: `${params.lenderName} โอนเงินกู้จำนวน ${params.contract.principalAmount.toLocaleString('th-TH')} บาท ตามสัญญา ${params.contract.contractNumber} เมื่อ ${transferredAtLabel}`,
+        title: '🎉 ยินดีด้วย! ผู้ให้กู้โอนเงินกู้ให้ท่านเรียบร้อยแล้ว',
+        message: `ขอแสดงความยินดี! ${params.lenderName} โอนเงินกู้จำนวน ${params.contract.principalAmount.toLocaleString('th-TH')} บาท ตามสัญญา ${params.contract.contractNumber} เมื่อ ${transferredAtLabel} เรียบร้อยแล้ว`,
         contractId: params.contract.id,
         isRead: false,
         createdAt: nowIso,
@@ -5389,6 +5391,82 @@ export async function fetchContractsPaymentsMap(
     );
   }
   return result;
+}
+
+export function subscribeContractsInstallmentsAndPayments(
+  contractIds: string[],
+  onInstallmentsUpdate: (map: Record<string, LoanInstallment[]>) => void,
+  onPaymentsUpdate: (map: Record<string, LoanPayment[]>) => void
+): () => void {
+  const activeRtdb = rtdb;
+  const uniqueIds = Array.from(new Set(contractIds.filter(Boolean)));
+  if (!activeRtdb || uniqueIds.length === 0) {
+    onInstallmentsUpdate({});
+    onPaymentsUpdate({});
+    return () => {};
+  }
+
+  const instMap: Record<string, LoanInstallment[]> = {};
+  const payMap: Record<string, LoanPayment[]> = {};
+  const unsubs: Array<() => void> = [];
+  let disposed = false;
+
+  const emitInstallments = () => {
+    if (!disposed) onInstallmentsUpdate({ ...instMap });
+  };
+  const emitPayments = () => {
+    if (!disposed) onPaymentsUpdate({ ...payMap });
+  };
+
+  for (const cid of uniqueIds) {
+    instMap[cid] = [];
+    payMap[cid] = [];
+
+    const unsubInst = onValue(
+      ref(activeRtdb, `สัญญา/${cid}/installments`),
+      (snap) => {
+        if (snap.exists()) {
+          const raw = snap.val() as Record<string, LoanInstallment>;
+          instMap[cid] = Object.entries(raw)
+            .map(([id, item]) => ({ ...item, id: item?.id || id }))
+            .sort((a, b) => a.installmentNumber - b.installmentNumber);
+        } else {
+          instMap[cid] = [];
+        }
+        emitInstallments();
+      },
+      () => {
+        instMap[cid] = [];
+        emitInstallments();
+      }
+    );
+
+    const unsubPay = onValue(
+      ref(activeRtdb, `สัญญา/${cid}/payments`),
+      (snap) => {
+        if (snap.exists()) {
+          const raw = snap.val() as Record<string, LoanPayment>;
+          payMap[cid] = Object.entries(raw)
+            .map(([id, item]) => ({ ...item, id: item?.id || id }))
+            .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+        } else {
+          payMap[cid] = [];
+        }
+        emitPayments();
+      },
+      () => {
+        payMap[cid] = [];
+        emitPayments();
+      }
+    );
+
+    unsubs.push(unsubInst, unsubPay);
+  }
+
+  return () => {
+    disposed = true;
+    unsubs.forEach((u) => u());
+  };
 }
 
 // ---------------------------------------------------------------------------

@@ -46,6 +46,7 @@ import type {
   UserPrivatePII,
 } from '../../types/loan';
 
+import { ActionFeedbackPopup, type ActionFeedbackPopupData } from '../ActionFeedbackPopup';
 import { MarqueeText } from '../MarqueeText';
 
 interface LenderLoanRequestsPanelProps {
@@ -133,6 +134,7 @@ export const LenderLoanRequestsPanel: React.FC<LenderLoanRequestsPanelProps> = (
   const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
+  const [celebrationPopup, setCelebrationPopup] = useState<ActionFeedbackPopupData | null>(null);
 
   const pendingCount = useMemo(
     () => requests.filter((r) => r.status === 'pending_review').length,
@@ -259,11 +261,24 @@ export const LenderLoanRequestsPanel: React.FC<LenderLoanRequestsPanelProps> = (
         additionalTerms: additionalTerms.trim() || undefined,
         reviewerNote: reviewerNote.trim() || undefined,
       });
+      const reqNo = reviewingRequest.requestNumber;
+      const borrowerFullName = reviewingRequest.borrowerSnapshot.fullName;
       setReviewingRequest(null);
       setBannerMsg(
-        `อนุมัติคำขอกู้ ${reviewingRequest.requestNumber} และสร้างสัญญา ${res.contractNumber} เรียบร้อยแล้ว`
+        `อนุมัติคำขอกู้ ${reqNo} และสร้างสัญญา ${res.contractNumber} เรียบร้อยแล้ว`
       );
-      onApprovedContract(res.contractId);
+      setCelebrationPopup({
+        variant: 'celebration',
+        badgeText: 'อนุมัติคำขอกู้สำเร็จ',
+        title: `🎉 อนุมัติและสร้างสัญญา ${res.contractNumber} แล้ว`,
+        message: `อนุมัติวงเงินกู้จำนวน ${formatCurrencyTHB(approvalCalculation.principalAmount)} บาท ให้คุณ ${borrowerFullName} เรียบร้อยแล้ว`,
+        nextStepTitle: 'ขั้นตอนถัดไปและแจ้งเตือนผู้กู้',
+        nextStepText:
+          'ระบบส่งการแจ้งเตือนแสดงความยินดีไปยังผู้กู้แล้ว เพื่อเข้ามาอ่านสัญญาและลงลายมือชื่ออิเล็กทรอนิกส์',
+        primaryActionLabel: 'เปิดหน้าสัญญาที่สร้าง',
+        onPrimaryAction: () => onApprovedContract(res.contractId),
+        dismissLabel: 'อยู่ในหน้านี้ต่อ',
+      });
     } catch (err: unknown) {
       setActionError(`อนุมัติคำขอกู้ไม่สำเร็จ: ${formatFirestoreErrorMessage(err)}`);
     } finally {
@@ -972,6 +987,11 @@ export const LenderLoanRequestsPanel: React.FC<LenderLoanRequestsPanelProps> = (
           </div>
         </div>
       )}
+
+      <ActionFeedbackPopup
+        popup={celebrationPopup}
+        onClose={() => setCelebrationPopup(null)}
+      />
     </div>
   );
 };

@@ -50,6 +50,23 @@ export const BorrowerPaymentHistoryView: React.FC<BorrowerPaymentHistoryViewProp
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
 
+  const statusCounts = useMemo(() => {
+    let pending = 0;
+    let approved = 0;
+    let rejected = 0;
+    let total = 0;
+    for (const c of ownContracts) {
+      if (contractFilter !== 'all' && c.id !== contractFilter) continue;
+      for (const p of paymentsMap[c.id] || []) {
+        total += 1;
+        if (p.status === 'pending_verification') pending += 1;
+        else if (p.status === 'approved') approved += 1;
+        else if (p.status === 'rejected') rejected += 1;
+      }
+    }
+    return { all: total, pending_verification: pending, approved, rejected };
+  }, [ownContracts, paymentsMap, contractFilter]);
+
   const rows = useMemo(() => {
     const list: Array<{ payment: LoanPayment; contract: LoanContract }> = [];
     for (const c of ownContracts) {
@@ -98,17 +115,17 @@ export const BorrowerPaymentHistoryView: React.FC<BorrowerPaymentHistoryViewProp
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
           {(
             [
-              { id: 'all', label: 'ทั้งหมด' },
-              { id: 'pending_verification', label: 'รอตรวจสอบ' },
-              { id: 'approved', label: 'ยืนยันแล้ว' },
-              { id: 'rejected', label: 'ถูกปฏิเสธ' },
+              { id: 'all', label: `ทั้งหมด (${statusCounts.all})` },
+              { id: 'pending_verification', label: `รอตรวจสอบ (${statusCounts.pending_verification})` },
+              { id: 'approved', label: `ยืนยันแล้ว (${statusCounts.approved})` },
+              { id: 'rejected', label: `ถูกปฏิเสธ (${statusCounts.rejected})` },
             ] as const
           ).map((tab) => (
             <button
               key={tab.id}
               type="button"
               onClick={() => setStatusFilter(tab.id)}
-              className={`min-h-[38px] px-3.5 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer ${
+              className={`min-h-[38px] px-3.5 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
                 statusFilter === tab.id
                   ? 'bg-[#0866D8] text-white'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -200,6 +217,15 @@ export const BorrowerPaymentHistoryView: React.FC<BorrowerPaymentHistoryViewProp
                     )}
                   </div>
                 </div>
+
+                {payment.status === 'pending_verification' && (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
+                    <Clock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <div>
+                      <strong>สถานะ: รอผู้ให้กู้ตรวจสอบสลิป</strong> — ระบบส่งหลักฐานให้ผู้ให้กู้แล้ว เมื่อผู้ให้กู้ยืนยันยอดหนี้คงเหลือและใบรับเงิน PDF จะอัปเดตอัตโนมัติ
+                    </div>
+                  </div>
+                )}
 
                 {isRejected && payment.reviewerNote && (
                   <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800">

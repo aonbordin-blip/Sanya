@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ClipboardList,
   FileCheck2,
+  PartyPopper,
   PenTool,
   Receipt,
   Sparkles,
@@ -47,6 +48,7 @@ interface PopupItem {
   amountLabel?: string;
   badgeText: string;
   badgeTone: 'blue' | 'amber' | 'emerald' | 'red';
+  isCelebration?: boolean;
   ctaLabel: string;
   onAction: () => void;
 }
@@ -109,7 +111,30 @@ function getToneClasses(tone: PopupItem['badgeTone']): {
   };
 }
 
-function renderItemIcon(category: PopupItem['category'], notifType?: AppNotificationType) {
+function isCelebrationNotification(n?: AppNotification): boolean {
+  if (!n) return false;
+  if (
+    n.type === 'loan_request_approved' ||
+    n.type === 'lender_signed' ||
+    n.type === 'disbursement_transferred' ||
+    n.type === 'contract_closed'
+  ) {
+    return true;
+  }
+  if (n.type === 'payment_reviewed' && !n.title.includes('ไม่ผ่าน') && !n.title.includes('ปฏิเสธ')) {
+    return true;
+  }
+  return n.title.includes('ยินดีด้วย');
+}
+
+function renderItemIcon(
+  category: PopupItem['category'],
+  notifType?: AppNotificationType,
+  isCelebration?: boolean
+) {
+  if (isCelebration) {
+    return <PartyPopper className="w-4 h-4 shrink-0" />;
+  }
   if (notifType === 'overdue_7_days') {
     return <AlertTriangle className="w-4 h-4 shrink-0" />;
   }
@@ -280,6 +305,7 @@ export const ContractNotificationPopup: React.FC<ContractNotificationPopupProps>
         ctaLabel = 'ตรวจสอบสัญญา';
       }
 
+      const celebratory = isCelebrationNotification(n);
       list.push({
         id: `notif-${n.id}`,
         category: cat,
@@ -293,6 +319,7 @@ export const ContractNotificationPopup: React.FC<ContractNotificationPopupProps>
           : undefined,
         badgeText,
         badgeTone,
+        isCelebration: celebratory,
         ctaLabel,
         onAction: () => {
           if (!n.isRead) {
@@ -406,6 +433,11 @@ export const ContractNotificationPopup: React.FC<ContractNotificationPopupProps>
     dismissPopup();
   };
 
+  const hasCelebration = useMemo(
+    () => items.some((item) => item.isCelebration && item.notif && !item.notif.isRead),
+    [items]
+  );
+
   if (!isOpen) return null;
 
   return (
@@ -426,18 +458,60 @@ export const ContractNotificationPopup: React.FC<ContractNotificationPopupProps>
           className="w-full max-w-xl bg-white rounded-3xl shadow-[0_24px_60px_-15px_rgba(3,29,78,0.4)] border border-sky-100 overflow-hidden flex flex-col max-h-[88dvh]"
         >
           {/* Royal Blue & Gold Wave Header */}
-          <div className="royal-wave-header px-5 py-4 text-white flex items-center justify-between gap-3 shrink-0">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
-                <Bell className="w-5 h-5 text-[#F5C758]" />
+          <div className="relative royal-wave-header px-5 py-4 text-white flex items-center justify-between gap-3 shrink-0 overflow-hidden">
+            {hasCelebration && (
+              <div className="pointer-events-none absolute inset-0 overflow-hidden">
+                {[
+                  { left: '12%', top: '18%', delay: 0, color: 'bg-amber-300' },
+                  { left: '28%', top: '65%', delay: 0.3, color: 'bg-emerald-300' },
+                  { left: '54%', top: '22%', delay: 0.15, color: 'bg-yellow-200' },
+                  { left: '72%', top: '70%', delay: 0.45, color: 'bg-amber-400' },
+                  { left: '86%', top: '26%', delay: 0.25, color: 'bg-emerald-300' },
+                ].map((dot, i) => (
+                  <motion.span
+                    key={i}
+                    animate={{
+                      y: [0, -8, 0],
+                      opacity: [0.3, 0.95, 0.3],
+                      scale: [0.8, 1.3, 0.8],
+                    }}
+                    transition={{
+                      duration: 2.1,
+                      delay: dot.delay,
+                      repeat: Infinity,
+                      ease: 'easeInOut',
+                    }}
+                    style={{ left: dot.left, top: dot.top }}
+                    className={`absolute w-2 h-2 rounded-full ${dot.color}`}
+                  />
+                ))}
               </div>
+            )}
+            <div className="relative z-10 flex items-center gap-3 min-w-0">
+              <motion.div
+                animate={hasCelebration ? { rotate: [0, -8, 8, -4, 0], scale: [1, 1.08, 1] } : {}}
+                transition={{ duration: 1.4, repeat: hasCelebration ? Infinity : 0, repeatDelay: 2 }}
+                className={`w-10 h-10 rounded-2xl border flex items-center justify-center shrink-0 ${
+                  hasCelebration
+                    ? 'bg-emerald-400/20 border-amber-300/60'
+                    : 'bg-white/15 border-white/25'
+                }`}
+              >
+                {hasCelebration ? (
+                  <PartyPopper className="w-5 h-5 text-[#F5C758]" />
+                ) : (
+                  <Bell className="w-5 h-5 text-[#F5C758]" />
+                )}
+              </motion.div>
               <div className="min-w-0">
                 <h3 className="text-sm sm:text-base font-extrabold tracking-tight">
                   <MarqueeText
                     text={
-                      unreadNotifications.length > 0 || pendingLoanRequests.length > 0
-                        ? `การแจ้งเตือนสัญญา (${items.length} รายการ)`
-                        : 'ศูนย์แจ้งเตือนสถานะสัญญา'
+                      hasCelebration
+                        ? `🎉 ยินดีด้วย! มีอัปเดตสำคัญ (${items.length} รายการ)`
+                        : unreadNotifications.length > 0 || pendingLoanRequests.length > 0
+                          ? `การแจ้งเตือนสัญญา (${items.length} รายการ)`
+                          : 'ศูนย์แจ้งเตือนสถานะสัญญา'
                     }
                   />
                 </h3>
@@ -452,7 +526,7 @@ export const ContractNotificationPopup: React.FC<ContractNotificationPopupProps>
               type="button"
               onClick={dismissPopup}
               aria-label="ปิดหน้าต่างแจ้งเตือน"
-              className="min-w-[40px] min-h-[40px] rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+              className="relative z-10 min-w-[40px] min-h-[40px] rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
@@ -577,18 +651,29 @@ export const ContractNotificationPopup: React.FC<ContractNotificationPopupProps>
               </div>
             ) : (
               <div className="space-y-2.5">
-                {visibleItems.map((item) => {
+                {visibleItems.map((item, idx) => {
                   const tone = getToneClasses(item.badgeTone);
                   return (
-                    <div
+                    <motion.div
                       key={item.id}
-                      className="rounded-2xl border border-slate-200/80 bg-[#F8FAFD] hover:border-[#0866D8]/40 p-3.5 transition-all space-y-2.5"
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: idx * 0.04 }}
+                      className={`rounded-2xl border p-3.5 transition-all space-y-2.5 ${
+                        item.isCelebration
+                          ? 'border-emerald-300 bg-gradient-to-br from-emerald-50/90 via-white to-amber-50/70 shadow-xs'
+                          : 'border-slate-200/80 bg-[#F8FAFD] hover:border-[#0866D8]/40'
+                      }`}
                     >
                       <div className="flex items-start gap-3">
                         <div
-                          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${tone.iconBg}`}
+                          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                            item.isCelebration
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : tone.iconBg
+                          }`}
                         >
-                          {renderItemIcon(item.category, item.notif?.type)}
+                          {renderItemIcon(item.category, item.notif?.type, item.isCelebration)}
                         </div>
                         <div className="min-w-0 flex-1 space-y-1">
                           <div className="flex items-center justify-between gap-2">
@@ -617,13 +702,17 @@ export const ContractNotificationPopup: React.FC<ContractNotificationPopupProps>
                         <button
                           type="button"
                           onClick={item.onAction}
-                          className="inline-flex items-center gap-1 px-3.5 min-h-[34px] rounded-full bg-[#0866D8] hover:bg-[#0756B8] text-white text-[11px] font-bold cursor-pointer transition-transform active:scale-95 shrink-0"
+                          className={`inline-flex items-center gap-1 px-3.5 min-h-[34px] rounded-full text-white text-[11px] font-bold cursor-pointer transition-transform active:scale-95 shrink-0 ${
+                            item.isCelebration
+                              ? 'bg-emerald-700 hover:bg-emerald-800'
+                              : 'bg-[#0866D8] hover:bg-[#0756B8]'
+                          }`}
                         >
                           <span>{item.ctaLabel}</span>
                           <ArrowRight className="w-3.5 h-3.5" />
                         </button>
                       </div>
-                    </div>
+                    </motion.div>
                   );
                 })}
               </div>

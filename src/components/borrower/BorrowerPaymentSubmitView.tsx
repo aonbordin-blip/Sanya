@@ -14,6 +14,7 @@ import {
   validateImageUploadFile,
 } from '../../lib/thaiLegal';
 import type { LoanContract, LoanInstallment, LoanPayment } from '../../types/loan';
+import { ActionFeedbackPopup, type ActionFeedbackPopupData } from '../ActionFeedbackPopup';
 
 const PAYMENT_METHOD_OPTIONS: Array<{
   value: LoanPayment['paymentMethod'];
@@ -119,6 +120,7 @@ export const BorrowerPaymentSubmitView: React.FC<BorrowerPaymentSubmitViewProps>
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [feedbackPopup, setFeedbackPopup] = useState<ActionFeedbackPopupData | null>(null);
 
   useEffect(() => {
     if (availableInstallments.length === 0) {
@@ -220,13 +222,27 @@ export const BorrowerPaymentSubmitView: React.FC<BorrowerPaymentSubmitViewProps>
         referenceNo,
         slipDataUrl,
       });
+      const instNo = selectedInstallment.installmentNumber;
+      const contractNo = selectedContract.contractNumber;
       setSlipDataUrl('');
       setReferenceNo('');
       setSuccessMsg(
-        `ส่งหลักฐานการชำระเงินงวดที่ ${selectedInstallment.installmentNumber} จำนวน ${formatCurrencyTHB(
+        `ส่งหลักฐานการชำระเงินงวดที่ ${instNo} จำนวน ${formatCurrencyTHB(
           parsedAmount
         )} บาท เรียบร้อยแล้ว กำลังรอผู้ให้กู้ตรวจสอบ`
       );
+      setFeedbackPopup({
+        variant: 'next_step',
+        badgeText: 'ส่งสลิปสำเร็จ',
+        title: `ส่งหลักฐานชำระงวดที่ ${instNo} เรียบร้อยแล้ว`,
+        message: `รายการชำระสัญญา ${contractNo} จำนวน ${formatCurrencyTHB(parsedAmount)} บาท ถูกบันทึกเข้าสู่ระบบเรียบร้อยแล้ว`,
+        nextStepTitle: 'สถานะถัดไป: รอผู้ให้กู้ตรวจสอบสลิป',
+        nextStepText:
+          'ผู้ให้กู้จะได้รับแจ้งเตือนเพื่อตรวจสอบสลิปโอนเงิน เมื่อผู้ให้กู้ยืนยันรับชำระแล้ว ยอดหนี้คงเหลือจะลดลงและระบบจะออกใบรับเงิน PDF ให้ท่านโดยอัตโนมัติ',
+        primaryActionLabel: 'ดูประวัติการชำระ',
+        onPrimaryAction: onSubmitted,
+        dismissLabel: 'ส่งรายการอื่นต่อ',
+      });
     } catch (err: unknown) {
       setErrorMsg(
         formatFirestoreErrorMessage(err) || 'ไม่สามารถส่งหลักฐานการชำระเงินได้'
@@ -453,6 +469,11 @@ export const BorrowerPaymentSubmitView: React.FC<BorrowerPaymentSubmitViewProps>
           </button>
         </form>
       )}
+
+      <ActionFeedbackPopup
+        popup={feedbackPopup}
+        onClose={() => setFeedbackPopup(null)}
+      />
     </div>
   );
 };

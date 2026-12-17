@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { X } from 'lucide-react';
+import { ActionFeedbackPopup, type ActionFeedbackPopupData } from './components/ActionFeedbackPopup';
 import { AuthScreen, PENDING_SIGNUP_STORAGE_KEY } from './components/AuthScreen';
 import { BorrowerLayout } from './components/borrower/BorrowerLayout';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -14,8 +15,6 @@ import { auth, formatFirestoreErrorMessage } from './lib/firebase';
 import {
   ensureUserAccountInRtdb,
   fetchAuthoritativeRole,
-  fetchContractsInstallmentsMap,
-  fetchContractsPaymentsMap,
   getAuthIdToken,
   loadUserPrivatePII,
   loadUserProfile,
@@ -23,6 +22,7 @@ import {
   saveUserPrivatePII,
   saveUserProfile,
   subscribeAllBorrowers,
+  subscribeContractsInstallmentsAndPayments,
   subscribeIncomingLoanRequests,
   subscribeMyLoanRequests,
   subscribePersonDirectory,
@@ -75,6 +75,7 @@ function MainApp() {
   const [syncError, setSyncError] = useState<string | null>(null);
   const [savingPdpaConsent, setSavingPdpaConsent] = useState(false);
   const [legacyLinkNotice, setLegacyLinkNotice] = useState(false);
+  const [pdpaFeedbackPopup, setPdpaFeedbackPopup] = useState<ActionFeedbackPopupData | null>(null);
 
   const [pendingInviteToken, setPendingInviteToken] = useState<string | null>(() => {
     const params = new URLSearchParams(window.location.search);
@@ -355,33 +356,32 @@ function MainApp() {
     };
   }, [authReady, uid, emailVerified, user, authRefreshTick, pendingLenderUid]);
 
-  // Keep installmentsMap & paymentsMap synchronized across all accessible contracts
+  const contractIdsKey = contracts
+    .filter((c) => c.status !== 'draft')
+    .map((c) => c.id)
+    .sort()
+    .join(',');
+
+  // Keep installmentsMap & paymentsMap synchronized in real-time across all accessible contracts
   useEffect(() => {
     if (!uid || !emailVerified || !roleResolved) return;
-    if (contracts.length === 0) {
+    const contractIds = contractIdsKey ? contractIdsKey.split(',') : [];
+    if (contractIds.length === 0) {
       setInstallmentsMap({});
       setPaymentsMap({});
       return;
     }
 
-    let cancelled = false;
-    const contractIds = contracts.map((c) => c.id);
-
-    void (async () => {
-      const [instMap, payMap] = await Promise.all([
-        fetchContractsInstallmentsMap(contractIds),
-        fetchContractsPaymentsMap(contractIds),
-      ]);
-      if (!cancelled) {
-        setInstallmentsMap(instMap);
-        setPaymentsMap(payMap);
-      }
-    })();
+    const unsub = subscribeContractsInstallmentsAndPayments(
+      contractIds,
+      (instMap) => setInstallmentsMap(instMap),
+      (payMap) => setPaymentsMap(payMap)
+    );
 
     return () => {
-      cancelled = true;
+      unsub();
     };
-  }, [uid, emailVerified, roleResolved, contracts, notifications.length]);
+  }, [uid, emailVerified, roleResolved, contractIdsKey]);
 
   // Automatic >7-day overdue alert & system logging for both lender and borrower
   useEffect(() => {
@@ -476,6 +476,18 @@ function MainApp() {
         !profile
       );
       await refreshProfileAndPii();
+      setPdpaFeedbackPopup({
+        variant: 'next_step',
+        badgeText: 'PDPA พ.ศ. 2562',
+        title: 'ยืนยันความยินยอม PDPA สำเร็จแล้ว',
+        message: 'ระบบบันทึกการให้ความยินยอมเก็บรวบรวมและเปิดเผยข้อมูลส่วนบุคคลลงในบัญชีของท่านเรียบร้อยแล้ว',
+        nextStepTitle: 'ขั้นตอนถัดไป',
+        nextStepText:
+          verifiedRole === 'borrower'
+            ? 'ท่านสามารถกด "ยื่นคำขอกู้เงินใหม่" หรือกรอกรหัสคำเชิญสัญญาจากผู้ให้กู้เพื่ออ่านและลงลายมือชื่อได้ทันที'
+            : 'ท่านสามารถสร้างสัญญา พิจารณาคำขอกู้ และจัดการระบบผู้กู้ได้ทันที',
+        dismissLabel: 'เริ่มใช้งานระบบ',
+      });
     } catch (err: unknown) {
       setSyncError(`ไม่สามารถบันทึกการยินยอม PDPA ได้: ${formatFirestoreErrorMessage(err)}`);
     } finally {
@@ -647,6 +659,10 @@ function MainApp() {
       )}
 
       <OfflineIndicator />
+      <ActionFeedbackPopup
+        popup={pdpaFeedbackPopup}
+        onClose={() => setPdpaFeedbackPopup(null)}
+      />
     </div>
   );
 }
