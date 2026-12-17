@@ -13,6 +13,7 @@ import {
   KeyRound,
   PenTool,
   PlusCircle,
+  QrCode,
   Receipt,
   Upload,
   UserCircle2,
@@ -35,6 +36,7 @@ import {
 } from '../../lib/thaiLegal';
 import type {
   AppNotification,
+  LenderPaymentChannel,
   LoanContract,
   LoanInstallment,
   LoanPayment,
@@ -42,6 +44,7 @@ import type {
 } from '../../types/loan';
 import { MarqueeText } from '../MarqueeText';
 import { BrandHeroShieldCard } from '../RoyalWaveBanner';
+import { PaymentChannelsModal } from './PaymentChannelsModal';
 
 interface BorrowerDashboardViewProps {
   uid: string;
@@ -49,6 +52,8 @@ interface BorrowerDashboardViewProps {
   photoURL?: string | null;
   contracts: LoanContract[];
   myLoanRequests: LoanRequest[];
+  paymentChannels?: LenderPaymentChannel[];
+  canRequestLoan?: boolean;
   installmentsMap: Record<string, LoanInstallment[]>;
   paymentsMap: Record<string, LoanPayment[]>;
   notifications?: AppNotification[];
@@ -68,6 +73,8 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
   photoURL,
   contracts,
   myLoanRequests,
+  paymentChannels = [],
+  canRequestLoan = true,
   installmentsMap,
   paymentsMap,
   notifications = [],
@@ -84,6 +91,7 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
   const [downloadingContractId, setDownloadingContractId] = useState<string | null>(null);
   const [cancellingReqId, setCancellingReqId] = useState<string | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
+  const [paymentChannelsOpen, setPaymentChannelsOpen] = useState(false);
 
   const borrowerCode = useMemo(() => generateBorrowerCode(uid), [uid]);
 
@@ -545,23 +553,43 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
         )}
       </motion.section>
 
-      {/* Primary Pill CTA matching Mockup Screen 1 */}
-      <button
-        type="button"
-        onClick={onGoLoanRequest}
-        className="w-full min-h-[52px] rounded-full royal-btn text-sm sm:text-base font-extrabold flex items-center justify-center gap-2 shadow-[0_14px_30px_-10px_rgba(8,102,216,0.55)] cursor-pointer transition-transform active:scale-[0.985]"
-      >
-        <PlusCircle className="w-5 h-5 shrink-0" />
-        <span>ยื่นคำขอกู้เงินใหม่</span>
-      </button>
+      {/* Primary Pill CTA matching Mockup Screen 1 (hidden after borrower submits loan request until lender allows) */}
+      {canRequestLoan && (
+        <button
+          type="button"
+          onClick={onGoLoanRequest}
+          className="w-full min-h-[52px] rounded-full royal-btn text-sm sm:text-base font-extrabold flex items-center justify-center gap-2 shadow-[0_14px_30px_-10px_rgba(8,102,216,0.55)] cursor-pointer transition-transform active:scale-[0.985]"
+        >
+          <PlusCircle className="w-5 h-5 shrink-0" />
+          <span>ยื่นคำขอกู้เงินใหม่</span>
+        </button>
+      )}
 
       {/* Secondary Quick Actions */}
-      <section className="glass-card rounded-3xl p-4 space-y-3">
+      <section className="glass-card rounded-3xl p-4 space-y-2.5">
         {pdfError && (
           <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
             {pdfError}
           </div>
         )}
+
+        {/* Dedicated Payment Channels (Bank Account Copy + QR Download) Button */}
+        <button
+          type="button"
+          onClick={() => setPaymentChannelsOpen(true)}
+          className="w-full min-h-[46px] px-4 rounded-2xl bg-gradient-to-r from-[#062B59] via-[#0B3C7A] to-[#0866D8] hover:opacity-95 text-white text-xs sm:text-sm font-extrabold flex items-center justify-between gap-2 shadow-sm cursor-pointer transition-transform active:scale-[0.99]"
+        >
+          <span className="flex items-center gap-2.5 min-w-0">
+            <span className="w-7 h-7 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+              <QrCode className="w-4 h-4 text-[#E8B94F]" />
+            </span>
+            <span className="truncate">ช่องทางการชำระเงินผู้ให้กู้ (คัดลอกเลขบัญชี / โหลด QR Code)</span>
+          </span>
+          <span className="px-2.5 py-0.5 rounded-lg bg-[#E8B94F] text-[#062B59] text-[10px] font-extrabold whitespace-nowrap shrink-0">
+            {paymentChannels.length > 0 ? `${paymentChannels.length} ช่องทาง` : 'ดูข้อมูล'}
+          </span>
+        </button>
+
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           <button
             type="button"
@@ -669,13 +697,15 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
               <ClipboardList className="w-4 h-4 text-[#0866D8]" />
               <h2 className="text-sm font-extrabold">สถานะคำขอกู้เงินของฉัน ({myLoanRequests.length})</h2>
             </div>
-            <button
-              type="button"
-              onClick={onGoLoanRequest}
-              className="text-xs font-bold text-[#0866D8] hover:underline whitespace-nowrap cursor-pointer"
-            >
-              + ยื่นคำขอใหม่
-            </button>
+            {canRequestLoan && (
+              <button
+                type="button"
+                onClick={onGoLoanRequest}
+                className="text-xs font-bold text-[#0866D8] hover:underline whitespace-nowrap cursor-pointer"
+              >
+                + ยื่นคำขอใหม่
+              </button>
+            )}
           </div>
           <div className="space-y-2.5">
             {myLoanRequests.slice(0, 5).map((req) => {
@@ -909,6 +939,12 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
           )}
         </section>
       </div>
+      <PaymentChannelsModal
+        open={paymentChannelsOpen}
+        channels={paymentChannels}
+        lenderName={primaryActionContract?.lenderSnapshot?.fullName}
+        onClose={() => setPaymentChannelsOpen(false)}
+      />
     </div>
   );
 };

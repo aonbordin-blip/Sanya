@@ -71,6 +71,7 @@ import type {
   ContractStatus,
   DateCategoryEntry,
   DisbursementMethod,
+  LenderPaymentChannel,
   LenderSystemConfig,
   LoanCalculationResult,
   LoanContract,
@@ -5713,6 +5714,154 @@ export async function saveLenderSystemSettings(
   }
   await runFirestoreMirror(async () => {
     await setDoc(doc(db, 'system', 'lenderConfig'), stripUndefined(updated), { merge: true });
+  });
+}
+
+function normalizePaymentChannels(raw: unknown): LenderPaymentChannel[] {
+  if (!raw) return [];
+  const items: unknown[] = Array.isArray(raw)
+    ? raw
+    : typeof raw === 'object'
+      ? Object.values(raw as Record<string, unknown>)
+      : [];
+  return items
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((item, idx) => ({
+      id: String(item.id || `ch_${idx + 1}`).slice(0, 64),
+      bankName: String(item.bankName || '').trim().slice(0, 120),
+      accountName: String(item.accountName || '').trim().slice(0, 150),
+      accountNumber: String(item.accountNumber || '').trim().slice(0, 60),
+      ...(typeof item.qrCodeDataUrl === 'string' && item.qrCodeDataUrl.startsWith('data:image/')
+        ? { qrCodeDataUrl: item.qrCodeDataUrl }
+        : {}),
+      ...(typeof item.note === 'string' && item.note.trim()
+        ? { note: item.note.trim().slice(0, 200) }
+        : {}),
+      isDefault: Boolean(item.isDefault),
+      ...(typeof item.updatedAt === 'string' ? { updatedAt: item.updatedAt } : {}),
+    }))
+    .filter((c) => Boolean(c.bankName || c.accountNumber || c.qrCodeDataUrl));
+}
+
+export function subscribePaymentChannels(
+  onUpdate: (channels: LenderPaymentChannel[]) => void
+): () => void {
+  if (!rtdb) {
+    onUpdate([]);
+    return () => {};
+  }
+  return onValue(
+    ref(rtdb, 'system/lenderConfig/paymentChannels'),
+    (snap) => {
+      if (!snap.exists()) {
+        onUpdate([]);
+        return;
+      }
+      onUpdate(normalizePaymentChannels(snap.val()));
+    },
+    () => {
+      onUpdate([]);
+    }
+  );
+}
+
+export async function saveLenderPaymentChannels(
+  lenderUid: string,
+  channels: LenderPaymentChannel[]
+): Promise<LenderPaymentChannel[]> {
+  const current = await fetchLenderSystemConfig();
+  if (!current || current.uid !== lenderUid) {
+    throw new Error('มีเพียงผู้ให้กู้หลักของระบบเท่านั้นที่สามารถจัดการช่องทางการชำระเงินได้');
+  }
+
+  const nowIso = new Date().toISOString();
+  const sanitized = normalizePaymentChannels(channels).map((ch, idx, arr) => ({
+    ...ch,
+    id: ch.id || `ch_${generateRandomToken(10)}`,
+    isDefault: arr.some((c) => c.isDefault) ? Boolean(ch.isDefault) : idx === 0,
+    updatedAt: nowIso,
+  }));
+
+  const updated: LenderSystemConfig = stripUndefined({
+    ...current,
+    paymentChannels: sanitized,
+  });
+
+  if (rtdb) {
+    await rtdbSet(ref(rtdb, 'system/lenderConfig'), updated);
+  }
+  await runFirestoreMirror(async () => {
+    await setDoc(doc(db, 'system', 'lenderConfig'), updated, { merge: true });
+  });
+
+  return sanitized;
+}
+
+export async function setContractAdditionalLoanPermission(params: {
+  contract: LoanContract;
+  lenderUid: string;
+  lenderName: string;
+  allow: boolean;
+}): Promise<void> {
+  if (params.contract.lenderId !== params.lenderUid) {
+    throw new Error('เฉพาะผู้ให้กู้เจ้าของสัญญาเท่านั้นที่สามารถตั้งค่าสิทธิ์ยื่นคำขอกู้เพิ่มได้');
+  }
+  const nowIso = new Date().toISOString();
+  const logId = generateRandomToken(16);
+
+  if (rtdb) {
+    const updates: Record<string, unknown> = {
+      [`สัญญา/${params.contract.id}/info/allowAdditionalLoanRequest`]: params.allow,
+      [`สัญญา/${params.contract.id}/info/updatedAt`]: nowIso,
+      [`สัญญา/${params.contract.id}/auditLogs/${logId}`]: {
+        id: logId,
+        contractId: params.contract.id,
+        actorUid: params.lenderUid,
+        actorRole: 'lender',
+        actorName: params.lenderName.slice(0, 120),
+        action: params.allow ? 'ALLOW_ADDITIONAL_LOAN_REQUEST' : 'REVOKE_ADDITIONAL_LOAN_REQUEST',
+        details: params.allow
+          ? `ผู้ให้กู้อนุญาตให้ผู้กู้ยื่นคำขอกู้เพิ่มจากสัญญา ${params.contract.contractNumber} ได้`
+          : `ผู้ให้กู้ปิด/ซ่อนปุ่มยื่นคำขอกู้เพิ่มสำหรับสัญญา ${params.contract.contractNumber}`,
+        timestamp: nowIso,
+      },
+    };
+    if (params.allow) {
+      updates[`สัญญา/${params.contract.id}/info/additionalLoanAllowedAt`] = nowIso;
+    }
+    if (params.allow && params.contract.borrowerId) {
+      const notifId = generateRandomToken(18);
+      updates[`การแจ้งเตือน/${params.contract.borrowerId}/${notifId}`] = stripUndefined({
+        id: notifId,
+        recipientUid: params.contract.borrowerId,
+        type: 'contract_updated' as AppNotificationType,
+        title: '🎉 ผู้ให้กู้เปิดสิทธิ์ให้ยื่นคำขอกู้เพิ่มแล้ว',
+        message: `ผู้ให้กู้อนุญาตให้ท่านสามารถกดปุ่ม "ยื่นคำขอกู้เงินใหม่" เพื่อขอกู้เพิ่มเติมได้แล้ว (อ้างอิงสัญญา ${params.contract.contractNumber})`,
+        contractId: params.contract.id,
+        isRead: false,
+        createdAt: nowIso,
+      });
+    }
+    await rtdbUpdate(ref(rtdb), updates);
+  }
+
+  await runFirestoreMirror(async () => {
+    await updateDoc(doc(db, 'contracts', params.contract.id), {
+      allowAdditionalLoanRequest: params.allow,
+      ...(params.allow ? { additionalLoanAllowedAt: nowIso } : {}),
+      updatedAt: serverTimestamp(),
+    });
+    await setDoc(doc(db, 'contracts', params.contract.id, 'auditLogs', logId), {
+      contractId: params.contract.id,
+      actorUid: params.lenderUid,
+      actorRole: 'lender',
+      actorName: params.lenderName.slice(0, 120),
+      action: params.allow ? 'ALLOW_ADDITIONAL_LOAN_REQUEST' : 'REVOKE_ADDITIONAL_LOAN_REQUEST',
+      details: params.allow
+        ? `อนุญาตให้ผู้กู้ยื่นคำขอกู้เพิ่มจากสัญญา ${params.contract.contractNumber}`
+        : `ซ่อนปุ่มยื่นคำขอกู้เพิ่มสำหรับสัญญา ${params.contract.contractNumber}`,
+      timestamp: serverTimestamp(),
+    });
   });
 }
 

@@ -188,6 +188,7 @@ service cloud.firestore {
         'lenderBiometricVerified', 'lenderBiometricMethod', 'lenderBiometricCredentialId', 'lenderBiometricVerifiedAt',
         'closureType', 'closedAt', 'closedNote',
         'fieldVisitCount', 'fieldVisitUpdatedAt',
+        'allowAdditionalLoanRequest', 'additionalLoanAllowedAt',
         'createdAt', 'updatedAt'
       ])
       && isNonEmptyString(data.contractNumber, 10, 30)
@@ -247,6 +248,8 @@ service cloud.firestore {
       && (!('closedNote' in data) || isOptionalString(data.closedNote, 500))
       && (!('fieldVisitCount' in data) || (data.fieldVisitCount is number && data.fieldVisitCount >= 0 && data.fieldVisitCount <= 100))
       && (!('fieldVisitUpdatedAt' in data) || isOptionalString(data.fieldVisitUpdatedAt, 40))
+      && (!('allowAdditionalLoanRequest' in data) || data.allowAdditionalLoanRequest is bool)
+      && (!('additionalLoanAllowedAt' in data) || isOptionalString(data.additionalLoanAllowedAt, 40))
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -467,14 +470,17 @@ service cloud.firestore {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'lockedAt'])
       && data.keys().hasOnly([
         'uid', 'email', 'displayName', 'lockedAt',
-        'defaultMaxInterestRate', 'defaultSessionTimeoutMinutes'
+        'defaultMaxInterestRate', 'defaultSessionTimeoutMinutes',
+        'lastSystemWipeAt', 'paymentChannels'
       ])
       && isValidId(data.uid)
       && isNonEmptyString(data.email, 3, 150)
       && isNonEmptyString(data.displayName, 1, 150)
       && isNonEmptyString(data.lockedAt, 10, 40)
       && (!('defaultMaxInterestRate' in data) || (data.defaultMaxInterestRate is number && data.defaultMaxInterestRate >= 0 && data.defaultMaxInterestRate <= 15))
-      && (!('defaultSessionTimeoutMinutes' in data) || (data.defaultSessionTimeoutMinutes is number && data.defaultSessionTimeoutMinutes >= 5 && data.defaultSessionTimeoutMinutes <= 120));
+      && (!('defaultSessionTimeoutMinutes' in data) || (data.defaultSessionTimeoutMinutes is number && data.defaultSessionTimeoutMinutes >= 5 && data.defaultSessionTimeoutMinutes <= 120))
+      && (!('lastSystemWipeAt' in data) || isOptionalString(data.lastSystemWipeAt, 40))
+      && (!('paymentChannels' in data) || data.paymentChannels is list);
     }
 
     function isValidBorrowerRecord(data, borrowerUid) {
@@ -829,7 +835,7 @@ service cloud.firestore {
             ])
           )
           ||
-          // Action 10: Lender updates field-visit tracking count on owned contract
+          // Action 10: Lender updates field-visit tracking count or additional loan request permission on owned contract
           (
             existing().lenderId == request.auth.uid
             && isLender()
@@ -837,7 +843,9 @@ service cloud.firestore {
             && incoming().isLocked == existing().isLocked
             && incoming().status == existing().status
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'fieldVisitCount', 'fieldVisitUpdatedAt', 'updatedAt'
+              'fieldVisitCount', 'fieldVisitUpdatedAt',
+              'allowAdditionalLoanRequest', 'additionalLoanAllowedAt',
+              'updatedAt'
             ])
           )
         );

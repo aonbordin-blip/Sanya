@@ -25,6 +25,7 @@ import {
   subscribeContractsInstallmentsAndPayments,
   subscribeIncomingLoanRequests,
   subscribeMyLoanRequests,
+  subscribePaymentChannels,
   subscribePersonDirectory,
   subscribeUserContractRecords,
   subscribeUserContracts,
@@ -34,6 +35,7 @@ import { findOverdueOver7DaysInstallments } from './lib/thaiLegal';
 import type {
   AppNotification,
   BorrowerRegistryRecord,
+  LenderPaymentChannel,
   LoanContract,
   LoanInstallment,
   LoanPayment,
@@ -70,6 +72,7 @@ function MainApp() {
   const [borrowers, setBorrowers] = useState<BorrowerRegistryRecord[]>([]);
   const [loanRequests, setLoanRequests] = useState<LoanRequest[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [paymentChannels, setPaymentChannels] = useState<LenderPaymentChannel[]>([]);
   const [installmentsMap, setInstallmentsMap] = useState<Record<string, LoanInstallment[]>>({});
   const [paymentsMap, setPaymentsMap] = useState<Record<string, LoanPayment[]>>({});
   const [dataLoading, setDataLoading] = useState(false);
@@ -138,6 +141,7 @@ function MainApp() {
       setBorrowers([]);
       setLoanRequests([]);
       setNotifications([]);
+      setPaymentChannels([]);
       setInstallmentsMap({});
       setPaymentsMap({});
       return;
@@ -387,6 +391,17 @@ function MainApp() {
       unsub();
     };
   }, [uid, emailVerified, roleResolved, contractIdsKey]);
+
+  // Real-time subscription to lender receiving payment channels (bank + QR code)
+  useEffect(() => {
+    if (!uid || !emailVerified || !roleResolved) return;
+    const unsub = subscribePaymentChannels((channels) => {
+      setPaymentChannels(channels);
+    });
+    return () => {
+      unsub();
+    };
+  }, [uid, emailVerified, roleResolved]);
 
   // Automatic >7-day overdue alert & system logging for both lender and borrower
   useEffect(() => {
@@ -663,6 +678,7 @@ function MainApp() {
           pii={pii}
           contracts={contracts}
           myLoanRequests={loanRequests}
+          paymentChannels={paymentChannels}
           primaryLenderUid={primaryLenderUid}
           installmentsMap={installmentsMap}
           paymentsMap={paymentsMap}

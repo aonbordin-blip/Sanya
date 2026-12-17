@@ -3,6 +3,7 @@ import {
   AlertCircle,
   CheckCircle2,
   FileImage,
+  QrCode,
   Upload,
 } from 'lucide-react';
 import { formatFirestoreErrorMessage } from '../../lib/firebase';
@@ -13,8 +14,14 @@ import {
   round2,
   validateImageUploadFile,
 } from '../../lib/thaiLegal';
-import type { LoanContract, LoanInstallment, LoanPayment } from '../../types/loan';
+import type {
+  LenderPaymentChannel,
+  LoanContract,
+  LoanInstallment,
+  LoanPayment,
+} from '../../types/loan';
 import { ActionFeedbackPopup, type ActionFeedbackPopupData } from '../ActionFeedbackPopup';
+import { PaymentChannelsModal } from './PaymentChannelsModal';
 
 const PAYMENT_METHOD_OPTIONS: Array<{
   value: LoanPayment['paymentMethod'];
@@ -31,6 +38,7 @@ interface BorrowerPaymentSubmitViewProps {
   displayName: string;
   contracts: LoanContract[];
   installmentsMap: Record<string, LoanInstallment[]>;
+  paymentChannels?: LenderPaymentChannel[];
   preselectedContractId?: string;
   preselectedInstallmentId?: string;
   onSubmitted: () => void;
@@ -74,10 +82,12 @@ export const BorrowerPaymentSubmitView: React.FC<BorrowerPaymentSubmitViewProps>
   displayName,
   contracts,
   installmentsMap,
+  paymentChannels = [],
   preselectedContractId,
   preselectedInstallmentId,
   onSubmitted,
 }) => {
+  const [paymentChannelsOpen, setPaymentChannelsOpen] = useState(false);
   const activeContracts = useMemo(
     () => contracts.filter((c) => c.borrowerId === uid && c.status === 'active'),
     [contracts, uid]
@@ -254,13 +264,24 @@ export const BorrowerPaymentSubmitView: React.FC<BorrowerPaymentSubmitViewProps>
 
   return (
     <div className="max-w-2xl mx-auto space-y-5">
-      <div>
-        <h1 className="text-lg sm:text-xl font-extrabold text-[#062B59]">
-          ส่งหลักฐานการชำระเงิน
-        </h1>
-        <p className="text-xs text-slate-600">
-          แนบสลิปโอนเงินเพื่อส่งให้ผู้ให้กู้ตรวจสอบและออกใบรับเงินอิเล็กทรอนิกส์
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-lg sm:text-xl font-extrabold text-[#062B59]">
+            ส่งหลักฐานการชำระเงิน
+          </h1>
+          <p className="text-xs text-slate-600">
+            แนบสลิปโอนเงินเพื่อส่งให้ผู้ให้กู้ตรวจสอบและออกใบรับเงินอิเล็กทรอนิกส์
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setPaymentChannelsOpen(true)}
+          className="inline-flex items-center justify-center gap-2 px-4 min-h-[42px] rounded-xl bg-[#062B59] hover:bg-[#093A77] text-white text-xs font-bold whitespace-nowrap cursor-pointer shadow-xs shrink-0"
+        >
+          <QrCode className="w-4 h-4 text-[#E8B94F]" />
+          <span>ดูบัญชีโอน &amp; QR Code ผู้ให้กู้</span>
+        </button>
       </div>
 
       {successMsg && (
@@ -473,6 +494,13 @@ export const BorrowerPaymentSubmitView: React.FC<BorrowerPaymentSubmitViewProps>
       <ActionFeedbackPopup
         popup={feedbackPopup}
         onClose={() => setFeedbackPopup(null)}
+      />
+
+      <PaymentChannelsModal
+        open={paymentChannelsOpen}
+        channels={paymentChannels}
+        lenderName={selectedContract?.lenderSnapshot?.fullName}
+        onClose={() => setPaymentChannelsOpen(false)}
       />
     </div>
   );

@@ -2,12 +2,17 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
+  Building2,
   CheckCircle2,
   Database,
   Lock,
+  Plus,
+  QrCode,
   Settings,
   ShieldCheck,
+  Star,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import { formatFirestoreErrorMessage } from '../../lib/firebase';
 import {
@@ -15,13 +20,74 @@ import {
   fetchLenderSystemConfig,
   loadUserProfile,
   saveAdminWipeCodeInUsers,
+  saveLenderPaymentChannels,
   saveLenderSystemSettings,
+  subscribePaymentChannels,
 } from '../../lib/firestoreService';
-import { formatThaiDate } from '../../lib/thaiLegal';
-import type { LenderSystemConfig, LoanContract } from '../../types/loan';
+import {
+  formatThaiDate,
+  generateRandomToken,
+  validateImageUploadFile,
+} from '../../lib/thaiLegal';
+import type {
+  LenderPaymentChannel,
+  LenderSystemConfig,
+  LoanContract,
+} from '../../types/loan';
 import { MarqueeText } from '../MarqueeText';
 import { RtdbPermissionGuide } from '../RtdbPermissionGuide';
 import { SystemWipeModal } from './SystemWipeModal';
+
+const COMMON_THAI_BANKS = [
+  'พร้อมเพย์ (PromptPay)',
+  'ธนาคารกสิกรไทย (KBank)',
+  'ธนาคารไทยพาณิชย์ (SCB)',
+  'ธนาคารกรุงไทย (Krungthai)',
+  'ธนาคารกรุงเทพ (Bangkok Bank)',
+  'ธนาคารกรุงศรีอยุธยา (Krungsri)',
+  'ธนาคารทหารไทยธนชาต (ttb)',
+  'ธนาคารออมสิน (GSB)',
+  'ธนาคารเพื่อการเกษตรและสหกรณ์การเกษตร (ธ.ก.ส.)',
+];
+
+async function compressQrImageToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 900;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.round(width * ratio);
+          height = Math.round(height * ratio);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('ไม่สามารถประมวลผลรูปภาพ QR Code ได้'));
+          return;
+        }
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        const pngUrl = canvas.toDataURL('image/png');
+        if (pngUrl.length <= 280000) {
+          resolve(pngUrl);
+          return;
+        }
+        resolve(canvas.toDataURL('image/jpeg', 0.86));
+      };
+      img.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์รูปภาพได้'));
+      img.src = String(reader.result || '');
+    };
+    reader.onerror = () => reject(new Error('ไม่สามารถเปิดไฟล์รูปภาพได้'));
+    reader.readAsDataURL(file);
+  });
+}
 
 interface LenderSystemSettingsViewProps {
   lenderUid: string;
@@ -49,6 +115,18 @@ export const LenderSystemSettingsView: React.FC<LenderSystemSettingsViewProps> =
   const [savingWipeCode, setSavingWipeCode] = useState(false);
   const [wipeCodeMsg, setWipeCodeMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
+  // Payment Channels Manager State
+  const [channels, setChannels] = useState<LenderPaymentChannel[]>([]);
+  const [editingChannelId, setEditingChannelId] = useState<string | null>(null);
+  const [bankName, setBankName] = useState('');
+  const [accountName, setAccountName] = useState('');
+  const [accountNumber, setAccountNumber] = useState('');
+  const [channelNote, setChannelNote] = useState('');
+  const [qrCodeDataUrl, setQrCodeDataUrl] = useState('');
+  const [isDefaultChannel, setIsDefaultChannel] = useState(true);
+  const [savingChannels, setSavingChannels] = useState(false);
+  const [channelMsg, setChannelMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
   useEffect(() => {
     void fetchLenderSystemConfig().then((cfg) => {
       if (cfg) {
@@ -56,7 +134,13 @@ export const LenderSystemSettingsView: React.FC<LenderSystemSettingsViewProps> =
         setDisplayName(cfg.displayName || lenderDisplayName);
         setMaxInterestRate(cfg.defaultMaxInterestRate ?? 15);
         setSessionTimeout(cfg.defaultSessionTimeoutMinutes ?? 30);
+        if (cfg.paymentChannels) {
+          setChannels(cfg.paymentChannels);
+        }
       }
+    });
+    const unsubChannels = subscribePaymentChannels((list) => {
+      setChannels(list);
     });
     if (lenderUid) {
       void ensureLenderWipeCodeInFirestore(lenderUid).then((syncedHash) => {
@@ -68,7 +152,140 @@ export const LenderSystemSettingsView: React.FC<LenderSystemSettingsViewProps> =
         }
       });
     }
+    return () => {
+      unsubChannels();
+    };
   }, [lenderDisplayName, lenderUid]);
+
+  const resetChannelForm = () => {
+    setEditingChannelId(null);
+    setBankName('');
+    setAccountName('');
+    setAccountNumber('');
+    setChannelNote('');
+    setQrCodeDataUrl('');
+    setIsDefaultChannel(channels.length === 0);
+  };
+
+  const handleQrFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setChannelMsg(null);
+    const check = validateImageUploadFile(file, 10 * 1024 * 1024);
+    if (!check.valid) {
+      setChannelMsg({ type: 'err', text: check.error || 'ไฟล์รูปภาพไม่ถูกต้อง' });
+      return;
+    }
+    try {
+      const compressed = await compressQrImageToDataUrl(file);
+      if (compressed.length > 350000) {
+        setChannelMsg({
+          type: 'err',
+          text: 'รูปภาพ QR Code มีขนาดใหญ่เกินไป กรุณาเลือกภาพที่เล็กลง',
+        });
+        return;
+      }
+      setQrCodeDataUrl(compressed);
+    } catch (err: unknown) {
+      setChannelMsg({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'ไม่สามารถอ่านไฟล์ QR Code ได้',
+      });
+    }
+  };
+
+  const handleSaveChannel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!bankName.trim() || !accountName.trim() || !accountNumber.trim()) {
+      setChannelMsg({
+        type: 'err',
+        text: 'กรุณากรอกชื่อธนาคาร ชื่อบัญชี และเลขบัญชีให้ครบถ้วน',
+      });
+      return;
+    }
+    setSavingChannels(true);
+    setChannelMsg(null);
+    try {
+      const targetId = editingChannelId || `ch_${generateRandomToken(10)}`;
+      const entry: LenderPaymentChannel = {
+        id: targetId,
+        bankName: bankName.trim(),
+        accountName: accountName.trim(),
+        accountNumber: accountNumber.trim(),
+        ...(qrCodeDataUrl ? { qrCodeDataUrl } : {}),
+        ...(channelNote.trim() ? { note: channelNote.trim() } : {}),
+        isDefault: isDefaultChannel || channels.length === 0,
+        updatedAt: new Date().toISOString(),
+      };
+
+      let nextList: LenderPaymentChannel[];
+      if (editingChannelId) {
+        nextList = channels.map((c) => {
+          if (c.id === editingChannelId) return entry;
+          return entry.isDefault ? { ...c, isDefault: false } : c;
+        });
+      } else {
+        const base = entry.isDefault
+          ? channels.map((c) => ({ ...c, isDefault: false }))
+          : [...channels];
+        nextList = [...base, entry];
+      }
+
+      const saved = await saveLenderPaymentChannels(lenderUid, nextList);
+      setChannels(saved);
+      resetChannelForm();
+      setChannelMsg({
+        type: 'ok',
+        text: 'บันทึกช่องทางการชำระเงินเรียบร้อยแล้ว ระบบแสดงให้ผู้กู้ใช้งานได้ทันที',
+      });
+    } catch (err) {
+      setChannelMsg({
+        type: 'err',
+        text: `บันทึกไม่สำเร็จ: ${formatFirestoreErrorMessage(err)}`,
+      });
+    } finally {
+      setSavingChannels(false);
+    }
+  };
+
+  const handleDeleteChannel = async (channelId: string) => {
+    setSavingChannels(true);
+    setChannelMsg(null);
+    try {
+      const nextList = channels.filter((c) => c.id !== channelId);
+      const saved = await saveLenderPaymentChannels(lenderUid, nextList);
+      setChannels(saved);
+      if (editingChannelId === channelId) {
+        resetChannelForm();
+      }
+      setChannelMsg({ type: 'ok', text: 'ลบช่องทางการชำระเงินเรียบร้อยแล้ว' });
+    } catch (err) {
+      setChannelMsg({
+        type: 'err',
+        text: `ลบไม่สำเร็จ: ${formatFirestoreErrorMessage(err)}`,
+      });
+    } finally {
+      setSavingChannels(false);
+    }
+  };
+
+  const handleSetDefaultChannel = async (channelId: string) => {
+    setSavingChannels(true);
+    setChannelMsg(null);
+    try {
+      const nextList = channels.map((c) => ({ ...c, isDefault: c.id === channelId }));
+      const saved = await saveLenderPaymentChannels(lenderUid, nextList);
+      setChannels(saved);
+      setChannelMsg({ type: 'ok', text: 'ตั้งเป็นช่องทางรับชำระหลักเรียบร้อยแล้ว' });
+    } catch (err) {
+      setChannelMsg({
+        type: 'err',
+        text: `บันทึกไม่สำเร็จ: ${formatFirestoreErrorMessage(err)}`,
+      });
+    } finally {
+      setSavingChannels(false);
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -165,6 +382,270 @@ export const LenderSystemSettingsView: React.FC<LenderSystemSettingsViewProps> =
         <p className="text-[11px] text-slate-500 leading-relaxed">
           เพื่อป้องกันการสวมสิทธิ์ ผู้ใช้ใหม่ที่ลงทะเบียนทุกคนจะถูกกำหนดเป็น <strong>ผู้กู้ (Borrower)</strong> โดยอัตโนมัติ และถูกบังคับสิทธิ์ทั้งในระดับ API (`/api/auth/role`), Firestore Rules และ Realtime Database Rules
         </p>
+      </div>
+
+      {/* Lender Payment Channels & QR Code Manager */}
+      <div className="bg-white rounded-3xl p-5 border border-slate-200 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+          <div className="flex items-center gap-2 text-[#062B59]">
+            <QrCode className="w-4 h-4 text-[#0866D8]" />
+            <h3 className="text-sm font-bold">
+              ช่องทางการชำระเงินรับคืนสำหรับผู้กู้ (ธนาคาร & QR Code)
+            </h3>
+          </div>
+          <span className="text-[11px] font-semibold text-slate-500">
+            บันทึกแล้วแสดงในหน้าผู้กู้อัตโนมัติ ({channels.length} ช่องทาง)
+          </span>
+        </div>
+
+        {channelMsg && (
+          <div
+            className={`p-3.5 rounded-2xl border text-xs flex items-start gap-2 ${
+              channelMsg.type === 'ok'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-red-50 border-red-200 text-red-800'
+            }`}
+          >
+            {channelMsg.type === 'ok' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+            ) : (
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            )}
+            <span>{channelMsg.text}</span>
+          </div>
+        )}
+
+        {/* Saved Channels List */}
+        {channels.length > 0 && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {channels.map((ch) => (
+              <div
+                key={ch.id}
+                className="rounded-2xl border border-slate-200 bg-[#F7FAFF] p-3.5 flex flex-col justify-between gap-3"
+              >
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center shrink-0 text-[#0866D8]">
+                      <Building2 className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0 space-y-0.5 text-xs">
+                      <div className="font-extrabold text-[#062B59] break-words">
+                        {ch.bankName}
+                      </div>
+                      <div className="text-slate-600 break-words">
+                        ชื่อบัญชี: <strong>{ch.accountName}</strong>
+                      </div>
+                      <div className="font-mono font-bold text-[#0866D8] break-all">
+                        {ch.accountNumber}
+                      </div>
+                      {ch.note && (
+                        <div className="text-[11px] text-slate-500">{ch.note}</div>
+                      )}
+                    </div>
+                  </div>
+                  {ch.qrCodeDataUrl && (
+                    <img
+                      src={ch.qrCodeDataUrl}
+                      alt={`QR ${ch.bankName}`}
+                      className="w-16 h-16 rounded-xl object-contain border border-slate-200 bg-white p-0.5 shrink-0"
+                    />
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70">
+                  {ch.isDefault ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#062B59] text-[#E8B94F] text-[10px] font-bold">
+                      <Star className="w-3 h-3" />
+                      ช่องทางหลัก
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={savingChannels}
+                      onClick={() => void handleSetDefaultChannel(ch.id)}
+                      className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:border-[#0866D8] text-[11px] font-semibold text-slate-600 cursor-pointer"
+                    >
+                      ตั้งเป็นหลัก
+                    </button>
+                  )}
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={savingChannels}
+                      onClick={() => {
+                        setEditingChannelId(ch.id);
+                        setBankName(ch.bankName);
+                        setAccountName(ch.accountName);
+                        setAccountNumber(ch.accountNumber);
+                        setChannelNote(ch.note || '');
+                        setQrCodeDataUrl(ch.qrCodeDataUrl || '');
+                        setIsDefaultChannel(Boolean(ch.isDefault));
+                      }}
+                      className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-bold text-[#062B59] cursor-pointer"
+                    >
+                      แก้ไข
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingChannels}
+                      onClick={() => void handleDeleteChannel(ch.id)}
+                      className="px-2.5 py-1 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-[11px] font-bold text-red-700 cursor-pointer"
+                    >
+                      ลบ
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Add / Edit Payment Channel Form */}
+        <form
+          onSubmit={handleSaveChannel}
+          className="rounded-2xl border border-slate-200 bg-[#F5F8FC]/70 p-4 space-y-3.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-xs font-extrabold text-[#062B59]">
+              {editingChannelId ? 'แก้ไขช่องทางการชำระเงิน' : 'เพิ่มช่องทางการชำระเงินใหม่'}
+            </div>
+            {editingChannelId && (
+              <button
+                type="button"
+                onClick={resetChannelForm}
+                className="text-[11px] font-semibold text-slate-500 hover:underline cursor-pointer"
+              >
+                ยกเลิกการแก้ไข
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                ชื่อธนาคาร / ช่องทาง *
+              </label>
+              <input
+                type="text"
+                required
+                list="thai-bank-suggestions"
+                value={bankName}
+                onChange={(e) => setBankName(e.target.value)}
+                placeholder="เช่น ธนาคารกสิกรไทย หรือ พร้อมเพย์"
+                className="glass-input text-xs"
+              />
+              <datalist id="thai-bank-suggestions">
+                {COMMON_THAI_BANKS.map((b) => (
+                  <option key={b} value={b} />
+                ))}
+              </datalist>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                ชื่อบัญชี *
+              </label>
+              <input
+                type="text"
+                required
+                value={accountName}
+                onChange={(e) => setAccountName(e.target.value)}
+                placeholder="ชื่อ-นามสกุล เจ้าของบัญชี"
+                className="glass-input text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                เลขบัญชี / เบอร์พร้อมเพย์ *
+              </label>
+              <input
+                type="text"
+                required
+                value={accountNumber}
+                onChange={(e) => setAccountNumber(e.target.value)}
+                placeholder="เช่น 123-4-56789-0 หรือ 08XXXXXXXX"
+                className="glass-input text-xs font-mono"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-slate-600">
+                แนบภาพ QR Code รับเงิน (ผู้กู้ดาวน์โหลดได้)
+              </label>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <label className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] rounded-xl border border-[#0866D8]/30 bg-white hover:bg-[#EAF4FF] text-[#0866D8] text-xs font-bold cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{qrCodeDataUrl ? 'เปลี่ยนรูป QR Code' : 'เลือกรูป QR Code'}</span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={(e) => void handleQrFileChange(e)}
+                    className="hidden"
+                  />
+                </label>
+                {qrCodeDataUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setQrCodeDataUrl('')}
+                    className="px-3 min-h-[38px] rounded-xl border border-red-200 bg-red-50 text-red-700 text-[11px] font-bold cursor-pointer"
+                  >
+                    ลบรูป QR
+                  </button>
+                )}
+              </div>
+              {qrCodeDataUrl && (
+                <div className="p-2 rounded-xl border border-slate-200 bg-white w-fit">
+                  <img
+                    src={qrCodeDataUrl}
+                    alt="ตัวอย่าง QR Code"
+                    className="w-28 h-28 object-contain rounded-lg"
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-2.5">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  หมายเหตุเพิ่มเติม (ถ้ามี)
+                </label>
+                <input
+                  type="text"
+                  value={channelNote}
+                  onChange={(e) => setChannelNote(e.target.value)}
+                  placeholder="เช่น โอนแล้วกรุณาแนบสลิปทุกครั้ง"
+                  className="glass-input text-xs"
+                />
+              </div>
+              <label className="flex items-center gap-2 text-xs font-semibold text-[#062B59] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isDefaultChannel}
+                  onChange={(e) => setIsDefaultChannel(e.target.checked)}
+                  className="w-4 h-4 accent-[#0866D8] cursor-pointer"
+                />
+                <span>ตั้งเป็นช่องทางรับชำระหลัก</span>
+              </label>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={savingChannels}
+            className="inline-flex items-center gap-1.5 px-5 min-h-[42px] royal-btn rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
+          >
+            <Plus className="w-4 h-4" />
+            <span>
+              {savingChannels
+                ? 'กำลังบันทึก...'
+                : editingChannelId
+                  ? 'อัปเดตช่องทางชำระเงิน'
+                  : 'บันทึกช่องทางชำระเงิน'}
+            </span>
+          </button>
+        </form>
       </div>
 
       {/* Policy Settings Form */}

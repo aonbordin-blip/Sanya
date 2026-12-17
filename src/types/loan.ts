@@ -56,6 +56,17 @@ export type AppNotificationType =
 
 export type BorrowerAccountStatus = 'active' | 'pending_kyc' | 'suspended';
 
+export interface LenderPaymentChannel {
+  id: string;
+  bankName: string;
+  accountName: string;
+  accountNumber: string;
+  qrCodeDataUrl?: string;
+  note?: string;
+  isDefault?: boolean;
+  updatedAt?: string;
+}
+
 export interface LenderSystemConfig {
   uid: string;
   email: string;
@@ -64,6 +75,7 @@ export interface LenderSystemConfig {
   defaultMaxInterestRate?: number;
   defaultSessionTimeoutMinutes?: number;
   lastSystemWipeAt?: string;
+  paymentChannels?: LenderPaymentChannel[];
 }
 
 export interface BorrowerPdpaConsentSnapshot {
@@ -302,6 +314,8 @@ export interface LoanContract {
   closedNote?: string;
   fieldVisitCount?: number;
   fieldVisitUpdatedAt?: string;
+  allowAdditionalLoanRequest?: boolean;
+  additionalLoanAllowedAt?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

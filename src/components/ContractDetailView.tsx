@@ -20,7 +20,9 @@ import {
   MapPin,
   Minus,
   Plus,
+  PlusCircle,
   Printer,
+  QrCode,
   Receipt,
   Send,
   ShieldCheck,
@@ -46,10 +48,12 @@ import {
   respondToAmendment,
   reviewPaymentSubmission,
   revokeInvite,
+  setContractAdditionalLoanPermission,
   submitBorrowerSignature,
   submitLenderSignatureAndLock,
   submitPaymentWithSlip,
   subscribeContractDetailBundle,
+  subscribePaymentChannels,
   updateContractFieldVisitCount,
   type ContractDetailBundle,
 } from '../lib/firestoreService';
@@ -87,11 +91,13 @@ import {
   validateThaiNationalId,
 } from '../lib/thaiLegal';
 import { MarqueeText } from './MarqueeText';
+import { PaymentChannelsModal } from './borrower/PaymentChannelsModal';
 import { RtdbPermissionGuide } from './RtdbPermissionGuide';
 import { SignaturePad } from './SignaturePad';
 import type {
   BiometricVerificationProof,
   DisbursementMethod,
+  LenderPaymentChannel,
   LoanInvite,
   LoanPayment,
 } from '../types/loan';
@@ -226,6 +232,8 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
   const [cancelReasonInput, setCancelReasonInput] = useState('');
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [feedbackPopup, setFeedbackPopup] = useState<ActionFeedbackPopupData | null>(null);
+  const [paymentChannels, setPaymentChannels] = useState<LenderPaymentChannel[]>([]);
+  const [paymentChannelsOpen, setPaymentChannelsOpen] = useState(false);
 
   const refreshInvitesOnly = useCallback(async (lenderId?: string) => {
     if (lenderId === currentUid) {
@@ -277,6 +285,15 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
     );
     return unsub;
   }, [contractId, currentUid, refreshInvitesOnly]);
+
+  useEffect(() => {
+    const unsub = subscribePaymentChannels((channels) => {
+      setPaymentChannels(channels);
+    });
+    return () => {
+      unsub();
+    };
+  }, []);
 
   useEffect(() => {
     setBiometricProof(null);
@@ -908,6 +925,33 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
     }
   };
 
+  const handleToggleAdditionalLoanRequest = async () => {
+    if (!bundle) return;
+    const nextAllow = !bundle.contract.allowAdditionalLoanRequest;
+    setBusy(true);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      await setContractAdditionalLoanPermission({
+        contract: bundle.contract,
+        lenderUid: currentUid,
+        lenderName: bundle.contract.lenderSnapshot.fullName || currentUserName,
+        allow: nextAllow,
+      });
+      setActionSuccess(
+        nextAllow
+          ? 'เปิดสิทธิ์แสดงปุ่ม "ยื่นคำขอกู้เงินใหม่" ให้ผู้กู้รายนี้เรียบร้อยแล้ว (พร้อมส่งแจ้งเตือนไปยังผู้กู้)'
+          : 'ซ่อนปุ่ม "ยื่นคำขอกู้เงินใหม่" สำหรับผู้กู้ในสัญญานี้เรียบร้อยแล้ว'
+      );
+    } catch (err: unknown) {
+      setActionError(
+        `ตั้งค่าสิทธิ์ยื่นคำขอกู้เพิ่มไม่สำเร็จ: ${formatFirestoreErrorMessage(err)}`
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="glass-panel rounded-3xl p-10 text-center">
@@ -1225,15 +1269,39 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                   </strong>
                 </span>
               </div>
-              {contract.status === 'active' && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('payments')}
-                  className="text-[#0866D8] font-semibold hover:underline cursor-pointer"
-                >
-                  ไปที่ตารางชำระและสลิป →
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-3">
+                {role === 'lender' &&
+                  contract.borrowerId &&
+                  contract.status !== 'draft' &&
+                  contract.status !== 'cancelled' && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleToggleAdditionalLoanRequest()}
+                      className={`inline-flex items-center gap-1.5 px-3 min-h-[36px] rounded-xl text-xs font-bold border transition-colors cursor-pointer disabled:opacity-50 ${
+                        contract.allowAdditionalLoanRequest
+                          ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                          : 'bg-[#EAF4FF] border-[#0866D8]/30 text-[#0866D8] hover:bg-sky-100'
+                      }`}
+                    >
+                      <PlusCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {contract.allowAdditionalLoanRequest
+                          ? 'กำลังแสดงปุ่มยื่นกู้เพิ่มให้ผู้กู้ (กดเพื่อซ่อน)'
+                          : 'แสดงปุ่มยื่นกู้เพิ่มให้ผู้กู้รายนี้'}
+                      </span>
+                    </button>
+                  )}
+                {contract.status === 'active' && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('payments')}
+                    className="text-[#0866D8] font-semibold hover:underline cursor-pointer"
+                  >
+                    ไปที่ตารางชำระและสลิป →
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
@@ -2652,11 +2720,23 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
               onSubmit={handlePaymentSubmit}
               className="glass-panel rounded-3xl p-5 sm:p-6 space-y-4"
             >
-              <div className="flex items-center gap-2 text-[#0F2547] pb-2 border-b border-slate-200/60">
-                <Upload className="w-4 h-4 text-[#0284C7]" />
-                <h3 className="text-base font-bold">
-                  บันทึกการชำระเงินและแนบสลิปโอนเงิน
-                </h3>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-slate-200/60">
+                <div className="flex items-center gap-2 text-[#0F2547]">
+                  <Upload className="w-4 h-4 text-[#0284C7]" />
+                  <h3 className="text-base font-bold">
+                    บันทึกการชำระเงินและแนบสลิปโอนเงิน
+                  </h3>
+                </div>
+                {role === 'borrower' && (
+                  <button
+                    type="button"
+                    onClick={() => setPaymentChannelsOpen(true)}
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[38px] rounded-xl bg-[#062B59] hover:bg-[#093A77] text-white text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <QrCode className="w-3.5 h-3.5 text-[#E8B94F]" />
+                    <span>ช่องทางโอน &amp; QR Code ผู้ให้กู้</span>
+                  </button>
+                )}
               </div>
               <p className="text-xs text-slate-600">
                 หมายเหตุ: ระบบจะยังไม่ตัดยอดหนี้คงเหลือจนกว่าผู้ให้กู้จะตรวจสอบหลักฐานสลิปและกดยืนยันรับชำระ
@@ -3208,6 +3288,13 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
       <ActionFeedbackPopup
         popup={feedbackPopup}
         onClose={() => setFeedbackPopup(null)}
+      />
+
+      <PaymentChannelsModal
+        open={paymentChannelsOpen}
+        channels={paymentChannels}
+        lenderName={contract.lenderSnapshot.fullName}
+        onClose={() => setPaymentChannelsOpen(false)}
       />
     </div>
   );

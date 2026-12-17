@@ -666,6 +666,44 @@ export function formatThaiTimestamp(isoTimestamp?: string, includeSeconds = true
     : `${day} ${monthLabel} ${yearBe} เวลา ${hh}:${mm} น.`;
 }
 
+export function canBorrowerSubmitLoanRequest(params: {
+  borrowerUid: string;
+  contracts: Array<{
+    borrowerId?: string;
+    status?: string;
+    allowAdditionalLoanRequest?: boolean;
+    additionalLoanAllowedAt?: string;
+  }>;
+  myLoanRequests: Array<{ createdAt?: unknown }>;
+}): boolean {
+  const { borrowerUid, contracts, myLoanRequests } = params;
+  if (!myLoanRequests || myLoanRequests.length === 0) {
+    return true;
+  }
+
+  let latestRequestMs = 0;
+  for (const req of myLoanRequests) {
+    const raw = typeof req.createdAt === 'string' ? req.createdAt : '';
+    const ms = raw ? Date.parse(raw) : 0;
+    if (!Number.isNaN(ms) && ms > latestRequestMs) {
+      latestRequestMs = ms;
+    }
+  }
+
+  for (const c of contracts) {
+    if (c.borrowerId !== borrowerUid) continue;
+    if (!c.allowAdditionalLoanRequest) continue;
+    const allowedAt = c.additionalLoanAllowedAt || '';
+    if (!allowedAt) return true;
+    const allowedMs = Date.parse(allowedAt);
+    if (Number.isNaN(allowedMs) || allowedMs > latestRequestMs) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 export function generateContractNumber(): string {
   const now = new Date();
   const ym = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;

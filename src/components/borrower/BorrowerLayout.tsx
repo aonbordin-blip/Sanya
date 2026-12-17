@@ -23,8 +23,10 @@ import {
   markAllNotificationsRead,
   markNotificationRead,
 } from '../../lib/firestoreService';
+import { canBorrowerSubmitLoanRequest } from '../../lib/thaiLegal';
 import type {
   AppNotification,
+  LenderPaymentChannel,
   LoanContract,
   LoanInstallment,
   LoanPayment,
@@ -75,6 +77,7 @@ interface BorrowerLayoutProps {
   pii: UserPrivatePII | null;
   contracts: LoanContract[];
   myLoanRequests: LoanRequest[];
+  paymentChannels?: LenderPaymentChannel[];
   primaryLenderUid?: string | null;
   installmentsMap: Record<string, LoanInstallment[]>;
   paymentsMap: Record<string, LoanPayment[]>;
@@ -110,6 +113,7 @@ export const BorrowerLayout: React.FC<BorrowerLayoutProps> = ({
   pii,
   contracts,
   myLoanRequests,
+  paymentChannels = [],
   primaryLenderUid,
   installmentsMap,
   paymentsMap,
@@ -160,6 +164,16 @@ export const BorrowerLayout: React.FC<BorrowerLayoutProps> = ({
   const ownContracts = useMemo(
     () => contracts.filter((c) => c.borrowerId === user.uid),
     [contracts, user.uid]
+  );
+
+  const canRequestLoan = useMemo(
+    () =>
+      canBorrowerSubmitLoanRequest({
+        borrowerUid: user.uid,
+        contracts: ownContracts,
+        myLoanRequests,
+      }),
+    [user.uid, ownContracts, myLoanRequests]
   );
 
   const unreadCount = useMemo(
@@ -453,6 +467,8 @@ export const BorrowerLayout: React.FC<BorrowerLayoutProps> = ({
             photoURL={user.photoURL}
             contracts={ownContracts}
             myLoanRequests={myLoanRequests}
+            paymentChannels={paymentChannels}
+            canRequestLoan={canRequestLoan}
             installmentsMap={installmentsMap}
             paymentsMap={paymentsMap}
             notifications={notifications}
@@ -468,27 +484,50 @@ export const BorrowerLayout: React.FC<BorrowerLayoutProps> = ({
         )}
 
         {route === 'loan-request' && (
-          <BorrowerLoanRequestView
-            borrowerUid={user.uid}
-            userEmail={user.email || ''}
-            displayName={borrowerName}
-            userPii={pii}
-            preferredLenderUid={primaryLenderUid}
-            onSubmitted={() => {
-              navigate('dashboard');
-              setActionPopup({
-                variant: 'next_step',
-                badgeText: 'ส่งคำขอสำเร็จ',
-                title: 'ส่งคำขอกู้เงินให้ผู้ให้กู้เรียบร้อยแล้ว',
-                message: 'ระบบได้ส่งข้อมูลและเอกสารยืนยันตัวตนของท่านไปยังผู้ให้กู้เพื่อพิจารณาแล้ว',
-                nextStepTitle: 'สถานะถัดไป: รอผู้ให้กู้พิจารณาคำขอ',
-                nextStepText:
-                  'เมื่อผู้ให้กู้ตรวจสอบเอกสารและอนุมัติคำขอ ท่านจะได้รับแจ้งเตือนเพื่อเข้ามาอ่านรายละเอียดและลงลายมือชื่อในสัญญาอิเล็กทรอนิกส์',
-                dismissLabel: 'เข้าใจแล้ว',
-              });
-            }}
-            onCancel={() => navigate('dashboard')}
-          />
+          canRequestLoan ? (
+            <BorrowerLoanRequestView
+              borrowerUid={user.uid}
+              userEmail={user.email || ''}
+              displayName={borrowerName}
+              userPii={pii}
+              preferredLenderUid={primaryLenderUid}
+              onSubmitted={() => {
+                navigate('dashboard');
+                setActionPopup({
+                  variant: 'next_step',
+                  badgeText: 'ส่งคำขอสำเร็จ',
+                  title: 'ส่งคำขอกู้เงินให้ผู้ให้กู้เรียบร้อยแล้ว',
+                  message: 'ระบบได้ส่งข้อมูลและเอกสารยืนยันตัวตนของท่านไปยังผู้ให้กู้เพื่อพิจารณาแล้ว',
+                  nextStepTitle: 'สถานะถัดไป: รอผู้ให้กู้พิจารณาคำขอ',
+                  nextStepText:
+                    'เมื่อผู้ให้กู้ตรวจสอบเอกสารและอนุมัติคำขอ ท่านจะได้รับแจ้งเตือนเพื่อเข้ามาอ่านรายละเอียดและลงลายมือชื่อในสัญญาอิเล็กทรอนิกส์',
+                  dismissLabel: 'เข้าใจแล้ว',
+                });
+              }}
+              onCancel={() => navigate('dashboard')}
+            />
+          ) : (
+            <div className="max-w-lg mx-auto glass-panel rounded-3xl p-6 sm:p-8 text-center space-y-4">
+              <div className="w-12 h-12 rounded-2xl bg-[#EAF4FF] text-[#0866D8] flex items-center justify-center mx-auto">
+                <ShieldCheck className="w-6 h-6" />
+              </div>
+              <div className="space-y-1.5">
+                <h2 className="text-base sm:text-lg font-extrabold text-[#062B59]">
+                  ท่านได้ยื่นคำขอกู้เงินในระบบแล้ว
+                </h2>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  เพื่อความเป็นระเบียบของรายการคำขอ ปุ่มยื่นคำขอกู้จะถูกซ่อนไว้หลังจากยื่นคำขอแล้ว หากท่านต้องการยื่นขอกู้เพิ่มเติม กรุณาติดต่อผู้ให้กู้เพื่อกดเปิดสิทธิ์ &ldquo;ยื่นกู้เพิ่ม&rdquo; ภายในสัญญาของท่าน
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('dashboard')}
+                className="min-h-[44px] px-6 rounded-xl bg-[#0866D8] hover:bg-[#0756B8] text-white text-xs font-bold cursor-pointer"
+              >
+                กลับหน้าหลัก
+              </button>
+            </div>
+          )
         )}
 
         {route === 'contracts' && (
@@ -520,6 +559,7 @@ export const BorrowerLayout: React.FC<BorrowerLayoutProps> = ({
             displayName={borrowerName}
             contracts={ownContracts}
             installmentsMap={installmentsMap}
+            paymentChannels={paymentChannels}
             preselectedContractId={payPrefillContractId}
             preselectedInstallmentId={payPrefillInstallmentId}
             onSubmitted={() => navigate('payment-history')}
@@ -679,11 +719,15 @@ export const BorrowerLayout: React.FC<BorrowerLayoutProps> = ({
 
             <div className="grid grid-cols-1 gap-1.5">
               {[
-                {
-                  label: 'ยื่นคำขอกู้เงินใหม่',
-                  icon: FilePlus2,
-                  onClick: () => navigate('loan-request'),
-                },
+                ...(canRequestLoan
+                  ? [
+                      {
+                        label: 'ยื่นคำขอกู้เงินใหม่',
+                        icon: FilePlus2,
+                        onClick: () => navigate('loan-request'),
+                      },
+                    ]
+                  : []),
                 {
                   label: 'ประวัติการชำระ',
                   icon: Receipt,
