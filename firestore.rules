@@ -92,7 +92,8 @@ service cloud.firestore {
         'uid', 'displayName', 'rolePreference', 'pdpaAccepted',
         'pdpaCollectionAccepted', 'pdpaDisclosureAccepted', 'pdpaConsentVersion',
         'pdpaAcceptedAt', 'sessionTimeoutMinutes', 'notifyInApp',
-        'notifyEmail', 'notifyDueReminder', 'createdAt', 'updatedAt'
+        'notifyEmail', 'notifyDueReminder', 'adminWipeCodeHash',
+        'adminWipeCodeUpdatedAt', 'createdAt', 'updatedAt'
       ])
       && data.uid == userId
       && data.uid == request.auth.uid
@@ -109,6 +110,8 @@ service cloud.firestore {
       && (!('notifyInApp' in data) || data.notifyInApp is bool)
       && (!('notifyEmail' in data) || data.notifyEmail is bool)
       && (!('notifyDueReminder' in data) || data.notifyDueReminder is bool)
+      && (!('adminWipeCodeHash' in data) || isSha256(data.adminWipeCodeHash))
+      && (!('adminWipeCodeUpdatedAt' in data) || isOptionalString(data.adminWipeCodeUpdatedAt, 40))
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -184,6 +187,7 @@ service cloud.firestore {
         'lenderSignedAt',
         'lenderBiometricVerified', 'lenderBiometricMethod', 'lenderBiometricCredentialId', 'lenderBiometricVerifiedAt',
         'closureType', 'closedAt', 'closedNote',
+        'fieldVisitCount', 'fieldVisitUpdatedAt',
         'createdAt', 'updatedAt'
       ])
       && isNonEmptyString(data.contractNumber, 10, 30)
@@ -241,6 +245,8 @@ service cloud.firestore {
       && (!('closureType' in data) || data.closureType in ['early_settlement', 'scheduled_completion'])
       && (!('closedAt' in data) || isOptionalString(data.closedAt, 40))
       && (!('closedNote' in data) || isOptionalString(data.closedNote, 500))
+      && (!('fieldVisitCount' in data) || (data.fieldVisitCount is number && data.fieldVisitCount >= 0 && data.fieldVisitCount <= 100))
+      && (!('fieldVisitUpdatedAt' in data) || isOptionalString(data.fieldVisitUpdatedAt, 40))
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -556,19 +562,21 @@ service cloud.firestore {
         && isValidId(userId)
         && isValidUserPublicProfile(incoming(), userId)
         && (incoming().rolePreference == 'borrower' || isLender())
+        && ((!('adminWipeCodeHash' in incoming()) && !('adminWipeCodeUpdatedAt' in incoming())) || isLender())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isOwner(userId)
         && isValidId(userId)
         && isValidUserPublicProfile(incoming(), userId)
         && (incoming().rolePreference == 'borrower' || isLender())
+        && ((!incoming().diff(existing()).affectedKeys().hasAny(['adminWipeCodeHash', 'adminWipeCodeUpdatedAt'])) || isLender())
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'displayName', 'rolePreference', 'pdpaAccepted',
           'pdpaCollectionAccepted', 'pdpaDisclosureAccepted', 'pdpaConsentVersion',
           'pdpaAcceptedAt', 'sessionTimeoutMinutes', 'notifyInApp', 'notifyEmail',
-          'notifyDueReminder', 'updatedAt'
+          'notifyDueReminder', 'adminWipeCodeHash', 'adminWipeCodeUpdatedAt', 'updatedAt'
         ]);
       allow delete: if isOwner(userId) && isValidId(userId);
 
@@ -656,7 +664,7 @@ service cloud.firestore {
             ])
           )
         );
-      allow delete: if isValidId(inviteId) && isLender() && existing().lenderId == request.auth.uid;
+      allow delete: if isValidId(inviteId) && isVerifiedUser() && existing().lenderId == request.auth.uid;
     }
 
     // ---------------------------------------------------------
@@ -820,14 +828,23 @@ service cloud.firestore {
               'status', 'activeInviteId', 'closedAt', 'closedNote', 'updatedAt'
             ])
           )
+          ||
+          // Action 10: Lender updates field-visit tracking count on owned contract
+          (
+            existing().lenderId == request.auth.uid
+            && isLender()
+            && incoming().borrowerId == existing().borrowerId
+            && incoming().isLocked == existing().isLocked
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fieldVisitCount', 'fieldVisitUpdatedAt', 'updatedAt'
+            ])
+          )
         );
 
       allow delete: if isValidId(contractId)
-        && existing().lenderId == request.auth.uid
-        && (
-          isLender()
-          || (isVerifiedUser() && existing().status == 'draft' && existing().isLocked == false)
-        );
+        && isVerifiedUser()
+        && existing().lenderId == request.auth.uid;
 
       // Subcollection: Installments
       match /installments/{installmentId} {
@@ -878,9 +895,9 @@ service cloud.firestore {
           );
         allow delete: if isValidId(contractId)
           && isValidId(installmentId)
-          && isContractParty(contractId)
-          && getContract(contractId).lenderId == request.auth.uid
-          && (isLender() || getContract(contractId).isLocked == false);
+          && isVerifiedUser()
+          && exists(/databases/$(database)/documents/contracts/$(contractId))
+          && getContract(contractId).lenderId == request.auth.uid;
       }
 
       // Subcollection: Signatures (Immutable Evidence)
@@ -898,7 +915,7 @@ service cloud.firestore {
             (signatureId == 'lender' && incoming().signerRole == 'lender' && getContract(contractId).lenderId == request.auth.uid)
           );
         allow update: if false;
-        allow delete: if isValidId(contractId) && isValidId(signatureId) && isLender() && getContract(contractId).lenderId == request.auth.uid;
+        allow delete: if isValidId(contractId) && isValidId(signatureId) && isVerifiedUser() && getContract(contractId).lenderId == request.auth.uid;
       }
 
       // Subcollection: Payments
@@ -931,7 +948,7 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'status', 'reviewerNote', 'receiptNumber', 'reviewedAt', 'updatedAt'
           ]);
-        allow delete: if isValidId(contractId) && isValidId(paymentId) && isLender() && getContract(contractId).lenderId == request.auth.uid;
+        allow delete: if isValidId(contractId) && isValidId(paymentId) && isVerifiedUser() && getContract(contractId).lenderId == request.auth.uid;
       }
 
       // Subcollection: Amendments
@@ -975,7 +992,7 @@ service cloud.firestore {
               ])
             )
           );
-        allow delete: if isValidId(contractId) && isValidId(amendmentId) && isLender() && getContract(contractId).lenderId == request.auth.uid;
+        allow delete: if isValidId(contractId) && isValidId(amendmentId) && isVerifiedUser() && getContract(contractId).lenderId == request.auth.uid;
       }
 
       // Subcollection: Audit Logs (Append-Only except Lender wipe)
@@ -988,7 +1005,22 @@ service cloud.firestore {
           && isValidAuditLog(incoming(), contractId)
           && incoming().timestamp == request.time;
         allow update: if false;
-        allow delete: if isValidId(contractId) && isValidId(logId) && isLender() && getContract(contractId).lenderId == request.auth.uid;
+        allow delete: if isValidId(contractId) && isValidId(logId) && isVerifiedUser() && getContract(contractId).lenderId == request.auth.uid;
+      }
+
+      // Subcollection: Overdue Alerts (> 7 days idempotent alert markers)
+      match /overdueAlerts/{instId} {
+        allow get: if isValidId(contractId) && isValidId(instId) && isContractParty(contractId);
+        allow list: if isValidId(contractId) && isContractParty(contractId);
+        allow create: if isValidId(contractId)
+          && isValidId(instId)
+          && isContractParty(contractId)
+          && incoming().keys().hasOnly(['contractId', 'installmentId', 'installmentNumber', 'dueDate', 'overdueDays', 'triggeredByUid', 'createdAt'])
+          && incoming().contractId == contractId
+          && incoming().installmentId == instId
+          && incoming().triggeredByUid == request.auth.uid;
+        allow update: if false;
+        allow delete: if isValidId(contractId) && isValidId(instId) && isVerifiedUser() && getContract(contractId).lenderId == request.auth.uid;
       }
     }
 

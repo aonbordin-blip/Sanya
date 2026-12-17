@@ -85,6 +85,11 @@ export const RTDB_RULES_JSON = `{
           "$inviteId": {
             ".write": "auth != null && auth.token.email_verified == true && (root.child('สัญญา/' + $contractId + '/info/lenderId').val() == auth.uid || (data.exists() && data.child('status').val() == 'active' && data.child('claimedByUid').val() == '' && newData.child('claimedByUid').val() == auth.uid))"
           }
+        },
+        "overdueAlerts": {
+          "$instId": {
+            ".write": "auth != null && auth.token.email_verified == true && !data.exists() && (root.child('สัญญา/' + $contractId + '/info/lenderId').val() == auth.uid || root.child('สัญญา/' + $contractId + '/info/borrowerId').val() == auth.uid)"
+          }
         }
       }
     },

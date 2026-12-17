@@ -10,6 +10,9 @@ import {
 import {
   addMonthsIso,
   calculateLoanSchedule,
+  COLLECTION_FEE_1_INSTALLMENT,
+  COLLECTION_FEE_2_PLUS_INSTALLMENTS,
+  FIELD_VISIT_COLLECTION_FEE,
   formatCurrencyTHB,
   MONTHLY_TERM_PRESETS,
 } from '../lib/thaiLegal';
@@ -28,6 +31,16 @@ export const LoanCalculatorView: React.FC<LoanCalculatorViewProps> = ({
   const [principal, setPrincipal] = useState(50000);
   const [months, setMonths] = useState(12);
   const [rate, setRate] = useState(15);
+  const [simOverdueTier, setSimOverdueTier] = useState<0 | 1 | 2>(0);
+  const [simFieldVisits, setSimFieldVisits] = useState(0);
+
+  const simCollectionFee =
+    (simOverdueTier === 1
+      ? COLLECTION_FEE_1_INSTALLMENT
+      : simOverdueTier === 2
+        ? COLLECTION_FEE_2_PLUS_INSTALLMENTS
+        : 0) +
+    simFieldVisits * FIELD_VISIT_COLLECTION_FEE;
 
   const sim = useMemo(
     () =>
@@ -241,6 +254,78 @@ export const LoanCalculatorView: React.FC<LoanCalculatorViewProps> = ({
                 {formatCurrencyTHB(sim.stampDutyAmount)} บาท
               </span>
             </div>
+            {simCollectionFee > 0 && (
+              <>
+                <div className="flex items-center justify-between text-red-700">
+                  <span>ค่าติดตามทวงถามจำลอง (50 / 100 / ลงพื้นที่ 400)</span>
+                  <span className="font-bold font-mono tabular-nums">
+                    +{formatCurrencyTHB(simCollectionFee)} บาท
+                  </span>
+                </div>
+                <div className="flex items-center justify-between pt-1.5 border-t border-sky-200/70">
+                  <span className="font-bold text-[#0F2547]">ยอดรวมทั้งหมดรวมค่าติดตาม</span>
+                  <span className="font-extrabold font-mono tabular-nums text-red-700">
+                    {formatCurrencyTHB(sim.totalRepayable + simCollectionFee)} บาท
+                  </span>
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Overdue & Field Visit Collection Fee Simulator */}
+          <div className="pt-3 border-t border-sky-200/70 text-left space-y-2.5">
+            <div className="text-xs font-bold text-[#0F2547]">
+              จำลองค่าติดตามทวงถามกรณีค้างชำระ (ระบุในสัญญา)
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { id: 0, label: 'ชำระตรงเวลา (0 ฿)' },
+                  { id: 1, label: 'ค้าง 1 งวด (+50 ฿)' },
+                  { id: 2, label: 'ค้าง 2+ งวด (+100 ฿)' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSimOverdueTier(opt.id)}
+                  className={`min-h-[36px] px-2 rounded-xl text-[11px] font-bold border cursor-pointer transition-colors ${
+                    simOverdueTier === opt.id
+                      ? 'bg-[#062B59] text-white border-[#062B59]'
+                      : 'bg-white text-slate-700 border-slate-200 hover:border-[#0866D8]/40'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="text-slate-600">จำนวนครั้งลงพื้นที่ติดตาม (400 ฿/ครั้ง):</span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSimFieldVisits((v) => Math.max(0, v - 1))}
+                  className="w-8 h-8 rounded-lg border border-slate-200 bg-white font-bold text-slate-700 cursor-pointer"
+                >
+                  -
+                </button>
+                <span className="w-8 text-center font-mono font-bold text-[#0F2547]">
+                  {simFieldVisits}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSimFieldVisits((v) => Math.min(20, v + 1))}
+                  className="w-8 h-8 rounded-lg border border-slate-200 bg-white font-bold text-slate-700 cursor-pointer"
+                >
+                  +
+                </button>
+              </div>
+            </div>
+            {simOverdueTier === 2 && (
+              <p className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+                หมายเหตุ: การผิดนัดชำระเกิน 2 เดือน หรือ 2 งวดขึ้นไป ถือว่ามีเจตนาผิดนัดชำระ ผู้ให้กู้มีสิทธิแจ้งความ ฟ้องร้อง และบังคับคดียึดทรัพย์ตามสัญญา
+              </p>
+            )}
           </div>
 
           <p className="text-[11px] text-slate-500 leading-relaxed text-left pt-1">

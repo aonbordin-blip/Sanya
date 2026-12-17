@@ -11,7 +11,10 @@ import {
 } from 'lucide-react';
 import { formatFirestoreErrorMessage } from '../../lib/firebase';
 import {
+  ensureLenderWipeCodeInFirestore,
   fetchLenderSystemConfig,
+  loadUserProfile,
+  saveAdminWipeCodeInUsers,
   saveLenderSystemSettings,
 } from '../../lib/firestoreService';
 import { formatThaiDate } from '../../lib/thaiLegal';
@@ -41,6 +44,10 @@ export const LenderSystemSettingsView: React.FC<LenderSystemSettingsViewProps> =
   const [msg, setMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [wipeOpen, setWipeOpen] = useState(false);
   const [wipeBanner, setWipeBanner] = useState<string | null>(null);
+  const [wipeCodeHash, setWipeCodeHash] = useState<string | null>(null);
+  const [newWipeCode, setNewWipeCode] = useState('');
+  const [savingWipeCode, setSavingWipeCode] = useState(false);
+  const [wipeCodeMsg, setWipeCodeMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   useEffect(() => {
     void fetchLenderSystemConfig().then((cfg) => {
@@ -51,7 +58,17 @@ export const LenderSystemSettingsView: React.FC<LenderSystemSettingsViewProps> =
         setSessionTimeout(cfg.defaultSessionTimeoutMinutes ?? 30);
       }
     });
-  }, [lenderDisplayName]);
+    if (lenderUid) {
+      void ensureLenderWipeCodeInFirestore(lenderUid).then((syncedHash) => {
+        if (syncedHash) setWipeCodeHash(syncedHash);
+      });
+      void loadUserProfile(lenderUid).then((prof) => {
+        if (prof?.adminWipeCodeHash) {
+          setWipeCodeHash(prof.adminWipeCodeHash);
+        }
+      });
+    }
+  }, [lenderDisplayName, lenderUid]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -231,7 +248,7 @@ export const LenderSystemSettingsView: React.FC<LenderSystemSettingsViewProps> =
       </form>
 
       {/* Danger Zone: Passcode-Protected Full System Data Wipe */}
-      <div className="bg-white rounded-3xl p-5 border border-red-200 space-y-3">
+      <div className="bg-white rounded-3xl p-5 border border-red-200 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1 min-w-0">
             <div className="flex items-center gap-2 text-red-900">
@@ -239,8 +256,13 @@ export const LenderSystemSettingsView: React.FC<LenderSystemSettingsViewProps> =
               <h3 className="text-sm font-bold">การจัดการข้อมูลระดับระบบ (Danger Zone)</h3>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
-              ล้างข้อมูลสัญญา แบบร่าง รายชื่อผู้กู้ ตารางผ่อน และสลิปชำระเงินทั้งหมดเพื่อเริ่มต้นพอร์ตใหม่ โดยเก็บรักษาบัญชีผู้ให้กู้หลักของคุณไว้ (ต้องใช้รหัสยืนยันผู้ดูแลระบบ)
+              ล้างข้อมูลสัญญา แบบร่าง รายชื่อผู้กู้ ตารางผ่อน และสลิปชำระเงินทั้งหมดเพื่อเริ่มต้นพอร์ตใหม่ โดยเก็บรักษาบัญชีผู้ให้กู้หลักของคุณไว้ (รหัสยืนยันถูกบันทึกแบบเข้ารหัส SHA-256 ไว้ใน Firestore <code className="text-[11px] bg-slate-100 px-1 rounded">users</code> แล้ว)
             </p>
+            {wipeCodeHash && (
+              <div className="text-[11px] text-emerald-700 font-medium">
+                สถานะรหัสล้างข้อมูลใน Firestore users: บันทึกแฮชพร้อมใช้งานแล้ว ({wipeCodeHash.slice(0, 12)}…)
+              </div>
+            )}
           </div>
           <button
             type="button"
@@ -250,6 +272,65 @@ export const LenderSystemSettingsView: React.FC<LenderSystemSettingsViewProps> =
             <Trash2 className="w-4 h-4" />
             <span>ล้างข้อมูลทั้งหมด</span>
           </button>
+        </div>
+
+        <div className="pt-3 border-t border-red-100 space-y-2.5">
+          <div className="text-xs font-bold text-[#062B59]">
+            ตั้งค่า / เปลี่ยนรหัสยืนยันการล้างข้อมูล (บันทึกลง Firestore users)
+          </div>
+          {wipeCodeMsg && (
+            <div
+              className={`p-3 rounded-xl border text-xs flex items-start gap-2 ${
+                wipeCodeMsg.type === 'ok'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : 'bg-red-50 border-red-200 text-red-800'
+              }`}
+            >
+              {wipeCodeMsg.type === 'ok' ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              ) : (
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              )}
+              <span>{wipeCodeMsg.text}</span>
+            </div>
+          )}
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={newWipeCode}
+              onChange={(e) => setNewWipeCode(e.target.value)}
+              placeholder="กำหนดรหัสยืนยันใหม่ (ค่าเริ่มต้นคือ Aonbordin)"
+              className="glass-input text-xs font-mono flex-1"
+            />
+            <button
+              type="button"
+              disabled={savingWipeCode || !newWipeCode.trim()}
+              onClick={async () => {
+                setSavingWipeCode(true);
+                setWipeCodeMsg(null);
+                try {
+                  const res = await saveAdminWipeCodeInUsers(lenderUid, newWipeCode);
+                  setWipeCodeHash(res.hash);
+                  setNewWipeCode('');
+                  setWipeCodeMsg({
+                    type: 'ok',
+                    text: 'บันทึกรหัสยืนยันการล้างข้อมูลลงใน Firestore users เรียบร้อยแล้ว',
+                  });
+                } catch (err) {
+                  setWipeCodeMsg({
+                    type: 'err',
+                    text: `บันทึกไม่สำเร็จ: ${formatFirestoreErrorMessage(err)}`,
+                  });
+                } finally {
+                  setSavingWipeCode(false);
+                }
+              }}
+              className="px-4 min-h-[42px] rounded-xl bg-[#062B59] hover:bg-[#08448C] text-white text-xs font-bold whitespace-nowrap cursor-pointer disabled:opacity-50"
+            >
+              {savingWipeCode ? 'กำลังบันทึก...' : 'บันทึกรหัสลง Firestore'}
+            </button>
+          </div>
         </div>
       </div>
 

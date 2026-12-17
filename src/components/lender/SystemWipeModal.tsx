@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -9,7 +9,10 @@ import {
   X,
 } from 'lucide-react';
 import { formatFirestoreErrorMessage } from '../../lib/firebase';
-import { clearAllSystemDataByLender } from '../../lib/firestoreService';
+import {
+  clearAllSystemDataByLender,
+  ensureLenderWipeCodeInFirestore,
+} from '../../lib/firestoreService';
 import type { LoanContract } from '../../types/loan';
 import { RtdbPermissionGuide } from '../RtdbPermissionGuide';
 
@@ -37,6 +40,12 @@ export const SystemWipeModal: React.FC<SystemWipeModalProps> = ({
   const [acknowledged, setAcknowledged] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (open && lenderUid) {
+      void ensureLenderWipeCodeInFirestore(lenderUid);
+    }
+  }, [open, lenderUid]);
 
   if (!open) return null;
 
@@ -99,7 +108,7 @@ export const SystemWipeModal: React.FC<SystemWipeModalProps> = ({
                 ล้างข้อมูลทั้งหมดในระบบ
               </h3>
               <p className="text-xs text-slate-500">
-                การดำเนินการนี้ต้องใช้รหัสยืนยันความปลอดภัยผู้ดูแลระบบ
+                ตรวจสอบกับแฮชรหัสยืนยันใน Firestore users (ค่าเริ่มต้นคือ Aonbordin)
               </p>
             </div>
           </div>

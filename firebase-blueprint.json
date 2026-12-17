@@ -17,6 +17,8 @@
         "notifyInApp": { "type": "boolean" },
         "notifyEmail": { "type": "boolean" },
         "notifyDueReminder": { "type": "boolean" },
+        "adminWipeCodeHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "adminWipeCodeUpdatedAt": { "type": "string", "maxLength": 40 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -99,6 +101,8 @@
         "closureType": { "type": "string", "enum": ["early_settlement", "scheduled_completion"] },
         "closedAt": { "type": "string", "maxLength": 40 },
         "closedNote": { "type": "string", "maxLength": 500 },
+        "fieldVisitCount": { "type": "number" },
+        "fieldVisitUpdatedAt": { "type": "string", "maxLength": 40 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -326,7 +330,7 @@
       "type": "object",
       "properties": {
         "recipientUid": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "type": { "type": "string", "enum": ["loan_request_submitted", "loan_request_approved", "loan_request_rejected", "borrower_signed", "lender_signed", "disbursement_transferred", "payment_submitted", "payment_reviewed", "contract_closed"] },
+        "type": { "type": "string", "enum": ["loan_request_submitted", "loan_request_approved", "loan_request_rejected", "borrower_signed", "lender_signed", "disbursement_transferred", "payment_submitted", "payment_reviewed", "contract_closed", "contract_updated", "contract_cancelled", "overdue_7_days"] },
         "title": { "type": "string", "minLength": 1, "maxLength": 200 },
         "message": { "type": "string", "minLength": 1, "maxLength": 500 },
         "contractId": { "type": "string", "maxLength": 128 },

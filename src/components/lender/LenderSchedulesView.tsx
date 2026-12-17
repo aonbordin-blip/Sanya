@@ -1,12 +1,15 @@
 import React, { useMemo, useState } from 'react';
-import { Calendar, Search } from 'lucide-react';
+import { AlertTriangle, Calendar, Search } from 'lucide-react';
 import {
+  calculateContractCollectionFees,
   computeInstallmentsWithRemainingPrincipal,
   formatCurrencyTHB,
   formatThaiDate,
+  getOverdueDays,
   INSTALLMENT_STATUS_LABELS,
   isInstallmentNearDue,
   isInstallmentOverdue,
+  OVERDUE_ALERT_THRESHOLD_DAYS,
 } from '../../lib/thaiLegal';
 import type { LoanContract, LoanInstallment } from '../../types/loan';
 
@@ -28,12 +31,23 @@ export const LenderSchedulesView: React.FC<LenderSchedulesViewProps> = ({
 
   const todayIso = new Date().toISOString().slice(0, 10);
 
+  const overdueFeeContracts = useMemo(() => {
+    return contracts
+      .filter((c) => c.status === 'active')
+      .map((c) => ({
+        contract: c,
+        fees: calculateContractCollectionFees(c, installmentsMap[c.id] || [], todayIso),
+      }))
+      .filter((item) => item.fees.totalCollectionFee > 0 || item.fees.overdueOver7DaysCount > 0);
+  }, [contracts, installmentsMap, todayIso]);
+
   const scheduleRows = useMemo(() => {
     const rows: Array<{
       contract: LoanContract;
       installment: LoanInstallment;
       remainingPrincipalAfter: number;
       overdue: boolean;
+      overdueDays: number;
       nearDue: boolean;
     }> = [];
 
@@ -45,6 +59,7 @@ export const LenderSchedulesView: React.FC<LenderSchedulesViewProps> = ({
       );
       for (const inst of enriched) {
         const overdue = c.status === 'active' && isInstallmentOverdue(inst, todayIso);
+        const overdueDays = overdue ? getOverdueDays(inst.dueDate, todayIso) : 0;
         const nearDue =
           c.status === 'active' && !overdue && isInstallmentNearDue(inst, 7, todayIso);
         rows.push({
@@ -52,6 +67,7 @@ export const LenderSchedulesView: React.FC<LenderSchedulesViewProps> = ({
           installment: inst,
           remainingPrincipalAfter: inst.remainingPrincipalAfter,
           overdue,
+          overdueDays,
           nearDue,
         });
       }
@@ -102,6 +118,42 @@ export const LenderSchedulesView: React.FC<LenderSchedulesViewProps> = ({
         </div>
       </div>
 
+      {overdueFeeContracts.length > 0 && (
+        <div className="bg-red-50 border border-red-200 rounded-3xl p-4 sm:p-5 space-y-2.5">
+          <div className="flex items-center gap-2 text-red-900 text-sm font-bold">
+            <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+            <span>
+              สัญญาค้างชำระและค่าติดตามทวงถาม ({overdueFeeContracts.length} สัญญา)
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+            {overdueFeeContracts.map(({ contract, fees }) => (
+              <button
+                key={contract.id}
+                type="button"
+                onClick={() => onSelectContract(contract.id)}
+                className="text-left p-3 rounded-2xl bg-white border border-red-200/80 hover:border-red-400 transition-colors cursor-pointer flex items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <div className="font-bold text-[#062B59] truncate">
+                    {contract.borrowerSnapshot.fullName} · {contract.contractNumber}
+                  </div>
+                  <div className="text-[11px] text-red-700">
+                    {fees.feeBreakdownLabel}
+                    {fees.overdueOver7DaysCount > 0
+                      ? ` · เกิน ${OVERDUE_ALERT_THRESHOLD_DAYS} วัน (แจ้งเตือนแล้ว)`
+                      : ''}
+                  </div>
+                </div>
+                <span className="font-mono font-extrabold text-red-700 whitespace-nowrap shrink-0">
+                  +{formatCurrencyTHB(fees.totalCollectionFee)} ฿
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="bg-white rounded-3xl p-5 border border-slate-200 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="relative flex-1 max-w-md">
@@ -135,9 +187,11 @@ export const LenderSchedulesView: React.FC<LenderSchedulesViewProps> = ({
           <>
             {/* Mobile Cards */}
             <div className="md:hidden space-y-3">
-              {filteredRows.map(({ contract, installment, remainingPrincipalAfter, overdue, nearDue }) => {
+              {filteredRows.map(({ contract, installment, remainingPrincipalAfter, overdue, overdueDays, nearDue }) => {
                 const statusText = overdue
-                  ? 'เกินกำหนดชำระ'
+                  ? overdueDays > 0
+                    ? `เกินกำหนด ${overdueDays} วัน${overdueDays > OVERDUE_ALERT_THRESHOLD_DAYS ? '!' : ''}`
+                    : 'เกินกำหนดชำระ'
                   : nearDue
                     ? 'ใกล้ครบกำหนด'
                     : INSTALLMENT_STATUS_LABELS[installment.status];
@@ -225,7 +279,7 @@ export const LenderSchedulesView: React.FC<LenderSchedulesViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredRows.map(({ contract, installment, remainingPrincipalAfter, overdue, nearDue }) => (
+                  {filteredRows.map(({ contract, installment, remainingPrincipalAfter, overdue, overdueDays, nearDue }) => (
                     <tr
                       key={`${contract.id}-${installment.id}`}
                       onClick={() => onSelectContract(contract.id)}
@@ -265,7 +319,13 @@ export const LenderSchedulesView: React.FC<LenderSchedulesViewProps> = ({
                       </td>
                       <td className="py-3 px-3 whitespace-nowrap font-semibold">
                         {overdue ? (
-                          <span className="text-red-700">เกินกำหนดชำระ</span>
+                          <span className="text-red-700">
+                            {overdueDays > 0
+                              ? `เกินกำหนด ${overdueDays} วัน${
+                                  overdueDays > OVERDUE_ALERT_THRESHOLD_DAYS ? ' (แจ้งเตือนแล้ว)' : ''
+                                }`
+                              : 'เกินกำหนดชำระ'}
+                          </span>
                         ) : nearDue ? (
                           <span className="text-amber-700">ใกล้ครบกำหนด</span>
                         ) : (

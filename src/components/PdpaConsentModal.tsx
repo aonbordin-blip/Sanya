@@ -145,13 +145,13 @@ export const PdpaConsentModal: React.FC<PdpaConsentModalProps> = ({
             whileTap={{ scale: 0.98 }}
             type="submit"
             disabled={saving}
-            className="w-full min-h-[48px] royal-btn rounded-2xl text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-55"
+            className="w-full min-h-[48px] px-4 py-3 royal-btn rounded-2xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-55 leading-snug text-center"
           >
-            <CheckCircle2 className="w-4 h-4" />
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>
               {saving
                 ? 'กำลังบันทึกความยินยอม...'
-                : 'ยืนยันให้ความยินยอมเก็บและเปิดเผยข้อมูลส่วนบุคคล'}
+                : 'ยืนยันให้ความยินยอมข้อมูลส่วนบุคคล (PDPA)'}
             </span>
           </motion.button>
         </div>

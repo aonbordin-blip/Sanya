@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowLeft,
   Ban,
   Calculator,
@@ -16,6 +17,9 @@ import {
   Landmark,
   Link2,
   Lock,
+  MapPin,
+  Minus,
+  Plus,
   Printer,
   Receipt,
   Send,
@@ -45,26 +49,33 @@ import {
   submitLenderSignatureAndLock,
   submitPaymentWithSlip,
   subscribeContractDetailBundle,
+  updateContractFieldVisitCount,
   type ContractDetailBundle,
 } from '../lib/firestoreService';
 import { downloadContractPdf, downloadReceiptPdf } from '../lib/pdfClient';
 import {
   addMonthsIso,
+  calculateContractCollectionFees,
   calculateEarlyPayoff,
   computeCanonicalDocumentHash,
   computeInstallmentsWithRemainingPrincipal,
+  CONTRACT_COLLECTION_FEE_TEXT,
+  CONTRACT_DEFAULT_LEGAL_CLAUSE_TEXT,
   CONTRACT_STATUS_LABELS,
   DETAILED_CONTRACT_STATUS_LABELS,
   DISBURSEMENT_METHOD_LABELS,
   DISBURSEMENT_TRANSFER_LABELS,
   displayPartyNationalId,
+  FIELD_VISIT_COLLECTION_FEE,
   formatCurrencyTHB,
   formatThaiDate,
   formatThaiDateTime,
   getCurrentTimeHHMM,
   getDetailedContractStatus,
+  getOverdueDays,
   INSTALLMENT_STATUS_LABELS,
   normalizeThaiIdInput,
+  OVERDUE_ALERT_THRESHOLD_DAYS,
   PAYMENT_STATUS_LABELS,
   REPAYMENT_TYPE_LABELS,
   round2,
@@ -322,6 +333,15 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
     return Math.max(0, round2(bundle.contract.totalRepayable - bundle.contract.verifiedPaidTotal));
   }, [bundle]);
 
+  const collectionFees = useMemo(() => {
+    if (!bundle) return null;
+    return calculateContractCollectionFees(bundle.contract, bundle.installments);
+  }, [bundle]);
+
+  const verifiedRemainingWithFees = useMemo(() => {
+    return round2(verifiedRemainingTotal + (collectionFees?.totalCollectionFee || 0));
+  }, [verifiedRemainingTotal, collectionFees]);
+
   const installmentsWithRemaining = useMemo(() => {
     if (!bundle) return [];
     return computeInstallmentsWithRemainingPrincipal(
@@ -338,6 +358,33 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
       payoffDate: earlyPayoffDate,
     });
   }, [bundle, earlyPayoffDate]);
+
+  const handleUpdateFieldVisit = async (delta: number) => {
+    if (!bundle || role !== 'lender') return;
+    const currentCount = Math.max(0, Math.floor(Number(bundle.contract.fieldVisitCount) || 0));
+    const nextCount = Math.max(0, Math.min(100, currentCount + delta));
+    if (nextCount === currentCount) return;
+    setBusy(true);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      await updateContractFieldVisitCount({
+        contract: bundle.contract,
+        lenderUid: currentUid,
+        lenderName: currentUserName,
+        nextCount,
+      });
+      setActionSuccess(
+        `อัปเดตจำนวนครั้งลงพื้นที่ติดตามทวงถามเป็น ${nextCount} ครั้ง (${formatCurrencyTHB(
+          nextCount * FIELD_VISIT_COLLECTION_FEE
+        )} บาท) เรียบร้อยแล้ว`
+      );
+    } catch (err: unknown) {
+      setActionError(`ไม่สามารถอัปเดตค่าลงพื้นที่ได้: ${formatFirestoreErrorMessage(err)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleConfirmCancelContract = async () => {
     if (!bundle) return;
@@ -1382,11 +1429,20 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
 
               <div>
                 <h3 className="font-semibold text-[#0F2547] mb-1">
-                  ข้อ 4. การผิดนัดชำระหนี้และการปิดบัญชีก่อนกำหนด (ลดต้นลดดอก)
+                  ข้อ 4. การผิดนัดชำระหนี้ ค่าติดตามทวงถาม และสิทธิในการดำเนินคดี
                 </h3>
-                <p>
-                  กรณีผู้กู้ผิดนัดไม่ชำระหนี้ตามกำหนด ผู้ให้กู้มีสิทธิทวงถามโดยสุจริตตามกฎหมายว่าด้วยการทวงถามหนี้ และคิดดอกเบี้ยผิดนัดตามที่กฎหมายกำหนดโดยไม่ทบต้น ทั้งนี้ผู้กู้มีสิทธิชำระคืนเงินต้นทั้งหมดหรือบางส่วนเพื่อปิดบัญชีก่อนครบกำหนดได้ตลอดเวลาโดยไม่เสียค่าปรับ และคำนวณยอดปิดบัญชีแบบลดต้นลดดอกตามเงินต้นคงเหลือและจำนวนวันที่ใช้เงินต้นจริงเท่านั้น
-                </p>
+                <div className="space-y-2 text-slate-700 leading-relaxed">
+                  <p>
+                    กรณีผู้กู้ผิดนัดไม่ชำระหนี้ตามกำหนด ผู้ให้กู้มีสิทธิคิดดอกเบี้ยผิดนัดตามที่กฎหมายกำหนดโดยไม่ทบต้น ทั้งนี้ผู้กู้มีสิทธิชำระคืนเงินต้นทั้งหมดหรือบางส่วนเพื่อปิดบัญชีก่อนครบกำหนดได้ตลอดเวลาโดยไม่เสียค่าปรับ และคำนวณยอดปิดบัญชีแบบลดต้นลดดอกตามเงินต้นคงเหลือและจำนวนวันที่ใช้เงินต้นจริงเท่านั้น
+                  </p>
+                  <p className="p-3 rounded-xl bg-amber-50/70 border border-amber-200/80 text-xs text-amber-950">
+                    <strong>เงื่อนไขค่าติดตามทวงถาม:</strong> {CONTRACT_COLLECTION_FEE_TEXT}
+                  </p>
+                  <p className="p-3 rounded-xl bg-red-50/70 border border-red-200/80 text-xs text-red-950">
+                    <strong>เงื่อนไขการผิดนัดเกิน 2 เดือน / 2 งวดขึ้นไปและการบังคับคดี:</strong>{' '}
+                    {CONTRACT_DEFAULT_LEGAL_CLAUSE_TEXT}
+                  </p>
+                </div>
               </div>
 
               <div>
@@ -2213,10 +2269,15 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
               </div>
             </div>
             <div className="glass-card rounded-2xl p-4">
-              <div className="text-xs text-slate-500">ยอดคงเหลือจริงตามหลักฐาน</div>
+              <div className="text-xs text-slate-500">ยอดคงเหลือรวมค่าติดตาม</div>
               <div className="text-base sm:text-lg font-bold font-mono tabular-nums text-[#0284C7] mt-1">
-                {formatCurrencyTHB(verifiedRemainingTotal)} ฿
+                {formatCurrencyTHB(verifiedRemainingWithFees)} ฿
               </div>
+              {collectionFees && collectionFees.totalCollectionFee > 0 && (
+                <div className="text-[11px] font-semibold text-red-700 mt-0.5 tabular-nums">
+                  รวมค่าติดตามทวงถาม +{formatCurrencyTHB(collectionFees.totalCollectionFee)} ฿
+                </div>
+              )}
             </div>
             <div className="glass-card rounded-2xl p-4">
               <div className="text-xs text-slate-500">รายการรอผู้ให้กู้ตรวจสอบ</div>
@@ -2225,6 +2286,123 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Collection Fees & Overdue Default Status Panel */}
+          {contract.status === 'active' && collectionFees && (
+            <div
+              className={`rounded-3xl p-4 sm:p-5 border space-y-3 ${
+                collectionFees.isIntentionalDefault || collectionFees.overdueOver7DaysCount > 0
+                  ? 'bg-red-50/90 border-red-200'
+                  : collectionFees.totalCollectionFee > 0
+                    ? 'bg-amber-50/90 border-amber-200'
+                    : 'glass-panel border-slate-200/70'
+              }`}
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <div
+                    className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                      collectionFees.totalCollectionFee > 0
+                        ? 'bg-red-100 text-red-700'
+                        : 'glass-inset text-[#0284C7]'
+                    }`}
+                  >
+                    {collectionFees.totalCollectionFee > 0 ? (
+                      <AlertTriangle className="w-4 h-4" />
+                    ) : (
+                      <MapPin className="w-4 h-4" />
+                    )}
+                  </div>
+                  <div className="space-y-0.5">
+                    <h3 className="text-sm font-bold text-[#0F2547]">
+                      ค่าติดตามทวงถามและสถานะการค้างชำระ
+                    </h3>
+                    <p className="text-xs text-slate-700">
+                      ค้าง 1 งวด = 50 ฿ · ค้าง 2+ งวด = 100 ฿ · ลงพื้นที่ติดตาม = 400 ฿/ครั้ง
+                    </p>
+                  </div>
+                </div>
+                <div className="text-left sm:text-right">
+                  <div className="text-[11px] text-slate-600">ค่าติดตามทวงถามสะสม</div>
+                  <div
+                    className={`text-lg font-extrabold font-mono tabular-nums ${
+                      collectionFees.totalCollectionFee > 0 ? 'text-red-700' : 'text-[#0F2547]'
+                    }`}
+                  >
+                    {formatCurrencyTHB(collectionFees.totalCollectionFee)} ฿
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                <div className="p-3 rounded-2xl bg-white/85 border border-slate-200/70">
+                  <div className="text-slate-500">ค่าติดตามค้างชำระ ({collectionFees.overdueInstallmentCount} งวด)</div>
+                  <div className="font-bold font-mono tabular-nums text-[#0F2547] mt-0.5">
+                    {formatCurrencyTHB(collectionFees.baseCollectionFee)} ฿
+                  </div>
+                </div>
+                <div className="p-3 rounded-2xl bg-white/85 border border-slate-200/70 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-slate-500">ค่าลงพื้นที่ ({collectionFees.fieldVisitCount} ครั้ง × 400 ฿)</div>
+                    <div className="font-bold font-mono tabular-nums text-[#0F2547] mt-0.5">
+                      {formatCurrencyTHB(collectionFees.fieldVisitFee)} ฿
+                    </div>
+                  </div>
+                  {role === 'lender' && (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={busy || collectionFees.fieldVisitCount <= 0}
+                        onClick={() => void handleUpdateFieldVisit(-1)}
+                        title="ลดจำนวนครั้งลงพื้นที่"
+                        aria-label="ลดจำนวนครั้งลงพื้นที่"
+                        className="w-8 h-8 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 flex items-center justify-center cursor-pointer"
+                      >
+                        <Minus className="w-3.5 h-3.5 text-slate-700" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleUpdateFieldVisit(1)}
+                        title="บันทึกการลงพื้นที่ +1 ครั้ง (400 ฿)"
+                        aria-label="บันทึกการลงพื้นที่ +1 ครั้ง"
+                        className="px-2.5 h-8 rounded-xl bg-[#062B59] hover:bg-[#083874] disabled:opacity-50 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>ลงพื้นที่</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+                <div className="p-3 rounded-2xl bg-white/85 border border-slate-200/70">
+                  <div className="text-slate-500">ค้างชำระนานสุด</div>
+                  <div
+                    className={`font-bold font-mono tabular-nums mt-0.5 ${
+                      collectionFees.maxOverdueDays > OVERDUE_ALERT_THRESHOLD_DAYS
+                        ? 'text-red-700'
+                        : 'text-[#0F2547]'
+                    }`}
+                  >
+                    {collectionFees.maxOverdueDays > 0 ? `${collectionFees.maxOverdueDays} วัน` : 'ไม่มียอดค้าง'}
+                  </div>
+                </div>
+              </div>
+
+              {collectionFees.overdueOver7DaysCount > 0 && (
+                <div className="p-3 rounded-2xl bg-red-100/90 border border-red-300 text-xs text-red-900 leading-relaxed">
+                  <strong>แจ้งเตือนค้างชำระเกิน {OVERDUE_ALERT_THRESHOLD_DAYS} วัน:</strong> มีงวดที่เกินกำหนดมากกว่า{' '}
+                  {OVERDUE_ALERT_THRESHOLD_DAYS} วัน จำนวน {collectionFees.overdueOver7DaysCount} งวด ระบบได้ส่งการแจ้งเตือนทั้งฝั่งผู้กู้และผู้ให้กู้ พร้อมบันทึกเข้าระบบตรวจสอบแล้ว
+                </div>
+              )}
+
+              {collectionFees.isIntentionalDefault && (
+                <div className="p-3 rounded-2xl bg-red-950 text-white text-xs leading-relaxed">
+                  <strong>เข้าเงื่อนไขเจตนาผิดนัดชำระ (เกิน 2 เดือน หรือ ≥ 2 งวดติดต่อกัน):</strong>{' '}
+                  ผู้ให้กู้สามารถใช้สิทธิตามข้อ 4 ของสัญญาในการแจ้งความดำเนินคดี ฟ้องร้องต่อศาล และขอหมายบังคับคดียึดทรัพย์สินได้ตามกฎหมาย
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Reducing-Balance Early Payoff Calculator */}
           {contract.status === 'active' && earlyPayoffSummary && (
@@ -2239,7 +2417,7 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                       คำนวณยอดปิดบัญชีก่อนกำหนด (ลดต้นลดดอก)
                     </h3>
                     <p className="text-xs text-slate-600 mt-0.5">
-                      คำนวณเฉพาะเงินต้นคงเหลือ + ดอกเบี้ยตามจำนวนวันใช้งานจริง ไม่มีค่าปรับปิดบัญชีก่อนกำหนด
+                      คำนวณเฉพาะเงินต้นคงเหลือ + ดอกเบี้ยตามจำนวนวันใช้งานจริง (+ ค่าติดตามทวงถามหากมี) ไม่มีค่าปรับปิดบัญชี
                     </p>
                   </div>
                 </div>
@@ -2254,7 +2432,7 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
                 <div className="p-3.5 glass-inset rounded-2xl">
                   <div className="text-slate-500">เงินต้นคงเหลือ</div>
                   <div className="text-base font-bold font-mono tabular-nums text-[#0F2547] mt-0.5">
@@ -2267,6 +2445,16 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                   </div>
                   <div className="text-base font-bold font-mono tabular-nums text-[#0F2547] mt-0.5">
                     {formatCurrencyTHB(earlyPayoffSummary.accruedInterest)} ฿
+                  </div>
+                </div>
+                <div className="p-3.5 glass-inset rounded-2xl">
+                  <div className="text-slate-500">ค่าติดตามทวงถาม</div>
+                  <div
+                    className={`text-base font-bold font-mono tabular-nums mt-0.5 ${
+                      earlyPayoffSummary.collectionFee > 0 ? 'text-red-700' : 'text-[#0F2547]'
+                    }`}
+                  >
+                    {formatCurrencyTHB(earlyPayoffSummary.collectionFee)} ฿
                   </div>
                 </div>
                 <div className="p-3.5 rounded-2xl bg-gradient-to-br from-sky-50/90 to-white/80 border border-sky-200/80">
@@ -2286,7 +2474,7 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-slate-600">
                 <span>
                   นับดอกเบี้ยตั้งแต่วันที่ {formatThaiDate(earlyPayoffSummary.interestStartDate)} ถึง{' '}
-                  {formatThaiDate(earlyPayoffSummary.payoffDate)} (ยอดผ่อนตามตารางที่เหลือ{' '}
+                  {formatThaiDate(earlyPayoffSummary.payoffDate)} (ยอดผ่อนตามตารางที่เหลือรวมค่าติดตาม{' '}
                   {formatCurrencyTHB(earlyPayoffSummary.scheduledRemainingTotal)} ฿)
                 </span>
                 <button
@@ -2329,7 +2517,10 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                   {installmentsWithRemaining.map((inst) => {
                     const isOverdue =
                       inst.status !== 'paid' &&
-                      inst.dueDate < new Date().toISOString().slice(0, 10);
+                      inst.status !== 'pending_verification' &&
+                      (inst.status === 'overdue' ||
+                        inst.dueDate < new Date().toISOString().slice(0, 10));
+                    const overdueDays = isOverdue ? getOverdueDays(inst.dueDate) : 0;
                     return (
                       <tr key={inst.id} className="hover:bg-white/45">
                         <td className="py-2.5 px-3 font-mono">{inst.installmentNumber}</td>
@@ -2361,8 +2552,12 @@ export const ContractDetailView: React.FC<ContractDetailViewProps> = ({
                                     : 'text-slate-600'
                             }`}
                           >
-                            {isOverdue && inst.status === 'unpaid'
-                              ? 'เกินกำหนดชำระ'
+                            {isOverdue
+                              ? overdueDays > 0
+                                ? `เกินกำหนด ${overdueDays} วัน${
+                                    overdueDays > OVERDUE_ALERT_THRESHOLD_DAYS ? ' (แจ้งเตือนแล้ว)' : ''
+                                  }`
+                                : 'เกินกำหนดชำระ'
                               : INSTALLMENT_STATUS_LABELS[inst.status]}
                           </span>
                         </td>

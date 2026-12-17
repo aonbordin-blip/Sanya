@@ -51,7 +51,8 @@ export type AppNotificationType =
   | 'payment_reviewed'
   | 'contract_closed'
   | 'contract_updated'
-  | 'contract_cancelled';
+  | 'contract_cancelled'
+  | 'overdue_7_days';
 
 export type BorrowerAccountStatus = 'active' | 'pending_kyc' | 'suspended';
 
@@ -129,6 +130,8 @@ export interface UserPublicProfile {
   notifyInApp?: boolean;
   notifyEmail?: boolean;
   notifyDueReminder?: boolean;
+  adminWipeCodeHash?: string;
+  adminWipeCodeUpdatedAt?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -296,6 +299,8 @@ export interface LoanContract {
   closureType?: 'early_settlement' | 'scheduled_completion';
   closedAt?: string;
   closedNote?: string;
+  fieldVisitCount?: number;
+  fieldVisitUpdatedAt?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

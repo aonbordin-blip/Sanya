@@ -3,8 +3,11 @@ import { BookOpen, Calculator, Scale, ShieldAlert } from 'lucide-react';
 import {
   addMonthsIso,
   calculateLoanSchedule,
+  CONTRACT_COLLECTION_FEE_TEXT,
+  CONTRACT_DEFAULT_LEGAL_CLAUSE_TEXT,
   formatCurrencyTHB,
   MONTHLY_TERM_PRESETS,
+  OVERDUE_ALERT_THRESHOLD_DAYS,
 } from '../lib/thaiLegal';
 import type { RepaymentType } from '../types/loan';
 
@@ -189,6 +192,14 @@ export const LegalAndGuideView: React.FC = () => {
           </p>
           <p>
             <strong>4. กฎหมายอากรแสตมป์:</strong> ตราสารกู้ยืมเงินต้องปิดอากรแสตมป์ในอัตรา 1 บาท ต่อทุกจำนวนเงิน 2,000 บาท หรือเศษของ 2,000 บาท (สูงสุดไม่เกิน 10,000 บาท) จึงจะใช้เป็นพยานหลักฐานในคดีแพ่งได้
+          </p>
+          <p>
+            <strong>5. การผิดนัดชำระหนี้เกิน 2 เดือน / 2 งวดขึ้นไป และสิทธิบังคับคดี:</strong>{' '}
+            {CONTRACT_DEFAULT_LEGAL_CLAUSE_TEXT}
+          </p>
+          <p>
+            <strong>6. ค่าติดตามทวงถามหนี้และการแจ้งเตือนค้างชำระเกิน {OVERDUE_ALERT_THRESHOLD_DAYS} วัน:</strong>{' '}
+            {CONTRACT_COLLECTION_FEE_TEXT} ทั้งนี้เมื่อค้างชำระเกิน {OVERDUE_ALERT_THRESHOLD_DAYS} วัน ระบบจะส่งการแจ้งเตือนทั้งฝั่งผู้กู้และผู้ให้กู้พร้อมบันทึกเหตุการณ์ลงในระบบโดยอัตโนมัติ
           </p>
         </div>
 

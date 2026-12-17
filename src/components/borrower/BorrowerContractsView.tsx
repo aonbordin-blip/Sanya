@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Calendar,
   ChevronRight,
   Download,
@@ -11,11 +12,13 @@ import {
 } from 'lucide-react';
 import { downloadContractPdf } from '../../lib/pdfClient';
 import {
+  calculateContractCollectionFees,
   CONTRACT_STATUS_LABELS,
   DETAILED_CONTRACT_STATUS_LABELS,
   formatCurrencyTHB,
   formatThaiDate,
   getDetailedContractStatus,
+  OVERDUE_ALERT_THRESHOLD_DAYS,
 } from '../../lib/thaiLegal';
 import type { LoanContract, LoanInstallment } from '../../types/loan';
 import { MarqueeText } from '../MarqueeText';
@@ -232,12 +235,13 @@ export const BorrowerContractsView: React.FC<BorrowerContractsViewProps> = ({
               totalRepayable > 0 ? Math.min(100, Math.round((paidTotal / totalRepayable) * 100)) : 0;
 
             const isCompleted = contract.status === 'completed';
-            const isOverdue = nextUnpaid?.status === 'overdue';
+            const feeSummary = calculateContractCollectionFees(contract, insts);
+            const isOverdue = feeSummary.overdueInstallmentCount > 0 || nextUnpaid?.status === 'overdue';
             const isPending =
               contract.status === 'pending_borrower' || contract.status === 'pending_lender';
 
             const iconWrapCls = isOverdue
-              ? 'bg-amber-50 text-amber-600'
+              ? 'bg-red-50 text-red-600'
               : isCompleted
                 ? 'bg-emerald-50 text-emerald-600'
                 : 'bg-[#DCEEFF] text-[#0866D8]';
@@ -245,7 +249,7 @@ export const BorrowerContractsView: React.FC<BorrowerContractsViewProps> = ({
             const statusBadgeCls = isCompleted
               ? 'bg-emerald-50 text-emerald-700'
               : isOverdue
-                ? 'bg-amber-50 text-amber-700'
+                ? 'bg-red-50 text-red-700'
                 : isPending
                   ? 'bg-slate-100 text-slate-600'
                   : 'bg-[#DCEEFF] text-[#0866D8]';
@@ -294,13 +298,30 @@ export const BorrowerContractsView: React.FC<BorrowerContractsViewProps> = ({
                         {statusText}
                       </span>
                       <div className="text-base sm:text-lg font-extrabold text-[#062B59] font-mono tabular-nums">
-                        {formatCurrencyTHB(remPrincipal)}
+                        {formatCurrencyTHB(remPrincipal + feeSummary.totalCollectionFee)}
                       </div>
-                      <div className="text-[10px] text-slate-500">บาท</div>
+                      <div className="text-[10px] text-slate-500">
+                        {feeSummary.totalCollectionFee > 0
+                          ? `รวมค่าติดตาม +${formatCurrencyTHB(feeSummary.totalCollectionFee)} ฿`
+                          : 'บาท'}
+                      </div>
                     </div>
                     <ChevronRight className="w-4 h-4 text-[#0866D8] shrink-0" />
                   </div>
                 </div>
+
+                {feeSummary.totalCollectionFee > 0 && (
+                  <div className="p-3 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-900 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-bold">ค่าติดตามทวงถาม:</span> {feeSummary.feeBreakdownLabel}
+                      {feeSummary.overdueOver7DaysCount > 0 &&
+                        ` · ค้างเกิน ${OVERDUE_ALERT_THRESHOLD_DAYS} วัน (${feeSummary.maxOverdueDays} วัน)`}
+                      {feeSummary.isIntentionalDefault &&
+                        ' · เข้าเงื่อนไขผิดนัด ≥ 2 งวด หรือเกิน 2 เดือน (อาจถูกดำเนินคดี/ยึดทรัพย์ตามสัญญา)'}
+                    </div>
+                  </div>
+                )}
 
                 {/* Financial summary row */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3 rounded-xl bg-[#F5F8FC] text-xs">

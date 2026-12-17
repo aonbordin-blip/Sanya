@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  AlertTriangle,
   ArrowRight,
   Banknote,
   Bell,
@@ -69,7 +70,12 @@ function getNotificationCategory(type: AppNotificationType): Exclude<CategoryKey
   if (type === 'borrower_signed' || type === 'lender_signed') {
     return 'signing';
   }
-  if (type === 'payment_submitted' || type === 'payment_reviewed' || type === 'disbursement_transferred') {
+  if (
+    type === 'payment_submitted' ||
+    type === 'payment_reviewed' ||
+    type === 'disbursement_transferred' ||
+    type === 'overdue_7_days'
+  ) {
     return 'payments';
   }
   return 'other';
@@ -104,6 +110,9 @@ function getToneClasses(tone: PopupItem['badgeTone']): {
 }
 
 function renderItemIcon(category: PopupItem['category'], notifType?: AppNotificationType) {
+  if (notifType === 'overdue_7_days') {
+    return <AlertTriangle className="w-4 h-4 shrink-0" />;
+  }
   if (notifType === 'loan_request_rejected' || notifType === 'contract_cancelled') {
     return <XCircle className="w-4 h-4 shrink-0" />;
   }
@@ -265,6 +274,10 @@ export const ContractNotificationPopup: React.FC<ContractNotificationPopupProps>
         badgeText = 'ยกเลิกสัญญา';
         badgeTone = 'red';
         ctaLabel = 'ดูรายละเอียด';
+      } else if (n.type === 'overdue_7_days') {
+        badgeText = 'ค้างชำระเกิน 7 วัน';
+        badgeTone = 'red';
+        ctaLabel = 'ตรวจสอบสัญญา';
       }
 
       list.push({

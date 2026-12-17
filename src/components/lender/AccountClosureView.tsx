@@ -9,6 +9,7 @@ import {
 import { formatFirestoreErrorMessage } from '../../lib/firebase';
 import { closeLoanContractEarly } from '../../lib/firestoreService';
 import {
+  calculateContractCollectionFees,
   calculateEarlyPayoff,
   formatCurrencyTHB,
   formatThaiDate,
@@ -81,6 +82,15 @@ export const AccountClosureView: React.FC<AccountClosureViewProps> = ({
       installments: installmentsMap[selectedContract.id] || [],
       payoffDate,
     });
+  }, [selectedContract, installmentsMap, payoffDate]);
+
+  const feeSummary = useMemo(() => {
+    if (!selectedContract) return null;
+    return calculateContractCollectionFees(
+      selectedContract,
+      installmentsMap[selectedContract.id] || [],
+      payoffDate
+    );
   }, [selectedContract, installmentsMap, payoffDate]);
 
   const handleCloseAccount = async (e: React.FormEvent) => {
@@ -301,6 +311,16 @@ export const AccountClosureView: React.FC<AccountClosureViewProps> = ({
                         -{formatCurrencyTHB(payoffSummary.interestSaved)} ฿
                       </span>
                     </div>
+                    {payoffSummary.collectionFee > 0 && (
+                      <div className="flex justify-between gap-2 text-red-700">
+                        <span>
+                          ค่าติดตามทวงถามค้างชำระ ({feeSummary?.feeBreakdownLabel || '50/100/ลงพื้นที่ 400'})
+                        </span>
+                        <span className="font-mono font-bold tabular-nums shrink-0">
+                          +{formatCurrencyTHB(payoffSummary.collectionFee)} ฿
+                        </span>
+                      </div>
+                    )}
                     <div className="pt-2 border-t border-slate-200 flex justify-between items-baseline">
                       <span className="font-bold text-[#062B59]">ยอดปิดบัญชีสุทธิที่ต้องรับ</span>
                       <span className="text-2xl font-extrabold font-mono text-[#0866D8] tabular-nums">

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Bell,
   CheckCheck,
   ChevronRight,
@@ -267,23 +268,39 @@ export const MessagesView: React.FC<MessagesViewProps> = ({
             <div className="space-y-2.5">
               {filteredAlerts.map((alert) => {
                 const alertRole = alert.contractId ? contractRoleMap.get(alert.contractId) : undefined;
+                const isOverdueAlert = alert.type === 'overdue_7_days';
                 return (
                   <div
                     key={alert.id}
                     className={`rounded-2xl border p-4 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                      alert.isRead
-                        ? 'bg-white border-slate-200/75'
-                        : 'bg-[#EAF4FF]/70 border-[#0866D8]/30'
+                      isOverdueAlert
+                        ? 'bg-red-50/85 border-red-200'
+                        : alert.isRead
+                          ? 'bg-white border-slate-200/75'
+                          : 'bg-[#EAF4FF]/70 border-[#0866D8]/30'
                     }`}
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        {!alert.isRead && (
-                          <span className="w-2 h-2 rounded-full bg-[#0866D8] shrink-0" />
+                        {isOverdueAlert ? (
+                          <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+                        ) : (
+                          !alert.isRead && (
+                            <span className="w-2 h-2 rounded-full bg-[#0866D8] shrink-0" />
+                          )
                         )}
-                        <div className="text-xs sm:text-sm font-bold text-[#062B59] min-w-0 flex-1">
+                        <div
+                          className={`text-xs sm:text-sm font-bold min-w-0 flex-1 ${
+                            isOverdueAlert ? 'text-red-900' : 'text-[#062B59]'
+                          }`}
+                        >
                           <MarqueeText text={alert.title} />
                         </div>
+                        {isOverdueAlert && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-red-600 text-white">
+                            ค้างเกิน 7 วัน
+                          </span>
+                        )}
                         {alertRole && (
                           <span
                             className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${

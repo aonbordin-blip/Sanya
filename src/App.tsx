@@ -19,6 +19,7 @@ import {
   getAuthIdToken,
   loadUserPrivatePII,
   loadUserProfile,
+  processOverdue7DaysAlerts,
   saveUserPrivatePII,
   saveUserProfile,
   subscribeAllBorrowers,
@@ -29,6 +30,7 @@ import {
   subscribeUserContracts,
   subscribeUserNotifications,
 } from './lib/firestoreService';
+import { findOverdueOver7DaysInstallments } from './lib/thaiLegal';
 import type {
   AppNotification,
   BorrowerRegistryRecord,
@@ -92,6 +94,7 @@ function MainApp() {
   const [sessionWarning, setSessionWarning] = useState(false);
   const [sessionExpiredNotice, setSessionExpiredNotice] = useState(false);
   const handledLegacyLinkRef = useRef(false);
+  const processedOverdueAlertKeysRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => {
@@ -379,6 +382,35 @@ function MainApp() {
       cancelled = true;
     };
   }, [uid, emailVerified, roleResolved, contracts, notifications.length]);
+
+  // Automatic >7-day overdue alert & system logging for both lender and borrower
+  useEffect(() => {
+    processedOverdueAlertKeysRef.current.clear();
+  }, [uid]);
+
+  useEffect(() => {
+    if (!uid || !emailVerified || !roleResolved || contracts.length === 0) return;
+    const candidates = findOverdueOver7DaysInstallments(contracts, installmentsMap);
+    const pending = candidates.filter((c) => {
+      const key = `${c.contract.id}:${c.installment.id}`;
+      return !processedOverdueAlertKeysRef.current.has(key);
+    });
+    if (pending.length === 0) return;
+
+    for (const c of pending) {
+      processedOverdueAlertKeysRef.current.add(`${c.contract.id}:${c.installment.id}`);
+    }
+
+    void processOverdue7DaysAlerts({
+      currentUid: uid,
+      contracts,
+      installmentsMap,
+    }).catch(() => {
+      for (const c of pending) {
+        processedOverdueAlertKeysRef.current.delete(`${c.contract.id}:${c.installment.id}`);
+      }
+    });
+  }, [uid, emailVerified, roleResolved, contracts, installmentsMap]);
 
   const handleSignOut = useCallback(async () => {
     await clearAppCaches();

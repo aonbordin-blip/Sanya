@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   Calculator,
   Calendar,
   CheckCircle2,
@@ -8,13 +9,16 @@ import {
   Upload,
 } from 'lucide-react';
 import {
+  calculateContractCollectionFees,
   calculateEarlyPayoff,
   computeInstallmentsWithRemainingPrincipal,
   formatCurrencyTHB,
   formatThaiDate,
+  getOverdueDays,
   INSTALLMENT_STATUS_LABELS,
   isInstallmentNearDue,
   isInstallmentOverdue,
+  OVERDUE_ALERT_THRESHOLD_DAYS,
 } from '../../lib/thaiLegal';
 import type { LoanContract, LoanInstallment } from '../../types/loan';
 
@@ -52,11 +56,26 @@ export const BorrowerScheduleView: React.FC<BorrowerScheduleViewProps> = ({
 
   const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
 
+  const contractFeesSummary = useMemo(() => {
+    const targetContracts =
+      selectedContractId === 'all'
+        ? ownContracts
+        : ownContracts.filter((c) => c.id === selectedContractId);
+    return targetContracts
+      .filter((c) => c.status === 'active')
+      .map((c) => ({
+        contract: c,
+        fees: calculateContractCollectionFees(c, installmentsMap[c.id] || [], todayIso),
+      }))
+      .filter((item) => item.fees.totalCollectionFee > 0 || item.fees.overdueOver7DaysCount > 0);
+  }, [ownContracts, selectedContractId, installmentsMap, todayIso]);
+
   const rows = useMemo(() => {
     const result: Array<{
       contract: LoanContract;
       installment: LoanInstallment & { remainingPrincipalAfter: number };
       overdue: boolean;
+      overdueDays: number;
       nearDue: boolean;
       remainingDue: number;
     }> = [];
@@ -73,10 +92,12 @@ export const BorrowerScheduleView: React.FC<BorrowerScheduleViewProps> = ({
         rawInsts
       );
       for (const inst of enriched) {
+        const overdue = isInstallmentOverdue(inst, todayIso);
         result.push({
           contract: c,
           installment: inst,
-          overdue: isInstallmentOverdue(inst, todayIso),
+          overdue,
+          overdueDays: overdue ? getOverdueDays(inst.dueDate, todayIso) : 0,
           nearDue: isInstallmentNearDue(inst, 7, todayIso),
           remainingDue: Math.max(
             0,
@@ -134,6 +155,42 @@ export const BorrowerScheduleView: React.FC<BorrowerScheduleViewProps> = ({
         </select>
       </div>
 
+      {/* Collection Fee & Overdue >7 Days Alert Banner */}
+      {contractFeesSummary.length > 0 && (
+        <section className="rounded-2xl bg-red-50 border border-red-200 p-4 space-y-2 text-xs text-red-900">
+          <div className="flex items-center gap-2 font-bold">
+            <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+            <span>แจ้งเตือนงวดค้างชำระและค่าติดตามทวงถาม (50 / 100 / ลงพื้นที่ 400 บาท)</span>
+          </div>
+          <div className="space-y-1.5">
+            {contractFeesSummary.map(({ contract, fees }) => (
+              <div
+                key={contract.id}
+                className="flex flex-wrap items-center justify-between gap-2 bg-white/80 rounded-xl px-3 py-2 border border-red-200/70"
+              >
+                <div>
+                  <span className="font-bold text-[#062B59]">{contract.contractNumber}</span> ·{' '}
+                  <span>{fees.feeBreakdownLabel}</span>
+                  {fees.overdueOver7DaysCount > 0 && (
+                    <span className="ml-1.5 font-semibold text-red-700">
+                      (ค้างเกิน {OVERDUE_ALERT_THRESHOLD_DAYS} วันแล้ว)
+                    </span>
+                  )}
+                  {fees.isIntentionalDefault && (
+                    <span className="ml-1.5 font-bold text-red-900">
+                      · เข้าเงื่อนไขผิดนัด ≥ 2 งวด/เกิน 2 เดือน
+                    </span>
+                  )}
+                </div>
+                <span className="font-mono font-extrabold text-red-700">
+                  +{formatCurrencyTHB(fees.totalCollectionFee)} ฿
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Read-Only Early Payoff Estimator */}
       {activeContractForEstimate && earlyPayoff && (
         <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3">
@@ -162,7 +219,7 @@ export const BorrowerScheduleView: React.FC<BorrowerScheduleViewProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3 rounded-xl bg-[#F5F8FC] text-xs">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 p-3 rounded-xl bg-[#F5F8FC] text-xs">
             <div>
               <div className="text-[11px] text-slate-500">เงินต้นคงเหลือ</div>
               <div className="font-extrabold text-[#062B59] tabular-nums">
@@ -175,6 +232,16 @@ export const BorrowerScheduleView: React.FC<BorrowerScheduleViewProps> = ({
               </div>
               <div className="font-extrabold text-[#062B59] tabular-nums">
                 {formatCurrencyTHB(earlyPayoff.accruedInterest)} ฿
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] text-slate-500">ค่าติดตามทวงถาม</div>
+              <div
+                className={`font-extrabold tabular-nums ${
+                  earlyPayoff.collectionFee > 0 ? 'text-red-700' : 'text-[#062B59]'
+                }`}
+              >
+                {formatCurrencyTHB(earlyPayoff.collectionFee)} ฿
               </div>
             </div>
             <div>
@@ -204,7 +271,7 @@ export const BorrowerScheduleView: React.FC<BorrowerScheduleViewProps> = ({
         </div>
       ) : (
         <div className="space-y-2.5">
-          {rows.map(({ contract, installment, overdue, nearDue, remainingDue }) => {
+          {rows.map(({ contract, installment, overdue, overdueDays, nearDue, remainingDue }) => {
             const canSubmit =
               contract.status === 'active' &&
               (installment.status === 'unpaid' ||
@@ -246,8 +313,12 @@ export const BorrowerScheduleView: React.FC<BorrowerScheduleViewProps> = ({
                         <AlertCircle className="w-3 h-3" />
                       ) : null}
                       <span>
-                        {overdue && installment.status !== 'overdue'
-                          ? 'เกินกำหนดชำระ'
+                        {overdue
+                          ? overdueDays > 0
+                            ? `เกินกำหนด ${overdueDays} วัน${
+                                overdueDays > OVERDUE_ALERT_THRESHOLD_DAYS ? ' (แจ้งเตือนแล้ว)' : ''
+                              }`
+                            : 'เกินกำหนดชำระ'
                           : INSTALLMENT_STATUS_LABELS[installment.status]}
                       </span>
                     </span>

@@ -399,12 +399,144 @@ export function calculateLoanSchedule(input: CalculateLoanInput): LoanCalculatio
   };
 }
 
+export const COLLECTION_FEE_1_INSTALLMENT = 50;
+export const COLLECTION_FEE_2_PLUS_INSTALLMENTS = 100;
+export const FIELD_VISIT_COLLECTION_FEE = 400;
+export const OVERDUE_ALERT_THRESHOLD_DAYS = 7;
+
+export const CONTRACT_COLLECTION_FEE_TEXT =
+  'ค่าติดตามทวงถามหนี้ (คิดตามจริงและเป็นธรรม): หากผู้กู้ผิดนัดค้างชำระ 1 งวด คิดค่าติดตามทวงถาม 50.00 บาท; หากค้างชำระตั้งแต่ 2 งวดขึ้นไป คิดค่าติดตามทวงถาม 100.00 บาท; และหากผู้ให้กู้หรือผู้แทนมีความจำเป็นต้องลงพื้นที่ติดตามทวงถาม ณ ภูมิลำเนาหรือสถานที่ทำงานของผู้กู้ จะมีค่าเดินทางและค่าลงพื้นที่ติดตามทวงถามครั้งละ 400.00 บาท';
+
+export const CONTRACT_DEFAULT_LEGAL_CLAUSE_TEXT =
+  'หากผู้กู้ผิดนัดไม่ชำระเงินงวดใดงวดหนึ่ง หรือผิดนัดชำระหนี้เกินกว่า 2 เดือน หรือตั้งแต่ 2 งวดติดต่อกันขึ้นไป ผู้ให้กู้ถือว่าผู้กู้มีเจตนาผิดนัดชำระหนี้โดยจงใจ ให้ถือว่าหนี้เงินต้นพร้อมดอกเบี้ยที่คำนวณถึงวันผิดนัดและค่าติดตามทวงถามทั้งหมดถึงกำหนดชำระคืนโดยพลัน (Acceleration Clause) และผู้ให้กู้มีสิทธิบอกเลิกสัญญา แจ้งความร้องทุกข์ดำเนินคดี ฟ้องร้องบังคับคดีต่อศาล รวมถึงขอหมายบังคับคดียึดทรัพย์สินหรืออายัดสิทธิเรียกร้องของผู้กู้เพื่อชำระหนี้ได้ตามกฎหมาย (อ้างอิง: ประมวลกฎหมายแพ่งและพาณิชย์ มาตรา 204, 213–215, 224 และ 653–655, ประมวลกฎหมายวิธีพิจารณาความแพ่ง มาตรา 271 และมาตรา 274, พ.ร.บ.การทวงถามหนี้ พ.ศ. 2558 และประมวลกฎหมายอาญา มาตรา 341 กรณีมีพฤติการณ์ทุจริตหลอกลวงเข้าข่ายฉ้อโกง)';
+
+export interface ContractCollectionFeeSummary {
+  overdueInstallmentCount: number;
+  baseCollectionFee: number;
+  fieldVisitCount: number;
+  fieldVisitFee: number;
+  totalCollectionFee: number;
+  maxOverdueDays: number;
+  overdueOver7DaysCount: number;
+  isIntentionalDefault: boolean;
+  feeBreakdownLabel: string;
+}
+
+export function getOverdueDays(
+  dueDate?: string,
+  todayIso = new Date().toISOString().slice(0, 10)
+): number {
+  if (!dueDate) return 0;
+  const days = diffDaysBetween(dueDate, todayIso);
+  return Math.max(0, days);
+}
+
+export function calculateContractCollectionFees(
+  contract: Pick<LoanContract, 'status' | 'fieldVisitCount'>,
+  installments: Array<Pick<LoanInstallment, 'status' | 'dueDate'>>,
+  todayIso = new Date().toISOString().slice(0, 10)
+): ContractCollectionFeeSummary {
+  const fieldVisitCount = Math.max(0, Math.floor(Number(contract.fieldVisitCount) || 0));
+  const fieldVisitFee = round2(fieldVisitCount * FIELD_VISIT_COLLECTION_FEE);
+
+  if (contract.status !== 'active') {
+    return {
+      overdueInstallmentCount: 0,
+      baseCollectionFee: 0,
+      fieldVisitCount,
+      fieldVisitFee,
+      totalCollectionFee: contract.status === 'cancelled' ? 0 : fieldVisitFee,
+      maxOverdueDays: 0,
+      overdueOver7DaysCount: 0,
+      isIntentionalDefault: false,
+      feeBreakdownLabel:
+        fieldVisitCount > 0 && contract.status !== 'cancelled'
+          ? `ค่าลงพื้นที่ติดตาม ${fieldVisitCount} ครั้ง (${formatCurrencyTHB(fieldVisitFee)} บาท)`
+          : 'ไม่มีค่าติดตามทวงถามค้างชำระ',
+    };
+  }
+
+  let overdueInstallmentCount = 0;
+  let maxOverdueDays = 0;
+  let overdueOver7DaysCount = 0;
+
+  for (const inst of installments) {
+    if (isInstallmentOverdue(inst, todayIso)) {
+      overdueInstallmentCount += 1;
+      const days = getOverdueDays(inst.dueDate, todayIso);
+      if (days > maxOverdueDays) maxOverdueDays = days;
+      if (days > OVERDUE_ALERT_THRESHOLD_DAYS) {
+        overdueOver7DaysCount += 1;
+      }
+    }
+  }
+
+  let baseCollectionFee = 0;
+  if (overdueInstallmentCount === 1) {
+    baseCollectionFee = COLLECTION_FEE_1_INSTALLMENT;
+  } else if (overdueInstallmentCount >= 2) {
+    baseCollectionFee = COLLECTION_FEE_2_PLUS_INSTALLMENTS;
+  }
+
+  const totalCollectionFee = round2(baseCollectionFee + fieldVisitFee);
+  const isIntentionalDefault = overdueInstallmentCount >= 2 || maxOverdueDays > 60;
+
+  const parts: string[] = [];
+  if (overdueInstallmentCount === 1) {
+    parts.push(`ค้างชำระ 1 งวด (${COLLECTION_FEE_1_INSTALLMENT} บาท)`);
+  } else if (overdueInstallmentCount >= 2) {
+    parts.push(`ค้างชำระ ${overdueInstallmentCount} งวด (${COLLECTION_FEE_2_PLUS_INSTALLMENTS} บาท)`);
+  }
+  if (fieldVisitCount > 0) {
+    parts.push(`ลงพื้นที่ ${fieldVisitCount} ครั้ง (${formatCurrencyTHB(fieldVisitFee)} บาท)`);
+  }
+
+  return {
+    overdueInstallmentCount,
+    baseCollectionFee,
+    fieldVisitCount,
+    fieldVisitFee,
+    totalCollectionFee,
+    maxOverdueDays,
+    overdueOver7DaysCount,
+    isIntentionalDefault,
+    feeBreakdownLabel: parts.length > 0 ? parts.join(' + ') : 'ไม่มีค่าติดตามทวงถามค้างชำระ',
+  };
+}
+
+export interface OverdueAlertCandidate {
+  contract: LoanContract;
+  installment: LoanInstallment;
+  overdueDays: number;
+}
+
+export function findOverdueOver7DaysInstallments(
+  contracts: LoanContract[],
+  installmentsMap: Record<string, LoanInstallment[]>,
+  todayIso = new Date().toISOString().slice(0, 10)
+): OverdueAlertCandidate[] {
+  const results: OverdueAlertCandidate[] = [];
+  for (const contract of contracts) {
+    if (contract.status !== 'active') continue;
+    const insts = installmentsMap[contract.id] || [];
+    for (const installment of insts) {
+      if (!isInstallmentOverdue(installment, todayIso)) continue;
+      const overdueDays = getOverdueDays(installment.dueDate, todayIso);
+      if (overdueDays > OVERDUE_ALERT_THRESHOLD_DAYS) {
+        results.push({ contract, installment, overdueDays });
+      }
+    }
+  }
+  return results;
+}
+
 export interface EarlyPayoffSummary {
   remainingPrincipal: number;
   interestStartDate: string;
   payoffDate: string;
   elapsedDays: number;
   accruedInterest: number;
+  collectionFee: number;
   earlyPayoffTotal: number;
   scheduledRemainingTotal: number;
   interestSaved: number;
@@ -419,6 +551,8 @@ export function calculateEarlyPayoff(params: {
     | 'annualInterestRate'
     | 'disbursementDate'
     | 'totalRepayable'
+    | 'status'
+    | 'fieldVisitCount'
   >;
   installments: Array<Pick<LoanInstallment, 'installmentNumber' | 'dueDate' | 'status'>>;
   payoffDate: string;
@@ -443,9 +577,19 @@ export function calculateEarlyPayoff(params: {
     remainingPrincipal > 0
       ? round2(remainingPrincipal * (rate / 100) * (elapsedDays / 365))
       : 0;
-  const earlyPayoffTotal = round2(remainingPrincipal + accruedInterest);
+  const feeSummary = calculateContractCollectionFees(
+    {
+      status: params.contract.status || 'active',
+      fieldVisitCount: params.contract.fieldVisitCount || 0,
+    },
+    params.installments,
+    params.payoffDate
+  );
+  const collectionFee = feeSummary.totalCollectionFee;
+  const earlyPayoffTotal = round2(remainingPrincipal + accruedInterest + collectionFee);
   const scheduledRemainingTotal = round2(
-    Math.max(0, (params.contract.totalRepayable || 0) - (params.contract.verifiedPaidTotal || 0))
+    Math.max(0, (params.contract.totalRepayable || 0) - (params.contract.verifiedPaidTotal || 0)) +
+      collectionFee
   );
   const interestSaved = round2(Math.max(0, scheduledRemainingTotal - earlyPayoffTotal));
 
@@ -455,6 +599,7 @@ export function calculateEarlyPayoff(params: {
     payoffDate: params.payoffDate,
     elapsedDays,
     accruedInterest,
+    collectionFee,
     earlyPayoffTotal,
     scheduledRemainingTotal,
     interestSaved,
@@ -730,6 +875,8 @@ export interface FinancialPortfolioSummary {
   verifiedPaidTotal: number;
   totalStampDuty: number;
   overdueInstallmentsCount: number;
+  overdueOver7DaysCount: number;
+  totalCollectionFees: number;
   overduePrincipalExposure: number;
   nearDueInstallmentsCount: number;
   pendingReviewPaymentsCount: number;
@@ -754,6 +901,8 @@ export function computeFinancialPortfolioSummary(
   let verifiedPaidTotal = 0;
   let totalStampDuty = 0;
   let overdueInstallmentsCount = 0;
+  let overdueOver7DaysCount = 0;
+  let totalCollectionFees = 0;
   let overduePrincipalExposure = 0;
   let nearDueInstallmentsCount = 0;
   let pendingReviewPaymentsCount = 0;
@@ -796,6 +945,10 @@ export function computeFinancialPortfolioSummary(
 
     const insts = installmentsMap[c.id] || [];
     if (c.status === 'active') {
+      const feeSummary = calculateContractCollectionFees(c, insts, todayIso);
+      totalCollectionFees = round2(totalCollectionFees + feeSummary.totalCollectionFee);
+      overdueOver7DaysCount += feeSummary.overdueOver7DaysCount;
+
       for (const inst of insts) {
         if (isInstallmentOverdue(inst, todayIso)) {
           overdueInstallmentsCount += 1;
@@ -831,6 +984,8 @@ export function computeFinancialPortfolioSummary(
     verifiedPaidTotal,
     totalStampDuty,
     overdueInstallmentsCount,
+    overdueOver7DaysCount,
+    totalCollectionFees,
     overduePrincipalExposure,
     nearDueInstallmentsCount,
     pendingReviewPaymentsCount,

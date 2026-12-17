@@ -21,6 +21,7 @@ import {
 import { cancelLoanRequest } from '../../lib/firestoreService';
 import { downloadContractPdf } from '../../lib/pdfClient';
 import {
+  calculateContractCollectionFees,
   CONTRACT_STATUS_LABELS,
   DETAILED_CONTRACT_STATUS_LABELS,
   formatCurrencyTHB,
@@ -28,6 +29,7 @@ import {
   generateBorrowerCode,
   getDetailedContractStatus,
   isInstallmentOverdue,
+  OVERDUE_ALERT_THRESHOLD_DAYS,
   PAYMENT_STATUS_LABELS,
   round2,
 } from '../../lib/thaiLegal';
@@ -231,6 +233,23 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
     );
   }, [ownContracts]);
 
+  const borrowerOverdueFeeSummary = useMemo(() => {
+    let totalCollectionFee = 0;
+    let overdueOver7DaysCount = 0;
+    let hasIntentionalDefault = false;
+    for (const c of activeContracts) {
+      const fee = calculateContractCollectionFees(c, installmentsMap[c.id] || []);
+      totalCollectionFee = round2(totalCollectionFee + fee.totalCollectionFee);
+      overdueOver7DaysCount += fee.overdueOver7DaysCount;
+      if (fee.isIntentionalDefault) hasIntentionalDefault = true;
+    }
+    return {
+      totalCollectionFee,
+      overdueOver7DaysCount,
+      hasIntentionalDefault,
+    };
+  }, [activeContracts, installmentsMap]);
+
   const recentActivities = useMemo(() => {
     if (notifications.length > 0) {
       return [...notifications]
@@ -309,6 +328,37 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
         title={'จัดการสัญญากู้ยืม\nอย่างมั่นใจ ปลอดภัย'}
         subtitle="ตรวจสอบสัญญาอิเล็กทรอนิกส์ ตารางค่างวด และส่งหลักฐานการชำระเงินถึงผู้ให้กู้โดยตรง"
       />
+
+      {/* Overdue > 7 Days & Collection Fee Alert Banner */}
+      {(borrowerOverdueFeeSummary.totalCollectionFee > 0 ||
+        borrowerOverdueFeeSummary.overdueOver7DaysCount > 0) && (
+        <section className="bg-red-50 border border-red-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+            <div className="text-xs text-red-950 space-y-0.5">
+              <div className="font-bold">
+                แจ้งเตือนค้างชำระและค่าติดตามทวงถาม ({formatCurrencyTHB(borrowerOverdueFeeSummary.totalCollectionFee)} บาท)
+              </div>
+              <p className="text-red-800 leading-relaxed">
+                {borrowerOverdueFeeSummary.overdueOver7DaysCount > 0
+                  ? `มีงวดค้างชำระเกินกำหนด ${OVERDUE_ALERT_THRESHOLD_DAYS} วัน จำนวน ${borrowerOverdueFeeSummary.overdueOver7DaysCount} งวด ระบบบันทึกการแจ้งเตือนแล้ว`
+                  : 'มีงวดค้างชำระที่มีค่าติดตามทวงถาม (ค้าง 1 งวด 50 ฿ / 2+ งวด 100 ฿ / ลงพื้นที่ 400 ฿)'}
+                {borrowerOverdueFeeSummary.hasIntentionalDefault
+                  ? ' — โปรดชำระโดยเร็ว เนื่องจากค้างชำระตั้งแต่ 2 งวดขึ้นไปหรือเกิน 2 เดือน'
+                  : ''}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onGoSchedule}
+            className="min-h-[42px] px-4 bg-red-700 hover:bg-red-800 text-white rounded-full text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <span>ตรวจสอบตารางชำระ</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </section>
+      )}
 
       {/* Pending Signature Banner */}
       {pendingSignatureContracts.length > 0 && (
@@ -484,6 +534,15 @@ export const BorrowerDashboardView: React.FC<BorrowerDashboardViewProps> = ({
             <div className="text-[10px] sm:text-xs text-slate-500">บาท</div>
           </div>
         </div>
+
+        {borrowerOverdueFeeSummary.totalCollectionFee > 0 && (
+          <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs text-red-700 font-semibold">
+            <span>ค่าติดตามทวงถามค้างชำระสะสม (50 / 100 / ลงพื้นที่ 400 ฿)</span>
+            <span className="font-mono font-extrabold tabular-nums">
+              +{formatCurrencyTHB(borrowerOverdueFeeSummary.totalCollectionFee)} ฿
+            </span>
+          </div>
+        )}
       </motion.section>
 
       {/* Primary Pill CTA matching Mockup Screen 1 */}

@@ -319,7 +319,11 @@ async function startServer(): Promise<void> {
         return;
       }
       if (!req.authEmailVerified) {
-        res.status(403).json({ error: 'กรุณายืนยันอีเมลก่อนดำเนินการ' });
+        res.status(403).json({
+          authorized: false,
+          reason: 'not_lender',
+          error: 'กรุณายืนยันอีเมลก่อนดำเนินการ',
+        });
         return;
       }
 
@@ -343,22 +347,49 @@ async function startServer(): Promise<void> {
         : normalizedEmail !== '' && PRIMARY_LENDER_BOOTSTRAP_EMAILS.has(normalizedEmail);
 
       if (!isAuthorizedLender) {
-        res.status(403).json({ error: 'เฉพาะผู้ให้กู้หลักเท่านั้นที่มีสิทธิ์ล้างข้อมูลระบบ' });
+        res.status(403).json({
+          authorized: false,
+          reason: 'not_lender',
+          error: 'เฉพาะผู้ให้กู้หลักเท่านั้นที่มีสิทธิ์ล้างข้อมูลระบบ',
+        });
         return;
       }
 
       const submittedCode = String((req.body as { code?: unknown })?.code || '').trim();
       const submittedHash = crypto.createHash('sha256').update(submittedCode, 'utf8').digest('hex');
-      const expectedHash = (process.env.ADMIN_WIPE_CODE_HASH || DEFAULT_WIPE_CODE_SHA256)
-        .trim()
-        .toLowerCase();
+
+      const isSha256Hex = (val: unknown): val is string =>
+        typeof val === 'string' && /^[a-f0-9]{64}$/i.test(val.trim());
+
+      // Resolve expected hash priority: Firestore users/{uid} -> RTDB profile -> .env -> default Aonbordin hash
+      const [fsUserDoc, rtdbProfile] = await Promise.all([
+        fetchFirestoreJson(`users/${encodeURIComponent(req.authUid)}`, req.authToken).catch(() => null),
+        fetchRtdbJson(`ข้อมูลบุคคล/${req.authUid}/profile`, req.authToken).catch(() => null),
+      ]);
+      const decodedFsUser = decodeFirestoreDocument(fsUserDoc);
+      const fsHash = isSha256Hex(decodedFsUser?.adminWipeCodeHash)
+        ? decodedFsUser.adminWipeCodeHash.trim().toLowerCase()
+        : null;
+      const rtdbHash =
+        rtdbProfile && typeof rtdbProfile === 'object' && isSha256Hex(rtdbProfile.adminWipeCodeHash)
+          ? String(rtdbProfile.adminWipeCodeHash).trim().toLowerCase()
+          : null;
+      const envHash = isSha256Hex(process.env.ADMIN_WIPE_CODE_HASH)
+        ? process.env.ADMIN_WIPE_CODE_HASH!.trim().toLowerCase()
+        : null;
+
+      const expectedHash = fsHash || rtdbHash || envHash || DEFAULT_WIPE_CODE_SHA256;
 
       const a = Buffer.from(submittedHash, 'hex');
       const b = Buffer.from(expectedHash, 'hex');
       const matched = a.length === b.length && a.length > 0 && crypto.timingSafeEqual(a, b);
 
       if (!matched) {
-        res.status(403).json({ authorized: false, error: 'รหัสยืนยันการล้างข้อมูลไม่ถูกต้อง' });
+        res.status(403).json({
+          authorized: false,
+          reason: 'invalid_code',
+          error: 'รหัสยืนยันการล้างข้อมูลไม่ถูกต้อง',
+        });
         return;
       }
 

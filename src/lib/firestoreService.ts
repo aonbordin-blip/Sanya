@@ -32,8 +32,12 @@ import {
   rtdb,
 } from './firebase';
 import {
+  calculateContractCollectionFees,
   calculateEarlyPayoff,
   computeCanonicalDocumentHash,
+  FIELD_VISIT_COLLECTION_FEE,
+  findOverdueOver7DaysInstallments,
+  formatCurrencyTHB,
   formatThaiNationalId,
   generateBorrowerCode,
   generateContractNumber,
@@ -44,6 +48,7 @@ import {
   isRegisteredLenderEmail,
   normalizeThaiIdInput,
   numberToThaiBahtText,
+  OVERDUE_ALERT_THRESHOLD_DAYS,
   resolveRoleForEmail,
   round2,
   sha256Hex,
@@ -594,7 +599,7 @@ export async function ensureUserAccountInRtdb(params: {
       : resolveRoleForEmail(params.email, cfg));
 
   try {
-    // Lock single-lender system config on initial bootstrap lender login (or backfill RTDB if only Firestore existed)
+    // Lock single-lender system config on initial bootstrap lender login (or backfill Firestore if only RTDB existed)
     if (
       assignedRole === 'lender' &&
       (params.bootstrapAsPrimaryLender || isRegisteredLenderEmail(params.email))
@@ -612,7 +617,12 @@ export async function ensureUserAccountInRtdb(params: {
           };
           await rtdbSet(ref(activeRtdb, 'system/lenderConfig'), cfgPayload);
           await runFirestoreMirror(async () => {
-            await setDoc(doc(db, 'system', 'lenderConfig'), cfgPayload);
+            await setDoc(doc(db, 'system', 'lenderConfig'), cfgPayload, { merge: true });
+          });
+        } else {
+          const existingCfg = cfgSnap.val() as LenderSystemConfig;
+          await runFirestoreMirror(async () => {
+            await setDoc(doc(db, 'system', 'lenderConfig'), stripUndefined(existingCfg), { merge: true });
           });
         }
       } catch (cfgErr) {
@@ -653,6 +663,12 @@ export async function ensureUserAccountInRtdb(params: {
         rolePreference: assignedRole,
         pdpaAccepted: false,
         sessionTimeoutMinutes: 30,
+        ...(assignedRole === 'lender'
+          ? {
+              adminWipeCodeHash: ADMIN_WIPE_CODE_SHA256,
+              adminWipeCodeUpdatedAt: nowIso,
+            }
+          : {}),
         createdAt: nowIso,
         updatedAt: nowIso,
       });
@@ -683,11 +699,28 @@ export async function ensureUserAccountInRtdb(params: {
           rolePreference: assignedRole,
           pdpaAccepted: false,
           sessionTimeoutMinutes: 30,
+          ...(assignedRole === 'lender'
+            ? {
+                adminWipeCodeHash: ADMIN_WIPE_CODE_SHA256,
+                adminWipeCodeUpdatedAt: nowIso,
+              }
+            : {}),
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
       });
       resolvedProfile = newProfile;
+    }
+
+    // Always ensure the lender's wipe code hash is recorded in Firestore users/{uid} & RTDB profile
+    if (assignedRole === 'lender') {
+      const syncedHash = await ensureLenderWipeCodeInFirestore(params.uid, resolvedProfile);
+      if (syncedHash) {
+        resolvedProfile = {
+          ...resolvedProfile,
+          adminWipeCodeHash: syncedHash,
+        };
+      }
     }
 
     // Ensure Borrower Registry entry exists when role is 'borrower'
@@ -1018,12 +1051,25 @@ export async function fetchUserContracts(uid: string): Promise<LoanContract[]> {
       getDocs(query(collection(db, 'contracts'), where('lenderId', '==', uid), limit(100))),
       getDocs(query(collection(db, 'contracts'), where('borrowerId', '==', uid), limit(100))),
     ]);
-    lenderSnap.forEach((d) => {
-      if (!merged.has(d.id)) merged.set(d.id, { id: d.id, ...(d.data() as Omit<LoanContract, 'id'>) });
-    });
-    borrowerSnap.forEach((d) => {
-      if (!merged.has(d.id)) merged.set(d.id, { id: d.id, ...(d.data() as Omit<LoanContract, 'id'>) });
-    });
+    const fsCandidates = [...lenderSnap.docs, ...borrowerSnap.docs];
+    await Promise.all(
+      fsCandidates.map(async (d) => {
+        if (merged.has(d.id)) return;
+        const data = d.data() as Omit<LoanContract, 'id'>;
+        if (activeRtdb) {
+          // Verify against RTDB so deleted contracts in RTDB never reappear via orphaned Firestore mirror docs
+          try {
+            const pathToCheck =
+              data.status === 'draft' ? `แบบร่าง/${uid}/${d.id}/info` : `สัญญา/${d.id}/info`;
+            const rtdbCheck = await rtdbGet(ref(activeRtdb, pathToCheck));
+            if (!rtdbCheck.exists()) return;
+          } catch {
+            return;
+          }
+        }
+        merged.set(d.id, { id: d.id, ...data });
+      })
+    );
   } catch {
     // Non-blocking fallback
   }
@@ -1069,14 +1115,28 @@ export function subscribeUserContracts(
     onUpdate(sorted);
   };
 
-  // Optional non-blocking merge of any legacy Firestore contracts
+  // Optional non-blocking merge of any legacy Firestore contracts (verified against RTDB so deleted contracts never ghost)
   void Promise.all([
     getDocs(query(collection(db, 'contracts'), where('lenderId', '==', uid), limit(50))),
     getDocs(query(collection(db, 'contracts'), where('borrowerId', '==', uid), limit(50))),
   ])
-    .then(([lSnap, bSnap]) => {
-      lSnap.forEach((d) => legacyFsMap.set(d.id, { id: d.id, ...(d.data() as Omit<LoanContract, 'id'>) }));
-      bSnap.forEach((d) => legacyFsMap.set(d.id, { id: d.id, ...(d.data() as Omit<LoanContract, 'id'>) }));
+    .then(async ([lSnap, bSnap]) => {
+      const candidates = [...lSnap.docs, ...bSnap.docs];
+      await Promise.all(
+        candidates.map(async (d) => {
+          const data = d.data() as Omit<LoanContract, 'id'>;
+          try {
+            const pathToCheck =
+              data.status === 'draft' ? `แบบร่าง/${uid}/${d.id}/info` : `สัญญา/${d.id}/info`;
+            const rtdbCheck = await rtdbGet(ref(activeRtdb, pathToCheck));
+            if (rtdbCheck.exists()) {
+              legacyFsMap.set(d.id, { id: d.id, ...data });
+            }
+          } catch {
+            // Deleted or inaccessible in RTDB — do not resurrect from Firestore mirror
+          }
+        })
+      );
       emit();
     })
     .catch(() => {
@@ -1124,6 +1184,7 @@ export function subscribeUserContracts(
           unsub();
           contractUnsubs.delete(cid);
           rtdbContractMap.delete(cid);
+          legacyFsMap.delete(cid);
         }
       }
 
@@ -1137,11 +1198,15 @@ export function subscribeUserContracts(
                 rtdbContractMap.set(cid, { ...(cSnap.val() as LoanContract), id: cid });
               } else {
                 rtdbContractMap.delete(cid);
+                legacyFsMap.delete(cid);
               }
               emit();
             },
             () => {
-              // Skip if contract is no longer accessible
+              // Contract was deleted or access revoked — remove immediately from UI state
+              rtdbContractMap.delete(cid);
+              legacyFsMap.delete(cid);
+              emit();
             }
           );
           contractUnsubs.set(cid, u);
@@ -2897,20 +2962,31 @@ export async function deleteContractByLender(
   lenderUid: string,
   contractHint?: LoanContract
 ): Promise<void> {
-  let info: Partial<LoanContract> | undefined = contractHint;
-  if (rtdb && !info) {
+  let info: Partial<LoanContract> | undefined = contractHint ? { ...contractHint } : undefined;
+  if (rtdb && (!info || !info.borrowerId || !info.contractDate || !info.activeInviteId)) {
     try {
       const cSnap = await rtdbGet(ref(rtdb, `สัญญา/${contractId}/info`));
       if (cSnap.exists()) {
-        info = cSnap.val() as LoanContract;
+        info = { ...(cSnap.val() as LoanContract), ...(info || {}) };
       } else {
         const dSnap = await rtdbGet(ref(rtdb, `แบบร่าง/${lenderUid}/${contractId}/info`));
         if (dSnap.exists()) {
-          info = dSnap.val() as LoanContract;
+          info = { ...(dSnap.val() as LoanContract), ...(info || {}) };
         }
       }
     } catch {
-      // Fallback to path existence checks below
+      // Fallback to Firestore check below
+    }
+  }
+
+  if (!info?.borrowerId || !info?.contractDate || !info?.activeInviteId) {
+    try {
+      const fsSnap = await getDoc(doc(db, 'contracts', contractId));
+      if (fsSnap.exists()) {
+        info = { ...(fsSnap.data() as LoanContract), ...(info || {}) };
+      }
+    } catch {
+      // Ignore if Firestore doc is already absent
     }
   }
 
@@ -2924,17 +3000,18 @@ export async function deleteContractByLender(
 
   if (rtdb) {
     const updates: Record<string, null> = {};
+    // Remove borrower's user-index entry first (while สัญญา/{id}/info is still referenced if single-path fallback triggers)
+    if (borrowerId && (await rtdbPathExists(`สัญญาตามผู้ใช้/${borrowerId}/${contractId}`))) {
+      updates[`สัญญาตามผู้ใช้/${borrowerId}/${contractId}`] = null;
+    }
+    if (await rtdbPathExists(`สัญญาตามผู้ใช้/${lenderUid}/${contractId}`)) {
+      updates[`สัญญาตามผู้ใช้/${lenderUid}/${contractId}`] = null;
+    }
     if (await rtdbPathExists(`แบบร่าง/${lenderUid}/${contractId}`)) {
       updates[`แบบร่าง/${lenderUid}/${contractId}`] = null;
     }
     if (await rtdbPathExists(`สัญญา/${contractId}`)) {
       updates[`สัญญา/${contractId}`] = null;
-    }
-    if (await rtdbPathExists(`สัญญาตามผู้ใช้/${lenderUid}/${contractId}`)) {
-      updates[`สัญญาตามผู้ใช้/${lenderUid}/${contractId}`] = null;
-    }
-    if (borrowerId && (await rtdbPathExists(`สัญญาตามผู้ใช้/${borrowerId}/${contractId}`))) {
-      updates[`สัญญาตามผู้ใช้/${borrowerId}/${contractId}`] = null;
     }
     if (contractDate) {
       const d = parseDateParts(contractDate);
@@ -5531,6 +5608,7 @@ export async function closeLoanContractEarly(params: {
   const settledTotal = payoff.earlyPayoffTotal;
   const remainingPrincipal = payoff.remainingPrincipal;
   const accruedInterest = payoff.accruedInterest;
+  const collectionFee = payoff.collectionFee;
 
   const newPaidPrincipal = round2((params.contract.verifiedPaidPrincipal || 0) + remainingPrincipal);
   const newPaidInterest = round2((params.contract.verifiedPaidInterest || 0) + accruedInterest);
@@ -5585,7 +5663,7 @@ export async function closeLoanContractEarly(params: {
         actorRole: 'lender',
         actorName: params.lenderName,
         action: 'CLOSE_CONTRACT',
-        details: `ปิดบัญชีสัญญา ${params.contract.contractNumber} ยอดปิดบัญชี ${settledTotal.toLocaleString('th-TH', { minimumFractionDigits: 2 })} บาท (เงินต้น ${remainingPrincipal.toLocaleString('th-TH', { minimumFractionDigits: 2 })} + ดอกเบี้ยคงค้าง ${accruedInterest.toLocaleString('th-TH', { minimumFractionDigits: 2 })}) เลขที่ใบเสร็จ ${receiptNumber}`,
+        details: `ปิดบัญชีสัญญา ${params.contract.contractNumber} ยอดปิดบัญชี ${settledTotal.toLocaleString('th-TH', { minimumFractionDigits: 2 })} บาท (เงินต้น ${remainingPrincipal.toLocaleString('th-TH', { minimumFractionDigits: 2 })} + ดอกเบี้ย ${accruedInterest.toLocaleString('th-TH', { minimumFractionDigits: 2 })}${collectionFee > 0 ? ` + ค่าติดตามทวงถาม ${collectionFee.toLocaleString('th-TH', { minimumFractionDigits: 2 })}` : ''}) เลขที่ใบเสร็จ ${receiptNumber}`,
         timestamp: nowIso,
       },
     };
@@ -5697,8 +5775,169 @@ export async function fetchGlobalAuditLogs(
 // Lender Admin: Edit/Delete Borrower & Passcode-Protected Full System Wipe
 // ---------------------------------------------------------------------------
 
-const ADMIN_WIPE_CODE_SHA256 =
+export const DEFAULT_ADMIN_WIPE_CODE_SHA256 =
   '927ac43675f96f116be5ed0a1af8c88482be48bcd54144b09cb2727a15e294f7';
+const ADMIN_WIPE_CODE_SHA256 = DEFAULT_ADMIN_WIPE_CODE_SHA256;
+
+function isValidSha256Hex(val: unknown): val is string {
+  return typeof val === 'string' && /^[a-f0-9]{64}$/i.test(val.trim());
+}
+
+/**
+ * Ensures the primary lender's wipe passcode hash is stored in Firestore `users/{uid}`
+ * and mirrored in RTDB `ข้อมูลบุคคล/{uid}/profile`.
+ */
+export async function ensureLenderWipeCodeInFirestore(
+  lenderUid: string,
+  profileHint?: Partial<UserPublicProfile> | null
+): Promise<string | null> {
+  if (!lenderUid) return null;
+  const nowIso = new Date().toISOString();
+
+  try {
+    const userDocRef = doc(db, 'users', lenderUid);
+    const fsSnap = await getDoc(userDocRef);
+    const fsData = fsSnap.exists() ? (fsSnap.data() as Partial<UserPublicProfile>) : null;
+
+    let rtdbProfile: Partial<UserPublicProfile> | null = profileHint || null;
+    if (!rtdbProfile && rtdb) {
+      try {
+        const rSnap = await rtdbGet(ref(rtdb, `ข้อมูลบุคคล/${lenderUid}/profile`));
+        if (rSnap.exists()) {
+          rtdbProfile = rSnap.val() as Partial<UserPublicProfile>;
+        }
+      } catch {
+        // Ignore RTDB read error
+      }
+    }
+
+    const resolvedHash = (
+      (isValidSha256Hex(fsData?.adminWipeCodeHash) && fsData?.adminWipeCodeHash) ||
+      (isValidSha256Hex(rtdbProfile?.adminWipeCodeHash) && rtdbProfile?.adminWipeCodeHash) ||
+      ADMIN_WIPE_CODE_SHA256
+    ).toLowerCase();
+
+    if (fsSnap.exists()) {
+      if (!isValidSha256Hex(fsData?.adminWipeCodeHash)) {
+        await updateDoc(userDocRef, {
+          adminWipeCodeHash: resolvedHash,
+          adminWipeCodeUpdatedAt: nowIso,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } else {
+      const displayName =
+        (rtdbProfile?.displayName || auth.currentUser?.displayName || 'ผู้ให้กู้หลัก').slice(0, 120);
+      await setDoc(userDocRef, {
+        uid: lenderUid,
+        displayName,
+        rolePreference: 'lender',
+        pdpaAccepted: Boolean(rtdbProfile?.pdpaAccepted),
+        ...(rtdbProfile?.pdpaCollectionAccepted !== undefined
+          ? { pdpaCollectionAccepted: rtdbProfile.pdpaCollectionAccepted }
+          : {}),
+        ...(rtdbProfile?.pdpaDisclosureAccepted !== undefined
+          ? { pdpaDisclosureAccepted: rtdbProfile.pdpaDisclosureAccepted }
+          : {}),
+        ...(rtdbProfile?.pdpaConsentVersion
+          ? { pdpaConsentVersion: rtdbProfile.pdpaConsentVersion }
+          : {}),
+        ...(rtdbProfile?.pdpaAcceptedAt ? { pdpaAcceptedAt: rtdbProfile.pdpaAcceptedAt } : {}),
+        sessionTimeoutMinutes: Math.max(
+          5,
+          Math.min(120, Number(rtdbProfile?.sessionTimeoutMinutes) || 30)
+        ),
+        adminWipeCodeHash: resolvedHash,
+        adminWipeCodeUpdatedAt: nowIso,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    if (rtdb && !isValidSha256Hex(rtdbProfile?.adminWipeCodeHash)) {
+      try {
+        await rtdbUpdate(ref(rtdb, `ข้อมูลบุคคล/${lenderUid}/profile`), {
+          adminWipeCodeHash: resolvedHash,
+          adminWipeCodeUpdatedAt: nowIso,
+        });
+      } catch {
+        // Non-fatal RTDB profile sync
+      }
+    }
+
+    return resolvedHash;
+  } catch (err) {
+    console.warn('Unable to sync adminWipeCodeHash to Firestore users:', err);
+    return null;
+  }
+}
+
+export async function saveAdminWipeCodeInUsers(
+  lenderUid: string,
+  newPasscode: string
+): Promise<{ hash: string; updatedAt: string }> {
+  const cleanCode = (newPasscode || '').trim();
+  if (cleanCode.length < 4) {
+    throw new Error('รหัสยืนยันการล้างข้อมูลต้องมีความยาวอย่างน้อย 4 ตัวอักษร');
+  }
+  const cfg = await fetchLenderSystemConfig();
+  if (cfg && cfg.uid !== lenderUid) {
+    throw new Error('เฉพาะผู้ให้กู้หลักเท่านั้นที่สามารถตั้งค่ารหัสล้างข้อมูลได้');
+  }
+
+  const hash = (await sha256Hex(cleanCode)).toLowerCase();
+  const updatedAt = new Date().toISOString();
+
+  if (rtdb) {
+    await rtdbUpdate(ref(rtdb, `ข้อมูลบุคคล/${lenderUid}/profile`), {
+      adminWipeCodeHash: hash,
+      adminWipeCodeUpdatedAt: updatedAt,
+      updatedAt,
+    });
+  }
+
+  // Ensure Firestore system/lenderConfig is present before updating Firestore users/{uid}
+  if (cfg) {
+    await runFirestoreMirror(async () => {
+      await setDoc(doc(db, 'system', 'lenderConfig'), stripUndefined(cfg), { merge: true });
+    });
+  }
+
+  const userDocRef = doc(db, 'users', lenderUid);
+  const fsSnap = await getDoc(userDocRef);
+  if (fsSnap.exists()) {
+    await updateDoc(userDocRef, {
+      adminWipeCodeHash: hash,
+      adminWipeCodeUpdatedAt: updatedAt,
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    let rtdbProfile: Partial<UserPublicProfile> | null = null;
+    if (rtdb) {
+      const rSnap = await rtdbGet(ref(rtdb, `ข้อมูลบุคคล/${lenderUid}/profile`)).catch(() => null);
+      if (rSnap?.exists()) rtdbProfile = rSnap.val() as Partial<UserPublicProfile>;
+    }
+    await setDoc(userDocRef, {
+      uid: lenderUid,
+      displayName: (rtdbProfile?.displayName || auth.currentUser?.displayName || 'ผู้ให้กู้หลัก').slice(
+        0,
+        120
+      ),
+      rolePreference: 'lender',
+      pdpaAccepted: Boolean(rtdbProfile?.pdpaAccepted),
+      sessionTimeoutMinutes: Math.max(
+        5,
+        Math.min(120, Number(rtdbProfile?.sessionTimeoutMinutes) || 30)
+      ),
+      adminWipeCodeHash: hash,
+      adminWipeCodeUpdatedAt: updatedAt,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  return { hash, updatedAt };
+}
 
 export async function updateBorrowerByLender(
   lenderUid: string,
@@ -5856,7 +6095,14 @@ export async function updateBorrowerByLender(
 }
 
 async function deleteFirestoreContractWithSubcollections(contractId: string): Promise<void> {
-  const subcollections = ['installments', 'signatures', 'payments', 'amendments', 'auditLogs'];
+  const subcollections = [
+    'installments',
+    'signatures',
+    'payments',
+    'amendments',
+    'auditLogs',
+    'overdueAlerts',
+  ];
   for (const sub of subcollections) {
     try {
       const snap = await getDocs(collection(db, 'contracts', contractId, sub));
@@ -6017,9 +6263,14 @@ function borrowerIdOrEmpty(id: string): string {
   return id.trim();
 }
 
-export async function verifyAdminWipeCode(code: string): Promise<boolean> {
+export async function verifyAdminWipeCode(
+  code: string,
+  lenderUid?: string
+): Promise<boolean> {
   const cleanCode = (code || '').trim();
   if (!cleanCode) return false;
+
+  const targetUid = lenderUid || auth.currentUser?.uid || '';
 
   try {
     const token = await getAuthIdToken();
@@ -6032,18 +6283,57 @@ export async function verifyAdminWipeCode(code: string): Promise<boolean> {
       body: JSON.stringify({ code: cleanCode }),
     });
     if (resp.status === 401 || resp.status === 403) {
-      return false;
+      let body: { reason?: string; error?: string } | null = null;
+      try {
+        body = (await resp.json()) as { reason?: string; error?: string };
+      } catch {
+        body = null;
+      }
+      if (body?.reason === 'not_lender') {
+        throw new Error(body.error || 'เฉพาะผู้ให้กู้หลักเท่านั้นที่มีสิทธิ์ล้างข้อมูลระบบ');
+      }
+      if (body?.reason === 'invalid_code') {
+        return false;
+      }
+      // For uncategorized 401/403 (e.g. proxy mismatch), still fall through to Firestore users hash check below
     }
     if (resp.ok) {
       const json = (await resp.json()) as { authorized?: boolean };
       return Boolean(json.authorized);
     }
-  } catch {
-    // Fallback to SHA-256 verification when local middleware unreachable
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('เฉพาะผู้ให้กู้หลัก')) {
+      throw err;
+    }
+    // Fallback to Firestore users / RTDB profile / SHA-256 verification when API unreachable
   }
 
-  const submittedHash = await sha256Hex(cleanCode);
-  return submittedHash.toLowerCase() === ADMIN_WIPE_CODE_SHA256;
+  const submittedHash = (await sha256Hex(cleanCode)).toLowerCase();
+  if (targetUid) {
+    try {
+      const fsSnap = await getDoc(doc(db, 'users', targetUid));
+      if (fsSnap.exists()) {
+        const fsHash = (fsSnap.data() as Partial<UserPublicProfile>)?.adminWipeCodeHash;
+        if (isValidSha256Hex(fsHash)) {
+          return submittedHash === fsHash.trim().toLowerCase();
+        }
+      }
+    } catch {
+      // Try RTDB next
+    }
+    if (rtdb) {
+      try {
+        const rSnap = await rtdbGet(ref(rtdb, `ข้อมูลบุคคล/${targetUid}/profile/adminWipeCodeHash`));
+        if (rSnap.exists() && isValidSha256Hex(rSnap.val())) {
+          return submittedHash === String(rSnap.val()).trim().toLowerCase();
+        }
+      } catch {
+        // Fallback to default hash
+      }
+    }
+  }
+
+  return submittedHash === ADMIN_WIPE_CODE_SHA256;
 }
 
 export async function clearAllSystemDataByLender(params: {
@@ -6060,7 +6350,7 @@ export async function clearAllSystemDataByLender(params: {
     throw new Error('เฉพาะผู้ให้กู้หลักเท่านั้นที่มีสิทธิ์ล้างข้อมูลทั้งหมด');
   }
 
-  const verified = await verifyAdminWipeCode(params.confirmationCode);
+  const verified = await verifyAdminWipeCode(params.confirmationCode, params.lenderUid);
   if (!verified) {
     throw new Error('รหัสยืนยันการล้างข้อมูลไม่ถูกต้อง');
   }
@@ -6076,7 +6366,11 @@ export async function clearAllSystemDataByLender(params: {
       .filter((c) => c.lenderId === params.lenderUid && c.status === 'draft')
       .map((c) => c.id)
   );
-  const borrowerUidsToDelete = new Set<string>();
+  const borrowerUidsToDelete = new Set<string>(
+    params.contracts
+      .filter((c) => c.lenderId === params.lenderUid && c.borrowerId)
+      .map((c) => c.borrowerId)
+  );
   const inviteIdsToDelete = new Set<string>();
 
   if (rtdb) {
@@ -6131,7 +6425,28 @@ export async function clearAllSystemDataByLender(params: {
       }
     }
 
-    // 2. Contracts & borrower references (only target existing nodes in สัญญา/{cid})
+    // 2. Discover borrower links from RTDB สัญญา/{cid}/info BEFORE deleting contracts
+    for (const cid of contractIdsToDelete) {
+      try {
+        const infoSnap = await rtdbGet(ref(rtdb, `สัญญา/${cid}/info`));
+        if (infoSnap.exists()) {
+          const info = infoSnap.val() as Partial<LoanContract>;
+          if (info.borrowerId) {
+            borrowerUidsToDelete.add(info.borrowerId);
+            if (await rtdbPathExists(`สัญญาตามผู้ใช้/${info.borrowerId}/${cid}`)) {
+              updates[`สัญญาตามผู้ใช้/${info.borrowerId}/${cid}`] = null;
+            }
+          }
+          if (info.activeInviteId && (await rtdbPathExists(`invites/${info.activeInviteId}`))) {
+            inviteIdsToDelete.add(info.activeInviteId);
+            updates[`invites/${info.activeInviteId}`] = null;
+          }
+        }
+      } catch {
+        // Ignore single read warning
+      }
+    }
+
     for (const c of params.contracts) {
       if (c.lenderId !== params.lenderUid) continue;
       if (c.borrowerId && (await rtdbPathExists(`สัญญาตามผู้ใช้/${c.borrowerId}/${c.id}`))) {
@@ -6216,10 +6531,23 @@ export async function clearAllSystemDataByLender(params: {
     );
     for (const d of fsContractsSnap.docs) {
       contractIdsToDelete.add(d.id);
+      const data = d.data() as Partial<LoanContract>;
+      if (data.borrowerId) borrowerUidsToDelete.add(data.borrowerId);
     }
     for (const cid of contractIdsToDelete) {
       await deleteFirestoreContractWithSubcollections(cid);
-      await deleteDoc(doc(db, 'users', params.lenderUid, 'contractRecords', cid));
+      try {
+        await deleteDoc(doc(db, 'users', params.lenderUid, 'contractRecords', cid));
+      } catch {
+        // Ignore if absent
+      }
+      for (const buid of borrowerUidsToDelete) {
+        try {
+          await deleteDoc(doc(db, 'users', buid, 'contractRecords', cid));
+        } catch {
+          // Ignore if absent
+        }
+      }
     }
 
     // Delete Firestore invites owned by lender
@@ -6242,5 +6570,236 @@ export async function clearAllSystemDataByLender(params: {
     deletedBorrowers,
     deletedInvites,
   };
+}
+
+export async function updateContractFieldVisitCount(params: {
+  contract: LoanContract;
+  lenderUid: string;
+  lenderName: string;
+  nextCount: number;
+}): Promise<number> {
+  if (params.contract.lenderId !== params.lenderUid) {
+    throw new Error('เฉพาะผู้ให้กู้เจ้าของสัญญาเท่านั้นที่สามารถบันทึกค่าลงพื้นที่ติดตามทวงถามได้');
+  }
+  const safeCount = Math.max(0, Math.min(100, Math.floor(params.nextCount)));
+  const prevCount = Math.max(0, Math.floor(Number(params.contract.fieldVisitCount) || 0));
+  if (safeCount === prevCount) return safeCount;
+
+  const nowIso = new Date().toISOString();
+  const logId = generateRandomToken(16);
+  const feeTotal = round2(safeCount * FIELD_VISIT_COLLECTION_FEE);
+
+  if (rtdb) {
+    const updates: Record<string, unknown> = {
+      [`สัญญา/${params.contract.id}/info/fieldVisitCount`]: safeCount,
+      [`สัญญา/${params.contract.id}/info/fieldVisitUpdatedAt`]: nowIso,
+      [`สัญญา/${params.contract.id}/info/updatedAt`]: nowIso,
+      [`สัญญา/${params.contract.id}/auditLogs/${logId}`]: {
+        id: logId,
+        contractId: params.contract.id,
+        actorUid: params.lenderUid,
+        actorRole: 'lender',
+        actorName: params.lenderName.slice(0, 120),
+        action: 'UPDATE_FIELD_VISIT_FEE',
+        details: `ปรับปรุงจำนวนครั้งลงพื้นที่ติดตามทวงถามสัญญา ${params.contract.contractNumber} จาก ${prevCount} เป็น ${safeCount} ครั้ง (ค่าลงพื้นที่รวม ${formatCurrencyTHB(feeTotal)} บาท)`,
+        timestamp: nowIso,
+      },
+    };
+    if (params.contract.borrowerId) {
+      const notifId = generateRandomToken(18);
+      updates[`การแจ้งเตือน/${params.contract.borrowerId}/${notifId}`] = stripUndefined({
+        id: notifId,
+        recipientUid: params.contract.borrowerId,
+        type: 'contract_updated' as AppNotificationType,
+        title: `บันทึกค่าลงพื้นที่ติดตามหนี้ ${params.contract.contractNumber}`,
+        message: `ผู้ให้กู้บันทึกการลงพื้นที่ติดตามทวงถามรวม ${safeCount} ครั้ง (${formatCurrencyTHB(feeTotal)} บาท)`,
+        contractId: params.contract.id,
+        isRead: false,
+        createdAt: nowIso,
+      });
+    }
+    await rtdbUpdate(ref(rtdb), updates);
+  }
+
+  await runFirestoreMirror(async () => {
+    await updateDoc(doc(db, 'contracts', params.contract.id), {
+      fieldVisitCount: safeCount,
+      fieldVisitUpdatedAt: nowIso,
+      updatedAt: serverTimestamp(),
+    });
+    await setDoc(doc(db, 'contracts', params.contract.id, 'auditLogs', logId), {
+      contractId: params.contract.id,
+      actorUid: params.lenderUid,
+      actorRole: 'lender',
+      actorName: params.lenderName.slice(0, 120),
+      action: 'UPDATE_FIELD_VISIT_FEE',
+      details: `ปรับปรุงจำนวนครั้งลงพื้นที่ติดตามทวงถามเป็น ${safeCount} ครั้ง (${formatCurrencyTHB(feeTotal)} บาท)`,
+      timestamp: serverTimestamp(),
+    });
+  });
+
+  return safeCount;
+}
+
+export async function processOverdue7DaysAlerts(params: {
+  currentUid: string;
+  contracts: LoanContract[];
+  installmentsMap: Record<string, LoanInstallment[]>;
+  todayIso?: string;
+}): Promise<number> {
+  if (!params.currentUid || !rtdb) return 0;
+  const todayIso = params.todayIso || new Date().toISOString().slice(0, 10);
+  const candidates = findOverdueOver7DaysInstallments(
+    params.contracts,
+    params.installmentsMap,
+    todayIso
+  );
+  if (candidates.length === 0) return 0;
+
+  let triggeredCount = 0;
+
+  for (const { contract, installment, overdueDays } of candidates) {
+    if (params.currentUid !== contract.lenderId && params.currentUid !== contract.borrowerId) {
+      continue;
+    }
+
+    const alertKey = `overdue7d_${contract.id}_${installment.id}`;
+    const lenderNotifId = `${alertKey}_lender`;
+    const borrowerNotifId = `${alertKey}_borrower`;
+    const auditId = alertKey;
+
+    try {
+      // Idempotency guard: if audit log or current user's notification already exists, skip
+      const myNotifId =
+        params.currentUid === contract.lenderId ? lenderNotifId : borrowerNotifId;
+      const [existingLogSnap, existingMyNotifSnap] = await Promise.all([
+        rtdbGet(ref(rtdb, `สัญญา/${contract.id}/auditLogs/${auditId}`)).catch(() => null),
+        rtdbGet(ref(rtdb, `การแจ้งเตือน/${params.currentUid}/${myNotifId}`)).catch(() => null),
+      ]);
+      if (existingLogSnap?.exists() && (!contract.borrowerId || existingMyNotifSnap?.exists())) {
+        continue;
+      }
+
+      const insts = params.installmentsMap[contract.id] || [installment];
+      const feeSummary = calculateContractCollectionFees(contract, insts, todayIso);
+      const unpaidAmount = round2(
+        Math.max(0, (Number(installment.totalDue) || 0) - (Number(installment.paidAmount) || 0))
+      );
+      const nowIso = new Date().toISOString();
+
+      const lenderTitle = `แจ้งเตือนค้างชำระเกิน ${OVERDUE_ALERT_THRESHOLD_DAYS} วัน · ${contract.contractNumber}`;
+      const lenderMsg = `ผู้กู้ ${contract.borrowerSnapshot.fullName} ค้างชำระงวดที่ ${installment.installmentNumber} เกินกำหนดแล้ว ${overdueDays} วัน (ยอดค้างงวด ${formatCurrencyTHB(unpaidAmount)} บาท · ค่าติดตามสะสม ${formatCurrencyTHB(feeSummary.totalCollectionFee)} บาท)${feeSummary.isIntentionalDefault ? ' — เข้าเงื่อนไขผิดนัดตั้งแต่ 2 งวดขึ้นไป/เกิน 2 เดือน' : ''}`;
+
+      const borrowerTitle = `แจ้งเตือนค้างชำระเกิน ${OVERDUE_ALERT_THRESHOLD_DAYS} วัน · ${contract.contractNumber}`;
+      const borrowerMsg = `งวดที่ ${installment.installmentNumber} (ครบกำหนด ${installment.dueDate}) เกินกำหนดชำระแล้ว ${overdueDays} วัน ยอดค้างงวด ${formatCurrencyTHB(unpaidAmount)} บาท และมีค่าติดตามทวงถามสะสม ${formatCurrencyTHB(feeSummary.totalCollectionFee)} บาท กรุณาชำระและส่งสลิปโดยเร็ว`;
+
+      // 1. Write deterministic lender notification if not present
+      if (contract.lenderId) {
+        try {
+          await rtdbSet(
+            ref(rtdb, `การแจ้งเตือน/${contract.lenderId}/${lenderNotifId}`),
+            stripUndefined({
+              id: lenderNotifId,
+              recipientUid: contract.lenderId,
+              type: 'overdue_7_days' as AppNotificationType,
+              title: lenderTitle,
+              message: lenderMsg,
+              contractId: contract.id,
+              isRead: false,
+              createdAt: nowIso,
+            })
+          );
+        } catch {
+          // Notification already exists (!data.exists() rule prevents duplicates)
+        }
+      }
+
+      // 2. Write deterministic borrower notification if borrower bound & not present
+      if (contract.borrowerId) {
+        try {
+          await rtdbSet(
+            ref(rtdb, `การแจ้งเตือน/${contract.borrowerId}/${borrowerNotifId}`),
+            stripUndefined({
+              id: borrowerNotifId,
+              recipientUid: contract.borrowerId,
+              type: 'overdue_7_days' as AppNotificationType,
+              title: borrowerTitle,
+              message: borrowerMsg,
+              contractId: contract.id,
+              isRead: false,
+              createdAt: nowIso,
+            })
+          );
+        } catch {
+          // Notification already exists (!data.exists() rule prevents duplicates)
+        }
+      }
+
+      // 3. Persist system audit log entry for overdue > 7 days
+      if (!existingLogSnap?.exists()) {
+        const auditDetails = `ระบบแจ้งเตือนอัตโนมัติทั้ง 2 ฝ่าย: งวดที่ ${installment.installmentNumber} สัญญา ${contract.contractNumber} ค้างชำระเกินกำหนด ${overdueDays} วัน (ยอดค้าง ${formatCurrencyTHB(unpaidAmount)} บาท, ค่าติดตาม ${formatCurrencyTHB(feeSummary.totalCollectionFee)} บาท)`.slice(
+          0,
+          500
+        );
+        try {
+          await rtdbSet(ref(rtdb, `สัญญา/${contract.id}/auditLogs/${auditId}`), {
+            id: auditId,
+            contractId: contract.id,
+            actorUid: params.currentUid,
+            actorRole: 'system',
+            actorName: 'ระบบแจ้งเตือนอัตโนมัติ (Overdue > 7 วัน)',
+            action: 'OVERDUE_OVER_7_DAYS',
+            details: auditDetails,
+            timestamp: nowIso,
+          });
+        } catch {
+          // Already logged by counterparty
+        }
+
+        // 4. Write structured RTDB overdueAlerts record (non-blocking if Console RTDB rules are not yet re-published)
+        try {
+          await rtdbSet(ref(rtdb, `สัญญา/${contract.id}/overdueAlerts/${installment.id}`), {
+            contractId: contract.id,
+            installmentId: installment.id,
+            installmentNumber: installment.installmentNumber,
+            dueDate: installment.dueDate,
+            overdueDays,
+            collectionFeeAtAlert: feeSummary.totalCollectionFee,
+            triggeredByUid: params.currentUid,
+            createdAt: nowIso,
+          });
+        } catch {
+          // Non-blocking fallback
+        }
+
+        await runFirestoreMirror(async () => {
+          await setDoc(doc(db, 'contracts', contract.id, 'auditLogs', auditId), {
+            contractId: contract.id,
+            actorUid: params.currentUid,
+            actorRole: 'system',
+            actorName: 'ระบบแจ้งเตือนอัตโนมัติ',
+            action: 'OVERDUE_OVER_7_DAYS',
+            details: auditDetails,
+            timestamp: serverTimestamp(),
+          });
+          await setDoc(doc(db, 'contracts', contract.id, 'overdueAlerts', installment.id), {
+            contractId: contract.id,
+            installmentId: installment.id,
+            installmentNumber: installment.installmentNumber,
+            dueDate: installment.dueDate,
+            overdueDays,
+            triggeredByUid: params.currentUid,
+            createdAt: nowIso,
+          });
+        });
+
+        triggeredCount += 1;
+      }
+    } catch {
+      // Non-blocking per-installment alert processing
+    }
+  }
+
+  return triggeredCount;
 }
 
